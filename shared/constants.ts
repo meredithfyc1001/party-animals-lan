@@ -1,0 +1,487 @@
+export const SERVER_PORT = 3000;
+export const PHYSICS_HZ = 60;
+export const FIXED_DT = 1 / PHYSICS_HZ;
+export const SNAPSHOT_HZ = 30;
+export const SNAPSHOT_INTERVAL_TICKS = Math.max(1, Math.round(PHYSICS_HZ / SNAPSHOT_HZ));
+
+// Arena geometry (Phase 1 Test Cliffside Arena)
+export const ARENA_HALF_SIZE = 7.5; // 15m x 15m playable surface
+export const ARENA_TOP_Y = 0;
+export const ARENA_THICKNESS = 2.2;
+export const ABYSS_Y = -9.0;
+export const RESPAWN_DELAY = 2.0;
+
+// Character physical capsule & head sizes
+export const CHAR_TORSO_RADIUS = 0.36;
+export const CHAR_TORSO_HALF_HEIGHT = 0.26;
+export const CHAR_HEAD_RADIUS = 0.34;
+export const CHAR_HEAD_OFFSET_Y = 0.54;
+export const CHAR_HAND_RADIUS = 0.15;
+export const CHAR_STAND_HEIGHT = 0.74; // Target torso COM Y when standing on y=0
+export const CHAR_MASS = 10.0;
+
+// Upright PD controller (Active Ragdoll spring balance)
+export const UPRIGHT_KP = 190.0;
+export const UPRIGHT_KD = 24.0;
+export const YAW_KP = 95.0;
+export const YAW_KD = 14.0;
+export const WALK_WOBBLE_AMPLITUDE = 0.18; // Natural playful sway angle in radians
+export const WALK_WOBBLE_FREQ = 11.0;
+
+// Movement
+export const WALK_SPEED = 5.4;
+export const SPRINT_SPEED = 8.3;
+export const MOVE_ACCEL = 42.0;
+export const AIR_CONTROL = 0.38;
+export const JUMP_SPEED = 7.6;
+export const JUMP_COOLDOWN = 0.34;
+
+// Core stats
+export const MAX_HP = 100;
+export const MAX_STAMINA = 100;
+export const MAX_DIZZY = 100;
+
+export const STAMINA_REGEN_DELAY = 0.8;
+export const STAMINA_REGEN_RATE = 35.0;
+export const SPRINT_STAMINA_COST = 18.0;
+export const GRAB_PLAYER_STAMINA_COST = 9.0;
+export const LIFT_STAMINA_COST = 15.0;
+export const CLIMB_LEDGE_STAMINA_COST = 11.0;
+export const EXHAUST_LOCKOUT = 1.1;
+
+// Dizzy & KO loop
+export const DIZZY_DECAY_DELAY = 1.2;
+export const DIZZY_DECAY_RATE = 15.0;
+export const KO_BASE_DURATION = 2.5;
+export const KO_EXTRA_PER_COUNT = 0.75;
+export const KO_MAX_DURATION = 6.0;
+export const KO_MASH_REDUCTION = 0.22;
+export const KO_WAKE_IMMUNITY = 2.0;
+
+// Combat moves
+export const PUNCH_COOLDOWN = 0.30;
+export const PUNCH_WINDUP = 0.05;
+export const PUNCH_ACTIVE = 0.14;
+export const PUNCH_DAMAGE = 6;
+export const PUNCH_DIZZY = 24;
+export const PUNCH_IMPULSE = 78;
+export const PUNCH_RANGE = 1.28;
+export const PUNCH_HEADSHOT_CRIT_CHANCE = 0.45;
+export const PUNCH_HEADSHOT_MULT = 1.75;
+
+export const GROUND_KICK_COOLDOWN = 0.48;
+export const GROUND_KICK_STAMINA = 10;
+export const GROUND_KICK_DAMAGE = 8;
+export const GROUND_KICK_DIZZY = 28;
+export const GROUND_KICK_IMPULSE = 105;
+export const GROUND_KICK_RANGE = 1.42;
+
+export const DROPKICK_COOLDOWN = 0.95;
+export const DROPKICK_STAMINA = 22;
+export const DROPKICK_LAUNCH_FORWARD = 11.2;
+export const DROPKICK_LAUNCH_UP = 2.6;
+export const DROPKICK_ACTIVE = 0.42;
+export const DROPKICK_DAMAGE = 14;
+export const DROPKICK_DIZZY = 58;
+export const DROPKICK_HIT_IMPULSE = 195;
+export const DROPKICK_WHIFF_STUN = 1.0; // Self flop ragdoll stun if dropkick misses
+
+export const HEADBUTT_COOLDOWN = 0.65;
+export const HEADBUTT_STAMINA = 14;
+export const HEADBUTT_LUNGE = 7.4;
+export const HEADBUTT_ACTIVE = 0.20;
+export const HEADBUTT_DAMAGE = 10;
+export const HEADBUTT_DIZZY = 42;
+export const HEADBUTT_IMPULSE = 125;
+export const HEADBUTT_RANGE = 1.32;
+
+export const ROLL_COOLDOWN = 0.75;
+export const ROLL_STAMINA = 18;
+export const ROLL_SPEED = 10.6;
+export const ROLL_DURATION = 0.36;
+
+// Grab, lift, throw, ledge climb
+export const GRAB_RANGE = 1.45;
+export const LEDGE_GRAB_MARGIN = 1.05;
+export const LEDGE_GRAB_MIN_Y = -2.2;
+export const LEDGE_GRAB_MAX_Y = 0.55;
+export const CLIMB_MASH_REQUIRED = 3; // 3 quick space presses to mantle over ledge
+export const THROW_CHARGE_MAX = 1.0;
+export const THROW_IMPULSE_MIN = 110;
+export const THROW_IMPULSE_MAX = 240;
+
+// Collision groups (16-bit membership << 16 | 16-bit filter)
+export const GROUP_WORLD = 0x0001;
+export const GROUP_CHAR_BODY = 0x0002;
+export const GROUP_CHAR_HAND = 0x0004;
+export const GROUP_PROP = 0x0008;
+
+export function makeCollisionGroups(membership: number, filter: number): number {
+  return ((membership & 0xffff) << 16) | (filter & 0xffff);
+}
+
+// =========================================================================
+// Phase 2: Room Lobby, Last Stand Rules, Spectator Revenge & Podium Brawl
+// =========================================================================
+export const MIN_ROOM_PLAYERS = 2;
+export const MAX_ROOM_PLAYERS = 8;
+export const MIN_CROWNS_TO_WIN = 2;
+export const MAX_CROWNS_TO_WIN = 5;
+export const DEFAULT_CROWNS_TO_WIN = 3;
+
+export const ROUND_INTRO_DURATION = 3.2; // 3 - 2 - 1 - FIGHT!
+export const ROUND_FIGHT_TIME_LIMIT = 90.0;
+export const ROUND_END_DURATION = 3.2;
+export const PODIUM_BRAWL_DURATION = 5.0; // 5s live brawl before shutter snaps!
+
+export const SPECTATOR_THROW_COOLDOWN = 5.0;
+export const BOMB_FUSE_TIME = 2.2;
+export const BOMB_BLAST_RADIUS = 3.4;
+export const BOMB_BLAST_IMPULSE = 235;
+export const BOMB_BLAST_UP_IMPULSE = 95;
+export const BOMB_BLAST_DAMAGE = 18;
+export const BOMB_BLAST_DIZZY = 85;
+export const BANANA_LIFETIME = 16.0;
+export const BANANA_SLIP_STUN = 1.35;
+export const SALTED_FISH_LIFETIME = 7.5;
+export const SALTED_FISH_IMPULSE = 195;
+
+export interface TeamMeta {
+  id: number;
+  name: string;
+  shortName: string;
+  color: string;
+  bgColor: string;
+}
+
+export const TEAM_META: TeamMeta[] = [
+  { id: 0, name: '红队', shortName: '红', color: '#FF5964', bgColor: 'rgba(255, 89, 100, 0.92)' },
+  { id: 1, name: '蓝队', shortName: '蓝', color: '#35A7FF', bgColor: 'rgba(53, 167, 255, 0.92)' },
+  { id: 2, name: '绿队', shortName: '绿', color: '#2EC4B6', bgColor: 'rgba(46, 196, 182, 0.92)' },
+  { id: 3, name: '黄队', shortName: '黄', color: '#FFB703', bgColor: 'rgba(255, 183, 3, 0.92)' },
+];
+
+export interface MapMeta {
+  id: 'broken_ice' | 'office_desk' | 'random' | 'cliffside';
+  name: string;
+  tag: string;
+  description: string;
+  friction: number;
+}
+
+export const MAP_CATALOG: MapMeta[] = [
+  {
+    id: 'broken_ice',
+    name: '🧊 浮冰派对',
+    tag: '裂冰沉没 · 极滑',
+    description: '超滑冰面！25秒开裂为5块浮冰，外围轮流倾斜沉海，落水冻僵淘汰！',
+    friction: 0.06,
+  },
+  {
+    id: 'office_desk',
+    name: '🖥️ 狂暴办公桌',
+    tag: '手办视角 · 多机关',
+    description: 'USB摇头强风扇、滚烫美式咖啡滩、暴走番茄钟！桌沿可抓边，下方碎纸机！',
+    friction: 0.68,
+  },
+  {
+    id: 'random',
+    name: '🎲 随机轮换',
+    tag: '双图交替',
+    description: '每回合在《浮冰派对》与《狂暴办公桌》之间随机轮换开战！',
+    friction: 0.5,
+  },
+  {
+    id: 'cliffside',
+    name: '☀️ 阳光悬崖擂台',
+    tag: '经典均衡',
+    description: '360° 全开放经典测试擂台，适合纯拳脚切磋与抓边反杀。',
+    friction: 0.75,
+  },
+];
+
+// =========================================================================
+// Phase 3: Dynamic Hazard Maps & 9 Wacky Weapons Arsenal
+// =========================================================================
+
+// Map 1: Broken Ice (浮冰派对)
+export const ICE_FLOE_THICKNESS = 1.15;
+export const ICE_FRICTION = 0.06;
+export const ICE_CRACK_WARNING_TIME = 25.0; // Crack warning starts at 25s
+export const ICE_SPLIT_TIME = 28.0; // Splits into 5 independent floes at 28s
+export const ICE_SINK_FIRST_TIME = 32.0; // First outer floe starts warning/sinking
+export const ICE_SINK_INTERVAL = 9.0; // Subsequent outer floes sink every 9s
+export const ICE_WATER_Y = -0.65;
+export const ICE_WATER_FREEZE_ABYSS_Y = -4.8;
+export const ICE_WATER_STAMINA_DRAIN = 42.0; // Rapid stamina drain in freezing water
+export const ICE_WATER_CHILL_RATE = 0.42; // 0 -> 1 over ~2.4s in icy water
+
+// Map 2: Office Desk Royale (狂暴办公桌)
+export const OFFICE_DESK_HALF_X = 8.0;
+export const OFFICE_DESK_HALF_Z = 6.5;
+export const OFFICE_DESK_THICKNESS = 1.1;
+export const OFFICE_SHREDDER_Y = -4.8;
+
+export const DESK_FAN_IDLE_DUR = 5.5;
+export const DESK_FAN_WINDUP_DUR = 1.6;
+export const DESK_FAN_BLOW_DUR = 5.5;
+export const DESK_FAN_PUSH_FORCE = 165.0; // Strong wind acceleration across desk
+export const DESK_FAN_MAX_OSC = 0.52; // ~30 deg oscillation
+
+export const COFFEE_FIRST_DELAY = 4.5;
+export const COFFEE_SPAWN_INTERVAL = 9.5;
+export const COFFEE_WARNING_DUR = 1.3;
+export const COFFEE_ACTIVE_DUR = 13.0;
+export const COFFEE_RADIUS = 1.45;
+export const COFFEE_SCALD_DAMAGE = 10;
+export const COFFEE_SCALD_DIZZY = 18;
+export const COFFEE_SCALD_BOUNCE_Y = 105;
+
+export const TOMATO_FIRST_DELAY = 9.5;
+export const TOMATO_INTERVAL = 14.0;
+export const TOMATO_WARNING_DUR = 2.1;
+export const TOMATO_RADIUS = 0.74;
+export const TOMATO_LENGTH = 1.75;
+export const TOMATO_SPEED = 11.2;
+export const TOMATO_KNOCKBACK = 225;
+
+// Airdrop & 9 Weapons System
+export const AIRDROP_FIRST_DELAY = 3.0;
+export const AIRDROP_INTERVAL = 8.5;
+export const MAX_ACTIVE_WEAPONS = 7;
+export const AIRDROP_DESCENT_SPEED = 2.4;
+
+export const TASER_DURATION = 2.5;
+export const FREEZE_GUN_DURATION = 3.0;
+export const HULK_BUFF_DURATION = 6.0;
+export const HULK_SCALE = 1.15;
+export const HULK_IMPULSE_MULT = 2.0;
+export const PLUNGER_ATTACH_DURATION = 4.6;
+export const BOMB_WEAPON_FUSE = 3.0;
+
+export interface WeaponSpec {
+  kind:
+    | 'keyboard'
+    | 'frying_pan'
+    | 'plunger'
+    | 'salted_fish'
+    | 'taser'
+    | 'freeze_gun'
+    | 'banana'
+    | 'bomb'
+    | 'americano';
+  name: string;
+  emoji: string;
+  category: 'melee' | 'ranged' | 'trap' | 'bomb' | 'consumable';
+  twoHanded: boolean;
+  mass: number;
+  speedMult: number;
+  radius: number;
+  cooldown: number;
+  range: number;
+  damage: number;
+  dizzy: number;
+  impulse: number;
+  upImpulse: number;
+  maxAmmo: number;
+  throwImpulseMult: number;
+}
+
+export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
+  keyboard: {
+    kind: 'keyboard',
+    name: '青轴机械键盘',
+    emoji: '⌨️',
+    category: 'melee',
+    twoHanded: true,
+    mass: 5.5,
+    speedMult: 0.85,
+    radius: 0.48,
+    cooldown: 0.72,
+    range: 1.85,
+    damage: 14,
+    dizzy: 70,
+    impulse: 220,
+    upImpulse: 78,
+    maxAmmo: 6,
+    throwImpulseMult: 0.82,
+  },
+  frying_pan: {
+    kind: 'frying_pan',
+    name: '平底锅',
+    emoji: '🍳',
+    category: 'melee',
+    twoHanded: false,
+    mass: 4.0,
+    speedMult: 0.93,
+    radius: 0.4,
+    cooldown: 0.56,
+    range: 1.62,
+    damage: 13,
+    dizzy: 62, // 72% crit rate bumps dizzy to 105 -> instant one-pan KO!
+    impulse: 155,
+    upImpulse: 52,
+    maxAmmo: 6,
+    throwImpulseMult: 0.92,
+  },
+  plunger: {
+    kind: 'plunger',
+    name: '马桶搋子',
+    emoji: '🪠',
+    category: 'melee',
+    twoHanded: false,
+    mass: 2.2,
+    speedMult: 0.97,
+    radius: 0.36,
+    cooldown: 0.46,
+    range: 1.72,
+    damage: 4,
+    dizzy: 16,
+    impulse: 45,
+    upImpulse: 18,
+    maxAmmo: 5,
+    throwImpulseMult: 1.05,
+  },
+  salted_fish: {
+    kind: 'salted_fish',
+    name: '巨型咸鱼',
+    emoji: '🐟',
+    category: 'melee',
+    twoHanded: false,
+    mass: 1.8,
+    speedMult: 1.0,
+    radius: 0.42,
+    cooldown: 0.28,
+    range: 1.68,
+    damage: 3,
+    dizzy: 26,
+    impulse: 245,
+    upImpulse: 88,
+    maxAmmo: 8,
+    throwImpulseMult: 1.12,
+  },
+  taser: {
+    kind: 'taser',
+    name: '电击枪',
+    emoji: '⚡',
+    category: 'ranged',
+    twoHanded: false,
+    mass: 2.0,
+    speedMult: 0.97,
+    radius: 0.32,
+    cooldown: 0.85,
+    range: 10.5,
+    damage: 6,
+    dizzy: 34,
+    impulse: 52,
+    upImpulse: 22,
+    maxAmmo: 3,
+    throwImpulseMult: 1.05,
+  },
+  freeze_gun: {
+    kind: 'freeze_gun',
+    name: '冰冻枪',
+    emoji: '🧊',
+    category: 'ranged',
+    twoHanded: true,
+    mass: 4.2,
+    speedMult: 0.9,
+    radius: 0.44,
+    cooldown: 0.95,
+    range: 10.5,
+    damage: 5,
+    dizzy: 18,
+    impulse: 40,
+    upImpulse: 14,
+    maxAmmo: 3,
+    throwImpulseMult: 0.88,
+  },
+  banana: {
+    kind: 'banana',
+    name: '香蕉皮',
+    emoji: '🍌',
+    category: 'trap',
+    twoHanded: false,
+    mass: 1.0,
+    speedMult: 1.0,
+    radius: 0.32,
+    cooldown: 0.35,
+    range: 1.0,
+    damage: 0,
+    dizzy: 15,
+    impulse: 95,
+    upImpulse: 58,
+    maxAmmo: 1,
+    throwImpulseMult: 1.15,
+  },
+  bomb: {
+    kind: 'bomb',
+    name: '3秒定时炸弹',
+    emoji: '💣',
+    category: 'bomb',
+    twoHanded: false,
+    mass: 3.0,
+    speedMult: 0.95,
+    radius: 0.36,
+    cooldown: 0.35,
+    range: 1.0,
+    damage: 22,
+    dizzy: 90,
+    impulse: 260,
+    upImpulse: 105,
+    maxAmmo: 1,
+    throwImpulseMult: 1.08,
+  },
+  americano: {
+    kind: 'americano',
+    name: '冰美式浓缩罐头',
+    emoji: '☕',
+    category: 'consumable',
+    twoHanded: false,
+    mass: 1.4,
+    speedMult: 1.0,
+    radius: 0.28,
+    cooldown: 0.4,
+    range: 1.0,
+    damage: 6,
+    dizzy: 25,
+    impulse: 80,
+    upImpulse: 35,
+    maxAmmo: 1,
+    throwImpulseMult: 1.15,
+  },
+};
+
+export const ALL_WEAPON_KINDS: WeaponSpec['kind'][] = [
+  'keyboard',
+  'frying_pan',
+  'plunger',
+  'salted_fish',
+  'taser',
+  'freeze_gun',
+  'banana',
+  'bomb',
+  'americano',
+];
+
+// Three-tier Podium Stage Geometry (shared between Rapier3D physics & Three.js visuals)
+export const PODIUM_STAGE_HALF_X = 6.2;
+export const PODIUM_STAGE_HALF_Z = 4.2;
+export const PODIUM_STAGE_THICKNESS = 1.6;
+
+export interface PodiumBlockSpec {
+  rank: 1 | 2 | 3;
+  x: number;
+  z: number;
+  halfX: number;
+  halfZ: number;
+  height: number;
+  color: string;
+  label: string;
+}
+
+export const PODIUM_BLOCKS: PodiumBlockSpec[] = [
+  { rank: 1, x: 0, z: -0.45, halfX: 0.98, halfZ: 0.98, height: 1.55, color: '#FFD147', label: '1' },
+  { rank: 2, x: -2.06, z: -0.3, halfX: 0.9, halfZ: 0.9, height: 1.05, color: '#D7E2EC', label: '2' },
+  { rank: 3, x: 2.06, z: -0.3, halfX: 0.9, halfZ: 0.9, height: 0.72, color: '#E89B6C', label: '3' },
+];

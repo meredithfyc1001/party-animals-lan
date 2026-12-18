@@ -1,0 +1,417 @@
+import * as THREE from 'three';
+import type { CombatEvent } from '@shared/protocol';
+
+interface PuffParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel?: THREE.Vector3;
+  gravity?: number;
+  age: number;
+  life: number;
+  startScale: number;
+}
+
+interface BeamEffect {
+  line: THREE.Line;
+  mat: THREE.LineBasicMaterial;
+  age: number;
+  life: number;
+}
+
+interface ComicBubble {
+  el: HTMLDivElement;
+  worldPos: THREE.Vector3;
+  tiltDeg: number;
+  age: number;
+  life: number;
+}
+
+const KEYCAP_COLORS = ['#FF5964', '#FFE066', '#4ECDC4', '#A06CD5', '#5BC0EB', '#FF9F1C', '#FFFFFF'];
+
+/**
+ * Handles cartoon smoke puff clusters, colorful flying keyboard keycaps, jagged taser arcs,
+ * cryo freeze beams, icy water splashes, shredder paper confetti, tilted 3D comic bubbles
+ * (BONK! 啪! 暴击! 电麻了! KO!), directional camera micro-shake, and 45ms impact hitstop.
+ */
+export class EffectsManager {
+  private particles: PuffParticle[] = [];
+  private beams: BeamEffect[] = [];
+  private bubbles: ComicBubble[] = [];
+  private puffGeo = new THREE.SphereGeometry(0.18, 10, 8);
+  private keycapGeo = new THREE.BoxGeometry(0.14, 0.1, 0.14);
+  private paperGeo = new THREE.PlaneGeometry(0.24, 0.14);
+  private puffMatWhite = new THREE.MeshBasicMaterial({
+    color: '#FFFDF7',
+    transparent: true,
+    opacity: 0.88,
+  });
+  private puffMatGold = new THREE.MeshBasicMaterial({
+    color: '#FFE066',
+    transparent: true,
+    opacity: 0.92,
+  });
+  private puffMatIce = new THREE.MeshBasicMaterial({
+    color: '#8CF4FF',
+    transparent: true,
+    opacity: 0.92,
+  });
+  private puffMatCoffee = new THREE.MeshBasicMaterial({
+    color: '#6B3418',
+    transparent: true,
+    opacity: 0.9,
+  });
+
+  public shakeAmount = 0;
+  public shakeOffset = new THREE.Vector3();
+  private directionalKick = new THREE.Vector3();
+  private directionalVel = new THREE.Vector3();
+  public hitstopTimer = 0;
+
+  constructor(
+    private scene: THREE.Scene,
+    private overlayContainer: HTMLElement
+  ) {}
+
+  /** Clears all active particles, beams, comic bubbles, and camera shake on round/phase resets */
+  clear(): void {
+    for (const p of this.particles) {
+      this.scene.remove(p.mesh);
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    this.particles = [];
+
+    for (const b of this.beams) {
+      this.scene.remove(b.line);
+      b.line.geometry.dispose();
+      b.mat.dispose();
+    }
+    this.beams = [];
+
+    for (const b of this.bubbles) {
+      b.el.remove();
+    }
+    this.bubbles = [];
+
+    this.shakeAmount = 0;
+    this.shakeOffset.set(0, 0, 0);
+    this.directionalKick.set(0, 0, 0);
+    this.directionalVel.set(0, 0, 0);
+    this.hitstopTimer = 0;
+  }
+
+  handleEvent(evt: CombatEvent, localPlayerId: string | null): void {
+    // Pure audio swing whoosh
+    if (evt.kind === 'swing') return;
+
+    const pos = new THREE.Vector3(evt.x, evt.y, evt.z);
+
+    if (evt.kind === 'countdown' || evt.kind === 'fight' || evt.kind === 'crown' || evt.kind === 'shutter') {
+      if (evt.kind === 'crown' || evt.kind === 'shutter') {
+        this.spawnPuffs(pos, 16, this.puffMatGold, 1.85);
+      }
+      return;
+    }
+
+    const isHeavy =
+      evt.kind === 'crit' ||
+      evt.kind === 'dropkick' ||
+      evt.kind === 'ko' ||
+      evt.kind === 'headbutt' ||
+      evt.kind === 'explosion' ||
+      evt.kind === 'fish_slap' ||
+      evt.kind === 'keyboard_smash' ||
+      evt.kind === 'pan_clang' ||
+      evt.kind === 'taser_zap' ||
+      evt.kind === 'tomato_smash' ||
+      evt.kind === 'ice_split';
+    const involvesLocal = evt.attackerId === localPlayerId || evt.targetId === localPlayerId;
+
+    // Specialized VFX per weapon & hazard
+    if (evt.kind === 'keyboard_smash') {
+      this.spawnKeycaps(pos, 20);
+      this.spawnPuffs(pos, 9, this.puffMatGold, 1.38);
+    } else if (evt.kind === 'taser_zap' && evt.tx !== undefined && evt.ty !== undefined && evt.tz !== undefined) {
+      this.spawnBeam(pos, new THREE.Vector3(evt.tx, evt.ty, evt.tz), '#FFE74C', true);
+      this.spawnPuffs(new THREE.Vector3(evt.tx, evt.ty, evt.tz), 10, this.puffMatGold, 1.15);
+    } else if (evt.kind === 'freeze_hit' && evt.tx !== undefined && evt.ty !== undefined && evt.tz !== undefined) {
+      this.spawnBeam(pos, new THREE.Vector3(evt.tx, evt.ty, evt.tz), '#7CF6FF', false);
+      this.spawnPuffs(new THREE.Vector3(evt.tx, evt.ty, evt.tz), 12, this.puffMatIce, 1.2);
+    } else if (evt.kind === 'water_splash' || evt.kind === 'freeze_death' || evt.kind === 'ice_split' || evt.kind === 'ice_crack') {
+      this.spawnPuffs(pos, evt.kind === 'ice_split' ? 16 : 12, this.puffMatIce, 1.5);
+    } else if (evt.kind === 'coffee_scald') {
+      this.spawnPuffs(pos, 10, this.puffMatCoffee, 1.3);
+      this.spawnPuffs(pos, 6, this.puffMatWhite, 0.9);
+    } else if (evt.kind === 'shredder') {
+      this.spawnPaperConfetti(pos, 20);
+    } else if (evt.kind === 'airdrop_open' || evt.kind === 'americano_drink') {
+      this.spawnPuffs(pos, 14, this.puffMatGold, 1.45);
+    } else {
+      const count = evt.kind === 'explosion' ? 20 : isHeavy ? 12 : 6;
+      const mat =
+        evt.kind === 'crit' || evt.kind === 'ko' || evt.kind === 'explosion' || evt.kind === 'pan_clang'
+          ? this.puffMatGold
+          : this.puffMatWhite;
+      this.spawnPuffs(pos, count, mat, evt.kind === 'explosion' ? 2.15 : isHeavy ? 1.42 : 0.9);
+    }
+
+    // Directional Camera Micro-Shake!
+    const shakeScale =
+      involvesLocal || evt.kind === 'explosion' || evt.kind === 'ice_split' || evt.kind === 'tomato_smash'
+        ? 1.0
+        : 0.42;
+    const kickMag = evt.intensity * 0.25 * shakeScale;
+    this.shakeAmount = Math.min(0.82, this.shakeAmount + kickMag);
+
+    // Kick camera spring along impact vector (tx - x, ty - y, tz - z) when available!
+    if (evt.tx !== undefined && evt.tz !== undefined) {
+      const dx = evt.tx - evt.x;
+      const dy = (evt.ty ?? evt.y) - evt.y;
+      const dz = evt.tz - evt.z;
+      const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+      const impulse = Math.min(0.65, kickMag * 1.45);
+      this.directionalVel.x += (dx / len) * impulse * 18;
+      this.directionalVel.y += (dy / len) * impulse * 12;
+      this.directionalVel.z += (dz / len) * impulse * 14;
+    } else {
+      this.directionalVel.y -= kickMag * 10;
+    }
+
+    // Crisp 45ms Hitstop on heavy local impacts per GDD v1.1!
+    if (isHeavy && involvesLocal && evt.kind !== 'explosion' && evt.kind !== 'ice_split') {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.045);
+    }
+
+    // 3D Comic Onomatopoeia Callout Bubble
+    if (evt.label) {
+      const styleClass =
+        evt.kind === 'ko' ||
+        evt.kind === 'ringout' ||
+        evt.kind === 'explosion' ||
+        evt.kind === 'shredder' ||
+        evt.kind === 'freeze_death' ||
+        evt.kind === 'tomato_smash'
+          ? 'bubble-ko'
+          : evt.kind === 'crit' ||
+              evt.kind === 'dropkick' ||
+              evt.kind === 'fish_slap' ||
+              evt.kind === 'keyboard_smash' ||
+              evt.kind === 'pan_clang' ||
+              evt.kind === 'americano_drink'
+            ? 'bubble-crit'
+            : evt.kind === 'whiff' ||
+                evt.kind === 'slip' ||
+                evt.kind === 'spectator_throw' ||
+                evt.kind === 'taser_zap' ||
+                evt.kind === 'freeze_hit'
+              ? 'bubble-whiff'
+              : 'bubble-hit';
+      this.spawnBubble(pos, evt.label, styleClass);
+    }
+  }
+
+  private spawnKeycaps(origin: THREE.Vector3, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const col = KEYCAP_COLORS[i % KEYCAP_COLORS.length];
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1.0 });
+      const mesh = new THREE.Mesh(this.keycapGeo, mat);
+      mesh.position.copy(origin);
+      const theta = Math.random() * Math.PI * 2;
+      const radial = 2.5 + Math.random() * 4.5;
+      const up = 3.2 + Math.random() * 4.5;
+      this.scene.add(mesh);
+
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(theta) * radial, up, Math.sin(theta) * radial),
+        rotVel: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
+        gravity: 16.0,
+        age: 0,
+        life: 0.65 + Math.random() * 0.35,
+        startScale: 1.0,
+      });
+    }
+  }
+
+  private spawnPaperConfetti(origin: THREE.Vector3, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 4 === 0 ? '#FFE46B' : '#FFFFFF',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(this.paperGeo, mat);
+      mesh.position.copy(origin);
+      const theta = Math.random() * Math.PI * 2;
+      const radial = 1.8 + Math.random() * 3.5;
+      this.scene.add(mesh);
+
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(theta) * radial, 4.0 + Math.random() * 3.5, Math.sin(theta) * radial),
+        rotVel: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12),
+        gravity: 6.5,
+        age: 0,
+        life: 0.9 + Math.random() * 0.4,
+        startScale: 1.1,
+      });
+    }
+  }
+
+  private spawnBeam(start: THREE.Vector3, end: THREE.Vector3, color: string, jagged: boolean): void {
+    const segments = jagged ? 10 : 6;
+    const points: THREE.Vector3[] = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const p = new THREE.Vector3().lerpVectors(start, end, t);
+      if (jagged && i > 0 && i < segments) {
+        p.x += (Math.random() - 0.5) * 0.38;
+        p.y += (Math.random() - 0.5) * 0.38;
+        p.z += (Math.random() - 0.5) * 0.38;
+      }
+      points.push(p);
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(points);
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.beams.push({ line, mat, age: 0, life: 0.24 });
+  }
+
+  private spawnPuffs(
+    origin: THREE.Vector3,
+    count: number,
+    baseMat: THREE.MeshBasicMaterial,
+    speedScale: number
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const mat = baseMat.clone();
+      const mesh = new THREE.Mesh(this.puffGeo, mat);
+      mesh.position.copy(origin);
+      const theta = Math.random() * Math.PI * 2;
+      const up = 0.6 + Math.random() * 2.2;
+      const radial = (1.5 + Math.random() * 2.8) * speedScale;
+      const startScale = 0.55 + Math.random() * 0.7;
+      mesh.scale.setScalar(startScale);
+      this.scene.add(mesh);
+
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(theta) * radial, up * speedScale, Math.sin(theta) * radial),
+        age: 0,
+        life: 0.34 + Math.random() * 0.22,
+        startScale,
+      });
+    }
+  }
+
+  private spawnBubble(worldPos: THREE.Vector3, text: string, styleClass: string): void {
+    // Cap simultaneous on-screen comic bubbles to avoid visual clutter during multi-player brawls
+    const MAX_BUBBLES = 5;
+    while (this.bubbles.length >= MAX_BUBBLES) {
+      const oldest = this.bubbles.shift();
+      oldest?.el.remove();
+    }
+    const el = document.createElement('div');
+    const longClass = text.length > 7 ? ' bubble-long' : '';
+    el.className = `comic-bubble ${styleClass}${longClass}`;
+    el.textContent = text;
+    this.overlayContainer.appendChild(el);
+    const tiltDeg = (Math.random() - 0.5) * 16;
+    const jitterX = (Math.random() - 0.5) * 0.55;
+    const jitterZ = (Math.random() - 0.5) * 0.45;
+    this.bubbles.push({
+      el,
+      worldPos: worldPos.clone().add(new THREE.Vector3(jitterX, 0.72, jitterZ)),
+      tiltDeg,
+      age: 0,
+      life: 0.85,
+    });
+  }
+
+  update(dt: number, camera: THREE.Camera, viewportW: number, viewportH: number, rawDt = dt): void {
+    // Hitstop timer ticks in real time so 45ms is always crisp 45ms!
+    this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+    this.shakeAmount = Math.max(0, this.shakeAmount - rawDt * 2.5);
+
+    // Update damped directional spring micro-shake
+    const springK = 220;
+    const damp = Math.exp(-13 * rawDt);
+    this.directionalVel.addScaledVector(this.directionalKick, -springK * rawDt);
+    this.directionalVel.multiplyScalar(damp);
+    this.directionalKick.addScaledVector(this.directionalVel, rawDt);
+    this.directionalKick.clampLength(0, 0.72);
+
+    const jitter = this.shakeAmount * 0.42;
+    this.shakeOffset.set(
+      this.directionalKick.x + (Math.random() - 0.5) * jitter,
+      this.directionalKick.y + (Math.random() - 0.5) * jitter * 0.75,
+      this.directionalKick.z + (Math.random() - 0.5) * jitter * 0.65
+    );
+
+    // Update 3D particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.scene.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      const t = p.age / p.life;
+      if (p.gravity) {
+        p.vel.y -= p.gravity * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        if (p.rotVel) {
+          p.mesh.rotation.x += p.rotVel.x * dt;
+          p.mesh.rotation.y += p.rotVel.y * dt;
+          p.mesh.rotation.z += p.rotVel.z * dt;
+        }
+        (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 0.9);
+      } else {
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.vel.multiplyScalar(Math.exp(-5.5 * dt));
+        const s = p.startScale * (1 + t * 0.92) * (1 - t * 0.75);
+        p.mesh.scale.setScalar(Math.max(0.01, s));
+        (p.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
+      }
+    }
+
+    // Update lightning / freeze beams
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.age += dt;
+      if (b.age >= b.life) {
+        this.scene.remove(b.line);
+        b.line.geometry.dispose();
+        b.mat.dispose();
+        this.beams.splice(i, 1);
+        continue;
+      }
+      b.mat.opacity = 1 - b.age / b.life;
+    }
+
+    // Update 2D projected tilted comic bubbles
+    const projected = new THREE.Vector3();
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      b.age += rawDt;
+      if (b.age >= b.life) {
+        b.el.remove();
+        this.bubbles.splice(i, 1);
+        continue;
+      }
+      const t = b.age / b.life;
+      b.worldPos.y += rawDt * 1.15;
+      projected.copy(b.worldPos).project(camera);
+      const sx = (projected.x * 0.5 + 0.5) * viewportW;
+      const sy = (-projected.y * 0.5 + 0.5) * viewportH;
+      const pop = t < 0.16 ? 0.48 + (t / 0.16) * 0.78 : 1.26 - (t - 0.16) * 0.3;
+      const opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+
+      b.el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) rotate(${b.tiltDeg.toFixed(1)}deg) scale(${pop.toFixed(2)})`;
+      b.el.style.opacity = opacity.toFixed(2);
+    }
+  }
+}

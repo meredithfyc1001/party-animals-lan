@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Production build outputs
+dist/
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Editor & IDE temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# OS generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Test / coverage / temporary artifacts
+coverage/
+tmp/
+temp/

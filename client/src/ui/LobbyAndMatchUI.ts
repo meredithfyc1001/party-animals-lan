@@ -1,0 +1,1000 @@
+import {
+  MAP_CATALOG,
+  MAX_ROOM_PLAYERS,
+  MIN_ROOM_PLAYERS,
+  SPECTATOR_THROW_COOLDOWN,
+  TEAM_META,
+} from '@shared/constants';
+import {
+  COSMETIC_BY_ID,
+  COSMETIC_CATALOG,
+  COSMETIC_SLOTS,
+  GACHA_MULTI_COST,
+  GACHA_SINGLE_COST,
+  RARITY_META,
+  SPECIES_LIST,
+  SPECIES_PALETTES,
+  type CosmeticLoadout,
+  type CosmeticRarity,
+  type CosmeticSlot,
+  type SpeciesId,
+} from '@shared/cosmetics';
+import type {
+  FacialExpression,
+  GameMode,
+  MapId,
+  MapSelection,
+  MatchPhase,
+  RoomStateSnapshot,
+  SpectatorItemKind,
+} from '@shared/protocol';
+import { WardrobeStage3D } from './WardrobeStage3D';
+import { WardrobeStore, type GachaPullResult } from './WardrobeStore';
+
+const STORAGE_NICKNAME_KEY = 'party_animals_nickname';
+
+export type LobbyTabId = 'room' | 'wardrobe' | 'gacha';
+
+export interface LobbyAndMatchCallbacks {
+  onChangeNickname: (name: string) => void;
+  onChangeCosmetics: (species: SpeciesId, loadout: CosmeticLoadout) => void;
+  onUpdateConfig: (patch: {
+    mode?: GameMode;
+    mapId?: MapId;
+    mapSelection?: MapSelection;
+    crownsToWin?: number;
+  }) => void;
+  onAddBot: () => void;
+  onRemoveBot: (botId?: string) => void;
+  onSetTeam: (teamId: number, targetId?: string) => void;
+  onSetReady: (ready: boolean) => void;
+  onStartMatch: () => void;
+  onPlayAgain: () => void;
+  onReturnLobby: () => void;
+  onSelectSpectatorItem: (item: SpectatorItemKind) => void;
+  onPlayUiSfx?: (kind: 'click' | 'random' | 'gacha_crank' | 'gacha_reveal', rarity?: CosmeticRarity) => void;
+}
+
+export class LobbyAndMatchUI {
+  private lobbyOverlay = document.getElementById('lobby-overlay')!;
+  private lobbyTabsEl = document.getElementById('lobby-tabs')!;
+  private lobbyTabRoom = document.getElementById('lobby-tab-room')!;
+  private lobbyTabStudio = document.getElementById('lobby-tab-studio')!;
+  private showcaseCanvas = document.getElementById('showcase-canvas') as HTMLCanvasElement;
+  private showcaseBadge = document.getElementById('showcase-badge')!;
+  private studioBiscuitsChip = document.getElementById('studio-biscuits-chip')!;
+
+  private wardrobeStageControls = document.getElementById('wardrobe-stage-controls')!;
+  private gachaStageControls = document.getElementById('gacha-stage-controls')!;
+  private studioWardrobePanel = document.getElementById('studio-wardrobe-panel')!;
+  private studioGachaPanel = document.getElementById('studio-gacha-panel')!;
+  private exprSelector = document.getElementById('expr-selector')!;
+  private btnPreviewRun = document.getElementById('btn-preview-run') as HTMLButtonElement;
+  private btnRandomOutfit = document.getElementById('btn-random-outfit') as HTMLButtonElement;
+  private btnBackToRoom1 = document.getElementById('btn-back-to-room-1') as HTMLButtonElement;
+  private btnBackToRoom2 = document.getElementById('btn-back-to-room-2') as HTMLButtonElement;
+
+  private speciesGrid = document.getElementById('species-grid')!;
+  private slotTabsEl = document.getElementById('cosmetic-slot-tabs')!;
+  private cosmeticGrid = document.getElementById('cosmetic-grid')!;
+  private wardrobeUnlockCounter = document.getElementById('wardrobe-unlock-counter')!;
+
+  private btnGachaSingle = document.getElementById('btn-gacha-single') as HTMLButtonElement;
+  private btnGachaMulti = document.getElementById('btn-gacha-multi') as HTMLButtonElement;
+  private gachaProgressText = document.getElementById('gacha-progress-text')!;
+  private gachaProgressFill = document.getElementById('gacha-progress-fill')!;
+  private gachaResultsBox = document.getElementById('gacha-results-box')!;
+
+  private roomMyPetEmoji = document.getElementById('room-my-pet-emoji')!;
+  private roomMyPetName = document.getElementById('room-my-pet-name')!;
+  private roomMyPetSub = document.getElementById('room-my-pet-sub')!;
+  private btnQuickWardrobe = document.getElementById('btn-quick-wardrobe') as HTMLButtonElement;
+  private btnQuickGacha = document.getElementById('btn-quick-gacha') as HTMLButtonElement;
+
+  private inviteUrlEl = document.getElementById('lobby-invite-url')!;
+  private btnCopyLink = document.getElementById('btn-copy-link') as HTMLButtonElement;
+  private inputNickname = document.getElementById('input-nickname') as HTMLInputElement;
+  private btnSaveName = document.getElementById('btn-save-name') as HTMLButtonElement;
+  private rosterCountLabel = document.getElementById('roster-count-label')!;
+  private hostBotControls = document.getElementById('host-bot-controls')!;
+  private btnAddBot = document.getElementById('btn-add-bot') as HTMLButtonElement;
+  private btnRemBot = document.getElementById('btn-rem-bot') as HTMLButtonElement;
+  private teamFfTip = document.getElementById('team-ff-tip')!;
+  private rosterList = document.getElementById('roster-list')!;
+  private hostTagMode = document.getElementById('host-tag-mode')!;
+  private modeSelector = document.getElementById('mode-selector')!;
+  private crownSelector = document.getElementById('crown-selector')!;
+  private mapSelector = document.getElementById('map-selector')!;
+  private btnLobbyPrimary = document.getElementById('btn-lobby-primary') as HTMLButtonElement;
+  private lobbyHint = document.getElementById('lobby-hint')!;
+
+  private scoreboardBar = document.getElementById('scoreboard-bar')!;
+  private matchBanner = document.getElementById('match-banner')!;
+  private matchBannerSub = document.getElementById('match-banner-sub')!;
+  private matchBannerMain = document.getElementById('match-banner-main')!;
+
+  private spectatorHud = document.getElementById('spectator-hud')!;
+  private specCdBadge = document.getElementById('spec-cd-badge')!;
+  private specCdFill = document.getElementById('spec-cd-fill')!;
+  private specItemButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('.spec-item-btn')
+  );
+
+  private photoOverlay = document.getElementById('photo-overlay')!;
+  private shutterFlash = document.getElementById('shutter-flash')!;
+  private photoChampionTitle = document.getElementById('photo-champion-title')!;
+  private polaroidImg = document.getElementById('polaroid-img') as HTMLImageElement;
+  private polaroidCaption = document.getElementById('polaroid-caption')!;
+  private awardsGrid = document.getElementById('awards-grid')!;
+  private rewardsList = document.getElementById('rewards-list')!;
+  private btnPlayAgain = document.getElementById('btn-play-again') as HTMLButtonElement;
+  private btnReturnLobby = document.getElementById('btn-return-lobby') as HTMLButtonElement;
+  private photoWaitText = document.getElementById('photo-wait-text')!;
+
+  private biscuitPill = document.getElementById('biscuit-pill')!;
+  private toastPill = document.getElementById('toast-pill')!;
+
+  public readonly wardrobeStore = new WardrobeStore();
+  private stage3d: WardrobeStage3D;
+
+  private activeTab: LobbyTabId = 'room';
+  private activeSlot: CosmeticSlot = 'BodyMaterial';
+  private previewRunning = false;
+  private lastGachaResults: GachaPullResult[] = [];
+  private isLobbyVisible = true;
+
+  private toastTimer: number | null = null;
+  private currentRoom: RoomStateSnapshot | null = null;
+  private localPlayerId: string | null = null;
+  private inviteUrl = window.location.href;
+  private awardedMatchKey = '';
+  private lastBannerText = '';
+
+  public selectedSpectatorItem: SpectatorItemKind = 'banana';
+
+  constructor(private cb: LobbyAndMatchCallbacks) {
+    this.stage3d = new WardrobeStage3D(this.showcaseCanvas);
+    this.stage3d.onMachineClick = () => this.triggerGachaPull(1);
+
+    this.renderMapCards();
+    this.renderSpeciesGrid();
+    this.renderSlotTabs();
+    this.initNickname();
+    this.bindEvents();
+
+    this.wardrobeStore.subscribe(() => {
+      this.syncWardrobeViews();
+    });
+    this.syncWardrobeViews();
+  }
+
+  getSavedNickname(): string {
+    try {
+      return localStorage.getItem(STORAGE_NICKNAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  getSavedCosmetics(): { species: SpeciesId; loadout: CosmeticLoadout } {
+    return {
+      species: this.wardrobeStore.species,
+      loadout: { ...this.wardrobeStore.loadout },
+    };
+  }
+
+  private initNickname(): void {
+    const saved = this.getSavedNickname();
+    if (saved) {
+      this.inputNickname.value = saved;
+    }
+  }
+
+  private renderMapCards(): void {
+    this.mapSelector.innerHTML = MAP_CATALOG.map(
+      (m) => `
+      <button class="map-card" data-map="${m.id}">
+        <div class="map-card-name">${m.name}</div>
+        <div class="map-card-tag">${m.tag}</div>
+        <div class="map-card-desc">${m.description}</div>
+      </button>
+    `
+    ).join('');
+  }
+
+  private renderSpeciesGrid(): void {
+    this.speciesGrid.innerHTML = SPECIES_LIST.map((sid) => {
+      const sp = SPECIES_PALETTES[sid];
+      return `
+        <button class="species-card" data-species="${sid}">
+          <span class="species-emoji">${sp.emoji}</span>
+          <div>
+            <div class="species-card-name">${sp.displayName}</div>
+            <div class="species-card-tag">${sp.tagline}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+
+  private renderSlotTabs(): void {
+    this.slotTabsEl.innerHTML = COSMETIC_SLOTS.map(
+      (s) => `
+      <button class="slot-tab-btn ${s.slot === this.activeSlot ? 'active' : ''}" data-slot="${s.slot}">
+        ${s.emoji} ${s.label}
+      </button>
+    `
+    ).join('');
+  }
+
+  setLobbyTab(tab: LobbyTabId): void {
+    this.activeTab = tab;
+    for (const btn of Array.from(this.lobbyTabsEl.querySelectorAll<HTMLButtonElement>('[data-tab]'))) {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    }
+
+    const isRoom = tab === 'room';
+    const isWardrobe = tab === 'wardrobe';
+    const isGacha = tab === 'gacha';
+
+    this.lobbyTabRoom.classList.toggle('hidden', !isRoom);
+    this.lobbyTabStudio.classList.toggle('hidden', isRoom);
+
+    this.wardrobeStageControls.classList.toggle('hidden', !isWardrobe);
+    this.studioWardrobePanel.classList.toggle('hidden', !isWardrobe);
+
+    this.gachaStageControls.classList.toggle('hidden', !isGacha);
+    this.studioGachaPanel.classList.toggle('hidden', !isGacha);
+
+    this.showcaseBadge.textContent = isGacha
+      ? '🎰 点击 3D 扭蛋机或按钮摇出惊喜盲盒！'
+      : '🖱️ 拖动 360° 旋转查看萌宠 · 实时同步房间全员';
+
+    this.updateStageMode();
+  }
+
+  private updateStageMode(): void {
+    if (!this.isLobbyVisible || this.activeTab === 'room') {
+      this.stage3d.setMode('hidden');
+      return;
+    }
+    const me = this.currentRoom?.members.find((m) => m.id === this.localPlayerId);
+    this.stage3d.setCharacter(
+      this.wardrobeStore.species,
+      this.wardrobeStore.loadout,
+      me?.accentColor ?? '#FF9F1C'
+    );
+    this.stage3d.setMode(this.activeTab === 'gacha' ? 'gacha' : 'wardrobe');
+  }
+
+  private syncWardrobeViews(): void {
+    const store = this.wardrobeStore;
+    const sp = SPECIES_PALETTES[store.species];
+    const bodySpec = COSMETIC_BY_ID[store.loadout.BodyMaterial];
+    const unlocked = store.getUnlockedCount();
+    const total = store.getTotalCosmeticCount();
+
+    // Update top-left + studio biscuits badges
+    this.biscuitPill.textContent = `🍪 ${store.biscuits} 摸鱼小饼干`;
+    this.studioBiscuitsChip.textContent = `🍪 ${store.biscuits} 饼干`;
+
+    // Room quick summary bar
+    this.roomMyPetEmoji.textContent = sp.emoji;
+    this.roomMyPetName.textContent = `${sp.displayName} · ${bodySpec?.name ?? '原生绒毛'}`;
+    const wornCount = (['HeadTop', 'Eyes', 'Neck', 'Back'] as const).filter(
+      (s) => Boolean(store.loadout[s])
+    ).length;
+    this.roomMyPetSub.textContent = `已穿戴 ${wornCount} 件配饰 · 图鉴解锁 ${unlocked}/${total}`;
+
+    // Species selection highlight
+    for (const btn of Array.from(this.speciesGrid.querySelectorAll<HTMLButtonElement>('[data-species]'))) {
+      btn.classList.toggle('active', btn.dataset.species === store.species);
+    }
+
+    // Slot tabs highlight
+    for (const btn of Array.from(this.slotTabsEl.querySelectorAll<HTMLButtonElement>('[data-slot]'))) {
+      btn.classList.toggle('active', btn.dataset.slot === this.activeSlot);
+    }
+
+    // Unlock counter & Gacha progress bar
+    this.wardrobeUnlockCounter.textContent = `已解锁 ${unlocked} / ${total}`;
+    this.gachaProgressText.textContent = `${unlocked} / ${total} (${Math.round((unlocked / total) * 100)}%)`;
+    this.gachaProgressFill.style.width = `${Math.round((unlocked / total) * 100)}%`;
+
+    // Gacha button affordability
+    const busy = this.stage3d.isGachaAnimating();
+    this.btnGachaSingle.disabled = busy || !store.canAffordPull(1);
+    this.btnGachaMulti.disabled = busy || !store.canAffordPull(5);
+
+    // Render cosmetic cards for active slot
+    const items = COSMETIC_CATALOG.filter((i) => i.slot === this.activeSlot);
+    const equippedId = store.loadout[this.activeSlot];
+
+    const unequipCard =
+      this.activeSlot !== 'BodyMaterial'
+        ? `
+        <button class="cosmetic-card ${equippedId === null ? 'equipped' : ''}" data-item="__none__">
+          <div class="cosmetic-card-top">
+            <span class="cosmetic-emoji">🚫</span>
+            <span class="rarity-chip rarity-common">卸下</span>
+          </div>
+          <div class="cosmetic-name">不佩戴此槽位</div>
+          <div class="cosmetic-desc">展示萌宠原生软萌造型</div>
+          ${equippedId === null ? '<span class="cosmetic-status-badge">✓ 当前</span>' : ''}
+        </button>
+      `
+        : '';
+
+    this.cosmeticGrid.innerHTML =
+      unequipCard +
+      items
+        .map((item) => {
+          const isUnlocked = store.isUnlocked(item.id);
+          const isEquipped = equippedId === item.id;
+          const rMeta = RARITY_META[item.rarity];
+          return `
+            <button class="cosmetic-card ${isEquipped ? 'equipped' : ''} ${!isUnlocked ? 'locked' : ''}" data-item="${item.id}">
+              <div class="cosmetic-card-top">
+                <div class="cosmetic-icon-wrap">
+                  <span class="cosmetic-emoji">${item.emoji}</span>
+                  <span class="cosmetic-swatch" style="background:${item.swatch}"></span>
+                </div>
+                <span class="rarity-chip rarity-${item.rarity}">${rMeta.label}</span>
+              </div>
+              <div class="cosmetic-name">${item.name}</div>
+              <div class="cosmetic-desc">${item.description}</div>
+              <span class="cosmetic-status-badge">${isEquipped ? '✓ 穿戴中' : isUnlocked ? '' : '🔒 扭蛋解锁'}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+    // Sync 3D turntable rig if visible
+    const me = this.currentRoom?.members.find((m) => m.id === this.localPlayerId);
+    this.stage3d.setCharacter(store.species, store.loadout, me?.accentColor ?? '#FF9F1C');
+  }
+
+  private renderGachaResults(): void {
+    if (this.lastGachaResults.length === 0) return;
+    this.gachaResultsBox.innerHTML = this.lastGachaResults
+      .map((res, idx) => {
+        const { item, isNew, refund } = res;
+        const rMeta = RARITY_META[item.rarity];
+        const slotMeta = COSMETIC_SLOTS.find((s) => s.slot === item.slot);
+        return `
+          <div class="gacha-result-card">
+            <div class="gacha-result-left">
+              <span class="gacha-result-emoji">${item.emoji}</span>
+              <div>
+                <div class="gacha-result-title">
+                  <span>${item.name}</span>
+                  <span class="rarity-chip rarity-${item.rarity}">${rMeta.label}</span>
+                  ${
+                    isNew
+                      ? '<span class="gacha-new-tag">NEW!</span>'
+                      : `<span class="gacha-dup-tag">重复 +${refund}🍪</span>`
+                  }
+                </div>
+                <div class="gacha-result-sub">${slotMeta?.emoji ?? ''} ${slotMeta?.label ?? ''} · ${item.description}</div>
+              </div>
+            </div>
+            <button class="toy-btn btn-equip-now" data-equip-idx="${idx}">✨ 立即穿戴</button>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  private triggerGachaPull(count: 1 | 5): void {
+    if (this.stage3d.isGachaAnimating()) return;
+    const cost = count === 5 ? GACHA_MULTI_COST : GACHA_SINGLE_COST;
+    if (!this.wardrobeStore.canAffordPull(count)) {
+      this.showToast(`🍪 饼干不足！需要 ${cost} 🍪（打一局生存赛即可赚取大量饼干！）`);
+      return;
+    }
+
+    const results = this.wardrobeStore.pullGacha(count);
+    if (!results) return;
+
+    this.cb.onPlayUiSfx?.('gacha_crank');
+    this.btnGachaSingle.disabled = true;
+    this.btnGachaMulti.disabled = true;
+
+    // Pick highest rarity from pull to color the dropped 3D capsule!
+    const rarityRank: Record<CosmeticRarity, number> = { common: 1, rare: 2, epic: 3, legendary: 4 };
+    let topRarity: CosmeticRarity = 'common';
+    for (const r of results) {
+      if (rarityRank[r.item.rarity] > rarityRank[topRarity]) {
+        topRarity = r.item.rarity;
+      }
+    }
+
+    this.stage3d.playGachaAnimation(topRarity, () => {
+      this.lastGachaResults = results;
+      this.renderGachaResults();
+      this.syncWardrobeViews();
+      this.cb.onPlayUiSfx?.('gacha_reveal', topRarity);
+
+      const newCount = results.filter((r) => r.isNew).length;
+      if (count === 1) {
+        const r = results[0];
+        this.showToast(
+          r.isNew
+            ? `🎉 抽中新品【${r.item.name}】(${RARITY_META[r.item.rarity].label})！`
+            : `🍪 抽中已有【${r.item.name}】，已贴心返还 +${r.refund} 饼干！`
+        );
+      } else {
+        this.showToast(`🔥 五连抽完成！解锁 ${newCount} 件全新盲盒饰品！`);
+      }
+    });
+  }
+
+  private broadcastCosmetics(): void {
+    this.cb.onChangeCosmetics(this.wardrobeStore.species, { ...this.wardrobeStore.loadout });
+  }
+
+  private bindEvents(): void {
+    // Lobby 3-Tab switching
+    this.lobbyTabsEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
+      if (!btn) return;
+      this.cb.onPlayUiSfx?.('click');
+      this.setLobbyTab(btn.dataset.tab as LobbyTabId);
+    });
+    this.btnQuickWardrobe.addEventListener('click', () => {
+      this.cb.onPlayUiSfx?.('click');
+      this.setLobbyTab('wardrobe');
+    });
+    this.btnQuickGacha.addEventListener('click', () => {
+      this.cb.onPlayUiSfx?.('click');
+      this.setLobbyTab('gacha');
+    });
+    this.btnBackToRoom1.addEventListener('click', () => {
+      this.cb.onPlayUiSfx?.('click');
+      this.setLobbyTab('room');
+    });
+    this.btnBackToRoom2.addEventListener('click', () => {
+      this.cb.onPlayUiSfx?.('click');
+      this.setLobbyTab('room');
+    });
+
+    // Species Picker
+    this.speciesGrid.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-species]');
+      if (!btn) return;
+      const species = btn.dataset.species as SpeciesId;
+      this.wardrobeStore.setSpecies(species);
+      this.broadcastCosmetics();
+      this.cb.onPlayUiSfx?.('click');
+      this.showToast(`🐾 已切换萌宠为「${SPECIES_PALETTES[species].displayName}」`);
+    });
+
+    // Cosmetic Slot Tabs
+    this.slotTabsEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-slot]');
+      if (!btn) return;
+      this.activeSlot = btn.dataset.slot as CosmeticSlot;
+      this.cb.onPlayUiSfx?.('click');
+      this.syncWardrobeViews();
+    });
+
+    // Cosmetic Item Equip / Locked hint
+    this.cosmeticGrid.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-item]');
+      if (!btn) return;
+      const itemId = btn.dataset.item!;
+      if (itemId === '__none__') {
+        this.wardrobeStore.equipItem(this.activeSlot, null);
+        this.broadcastCosmetics();
+        this.cb.onPlayUiSfx?.('click');
+        return;
+      }
+      if (!this.wardrobeStore.isUnlocked(itemId)) {
+        const spec = COSMETIC_BY_ID[itemId];
+        this.showToast(`🔒 「${spec?.name ?? '该饰品'}」尚未解锁，去 🎰 3D 扭蛋机摇盲盒吧！`);
+        this.setLobbyTab('gacha');
+        return;
+      }
+      this.wardrobeStore.equipItem(this.activeSlot, itemId);
+      this.broadcastCosmetics();
+      this.cb.onPlayUiSfx?.('click');
+    });
+
+    // Expression & Running Animation Test Buttons
+    this.exprSelector.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-expr]');
+      if (!btn) return;
+      for (const b of Array.from(this.exprSelector.querySelectorAll<HTMLButtonElement>('[data-expr]'))) {
+        b.classList.toggle('active', b === btn);
+      }
+      this.stage3d.setPreviewOptions({ expr: btn.dataset.expr as FacialExpression });
+      this.cb.onPlayUiSfx?.('click');
+    });
+
+    this.btnPreviewRun.addEventListener('click', () => {
+      this.previewRunning = !this.previewRunning;
+      this.btnPreviewRun.classList.toggle('active', this.previewRunning);
+      this.btnPreviewRun.textContent = this.previewRunning ? '🧍 停止跑动' : '🏃 跑动测试';
+      this.stage3d.setPreviewOptions({ running: this.previewRunning });
+      this.cb.onPlayUiSfx?.('click');
+    });
+
+    // One-click Random Wacky Outfit!
+    this.btnRandomOutfit.addEventListener('click', () => {
+      this.wardrobeStore.randomizeWackyOutfit();
+      this.broadcastCosmetics();
+      this.cb.onPlayUiSfx?.('random');
+      const sp = SPECIES_PALETTES[this.wardrobeStore.species];
+      this.showToast(`🎲 随机奇葩穿搭生成：${sp.emoji} ${sp.displayName}！`);
+    });
+
+    // Gacha Pull Buttons & Instant Equip from Reveal List
+    this.btnGachaSingle.addEventListener('click', () => this.triggerGachaPull(1));
+    this.btnGachaMulti.addEventListener('click', () => this.triggerGachaPull(5));
+
+    this.gachaResultsBox.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-equip-idx]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.equipIdx);
+      const res = this.lastGachaResults[idx];
+      if (!res) return;
+      // Ensure we explicitly equip (don't toggle off if already worn) & focus that slot!
+      if (this.wardrobeStore.loadout[res.item.slot] !== res.item.id) {
+        this.wardrobeStore.equipItem(res.item.slot, res.item.id);
+      }
+      this.activeSlot = res.item.slot;
+      this.syncWardrobeViews();
+      this.broadcastCosmetics();
+      this.cb.onPlayUiSfx?.('click');
+      this.showToast(`✨ 已立即穿戴「${res.item.name}」！切换到衣橱即可 360° 欣赏！`);
+      this.setLobbyTab('wardrobe');
+    });
+
+    // Nickname save
+    const saveNickname = () => {
+      const trimmed = this.inputNickname.value.trim().slice(0, 16);
+      if (!trimmed) return;
+      try {
+        localStorage.setItem(STORAGE_NICKNAME_KEY, trimmed);
+      } catch {
+        // Ignore
+      }
+      this.cb.onChangeNickname(trimmed);
+      this.showToast(`✅ 昵称已更新为「${trimmed}」`);
+    };
+
+    this.btnSaveName.addEventListener('click', saveNickname);
+    this.inputNickname.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        saveNickname();
+        this.inputNickname.blur();
+      }
+    });
+
+    this.btnCopyLink.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(this.inviteUrl);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = this.inviteUrl;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        this.showToast(`📋 已复制局域网链接：${this.inviteUrl}`);
+      } catch {
+        this.showToast(`🔗 请手动复制：${this.inviteUrl}`);
+      }
+    });
+
+    this.btnAddBot.addEventListener('click', () => this.cb.onAddBot());
+    this.btnRemBot.addEventListener('click', () => this.cb.onRemoveBot());
+
+    this.modeSelector.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mode]');
+      if (!btn || btn.disabled) return;
+      this.cb.onUpdateConfig({ mode: btn.dataset.mode as GameMode });
+    });
+
+    this.crownSelector.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-crowns]');
+      if (!btn || btn.disabled) return;
+      this.cb.onUpdateConfig({ crownsToWin: Number(btn.dataset.crowns) });
+    });
+
+    this.mapSelector.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-map]');
+      if (!btn || btn.disabled) return;
+      this.cb.onUpdateConfig({ mapSelection: btn.dataset.map as MapSelection });
+    });
+
+    this.btnLobbyPrimary.addEventListener('click', () => {
+      if (!this.currentRoom || !this.localPlayerId) return;
+      const isHost = this.currentRoom.hostId === this.localPlayerId;
+      if (isHost) {
+        this.cb.onStartMatch();
+      } else {
+        const me = this.currentRoom.members.find((m) => m.id === this.localPlayerId);
+        this.cb.onSetReady(!me?.ready);
+      }
+    });
+
+    this.btnPlayAgain.addEventListener('click', () => this.cb.onPlayAgain());
+    this.btnReturnLobby.addEventListener('click', () => this.cb.onReturnLobby());
+
+    for (const btn of this.specItemButtons) {
+      btn.addEventListener('click', () => {
+        const item = btn.dataset.item as SpectatorItemKind;
+        this.setSpectatorItem(item);
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (this.isLobbyVisible && this.activeTab !== 'room') {
+        this.stage3d.resizeToCanvas();
+      }
+    });
+  }
+
+  setSpectatorItem(item: SpectatorItemKind): void {
+    this.selectedSpectatorItem = item;
+    for (const btn of this.specItemButtons) {
+      btn.classList.toggle('active', btn.dataset.item === item);
+    }
+    this.cb.onSelectSpectatorItem(item);
+  }
+
+  showToast(message: string): void {
+    this.toastPill.textContent = message;
+    this.toastPill.classList.remove('hidden');
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => {
+      this.toastPill.classList.add('hidden');
+      this.toastTimer = null;
+    }, 2600);
+  }
+
+  triggerShutterFlashAndPhoto(dataUrl: string, room: RoomStateSnapshot): void {
+    this.shutterFlash.classList.add('flash-active');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        this.shutterFlash.classList.remove('flash-active');
+      });
+    });
+
+    if (dataUrl) {
+      this.polaroidImg.src = dataUrl;
+    }
+    this.renderPhotoSettlement(room);
+  }
+
+  updateRoomState(room: RoomStateSnapshot, localPlayerId: string | null): void {
+    this.currentRoom = room;
+    this.localPlayerId = localPlayerId;
+
+    const lanCandidate =
+      room.lanUrls.find((u) => !u.includes('localhost')) ?? room.lanUrls[0] ?? window.location.origin;
+    this.inviteUrl = lanCandidate;
+    this.inviteUrlEl.textContent = lanCandidate;
+
+    if (!this.inputNickname.value && localPlayerId) {
+      const me = room.members.find((m) => m.id === localPlayerId);
+      if (me && document.activeElement !== this.inputNickname) {
+        this.inputNickname.value = me.name;
+      }
+    }
+
+    const isLobby = room.phase === 'lobby';
+    const isPhoto = room.phase === 'podium_photo';
+    if (!isPhoto) {
+      this.awardedMatchKey = '';
+    }
+    this.isLobbyVisible = isLobby;
+    this.lobbyOverlay.classList.toggle('hidden', !isLobby);
+    this.photoOverlay.classList.toggle('hidden', !isPhoto);
+    this.updateStageMode();
+
+    if (isLobby) {
+      this.renderLobby(room, localPlayerId);
+    }
+    if (isPhoto) {
+      this.renderPhotoSettlement(room);
+    }
+
+    const showScoreboard =
+      room.phase === 'round_intro' ||
+      room.phase === 'fighting' ||
+      room.phase === 'round_end' ||
+      room.phase === 'podium_brawl';
+    this.scoreboardBar.classList.toggle('hidden', !showScoreboard);
+    if (showScoreboard) {
+      this.renderScoreboard(room, localPlayerId, room.phaseTimer);
+    }
+  }
+
+  private renderLobby(room: RoomStateSnapshot, localPlayerId: string | null): void {
+    const isHost = room.hostId === localPlayerId;
+    const isTeamMode = room.mode !== 'ffa';
+    const teamCount = room.mode === 'team_2v2v2' ? 3 : isTeamMode ? 2 : 0;
+
+    this.rosterCountLabel.textContent = `🦁 房间猛兽 (${room.members.length}/${MAX_ROOM_PLAYERS})`;
+    this.hostBotControls.classList.toggle('hidden', !isHost);
+    this.btnAddBot.disabled = room.members.length >= MAX_ROOM_PLAYERS;
+    const botCount = room.members.filter((m) => m.isBot).length;
+    this.btnRemBot.disabled = botCount === 0;
+    this.teamFfTip.classList.toggle('hidden', !isTeamMode);
+    this.hostTagMode.textContent = isHost ? '你是房主' : '房主配置中';
+
+    for (const btn of Array.from(this.modeSelector.querySelectorAll<HTMLButtonElement>('[data-mode]'))) {
+      btn.classList.toggle('active', btn.dataset.mode === room.mode);
+      btn.disabled = !isHost;
+    }
+
+    for (const btn of Array.from(this.crownSelector.querySelectorAll<HTMLButtonElement>('[data-crowns]'))) {
+      btn.classList.toggle('active', Number(btn.dataset.crowns) === room.crownsToWin);
+      btn.disabled = !isHost;
+    }
+
+    const activeSel = room.mapSelection ?? room.mapId;
+    for (const btn of Array.from(this.mapSelector.querySelectorAll<HTMLButtonElement>('[data-map]'))) {
+      btn.classList.toggle('active', btn.dataset.map === activeSel);
+      btn.disabled = !isHost;
+    }
+
+    this.rosterList.innerHTML = '';
+    for (const m of room.members) {
+      const card = document.createElement('div');
+      card.className = `roster-card ${m.id === localPlayerId ? 'is-self' : ''}`;
+
+      const left = document.createElement('div');
+      left.className = 'roster-left';
+
+      const spMeta = SPECIES_PALETTES[m.species] ?? SPECIES_PALETTES.corgi;
+      const avatar = document.createElement('div');
+      avatar.className = 'roster-avatar';
+      avatar.style.background =
+        isTeamMode && m.teamId !== null && TEAM_META[m.teamId]
+          ? TEAM_META[m.teamId].color
+          : m.accentColor;
+      avatar.textContent = spMeta.emoji;
+      avatar.title = spMeta.displayName;
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'roster-name';
+      nameEl.textContent = m.id === localPlayerId ? `${m.name} (你)` : m.name;
+      nameEl.title = `${m.name} · ${spMeta.displayName}`;
+
+      left.append(avatar, nameEl);
+
+      if (m.isHost) {
+        const b = document.createElement('span');
+        b.className = 'badge-mini badge-host';
+        b.textContent = '房主';
+        left.appendChild(b);
+      } else if (m.isBot) {
+        const b = document.createElement('span');
+        b.className = 'badge-mini badge-bot';
+        b.textContent = 'AI';
+        left.appendChild(b);
+      }
+
+      const right = document.createElement('div');
+      right.className = 'roster-right';
+
+      if (isTeamMode && m.teamId !== null && TEAM_META[m.teamId]) {
+        const tm = TEAM_META[m.teamId];
+        const swapBtn = document.createElement('button');
+        swapBtn.className = 'team-swap-btn';
+        swapBtn.style.background = tm.color;
+        swapBtn.textContent = tm.name;
+        const canSwap = isHost || m.id === localPlayerId;
+        swapBtn.disabled = !canSwap;
+        if (canSwap) {
+          swapBtn.title = '点击切换队伍';
+          swapBtn.addEventListener('click', () => {
+            this.cb.onSetTeam(((m.teamId ?? 0) + 1) % teamCount, m.id);
+          });
+        }
+        right.appendChild(swapBtn);
+      }
+
+      const readyEl = document.createElement('span');
+      readyEl.className = `badge-mini ${m.ready ? 'badge-ready' : 'badge-wait'}`;
+      readyEl.textContent = m.ready ? '✅ 就绪' : '⏳ 未准备';
+      right.appendChild(readyEl);
+
+      if (isHost && m.isBot) {
+        const del = document.createElement('button');
+        del.className = 'bot-del-btn';
+        del.textContent = '✖';
+        del.title = '移除该 AI 猛兽';
+        del.addEventListener('click', () => this.cb.onRemoveBot(m.id));
+        right.appendChild(del);
+      }
+
+      card.append(left, right);
+      this.rosterList.appendChild(card);
+    }
+
+    if (isHost) {
+      const canStart = room.members.length >= MIN_ROOM_PLAYERS;
+      this.btnLobbyPrimary.disabled = !canStart;
+      this.btnLobbyPrimary.textContent = canStart
+        ? `🚀 开始派对！(${room.members.length} 只猛兽)`
+        : '至少需要 2 只猛兽才能开局';
+      this.lobbyHint.textContent = canStart
+        ? `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
+        : '点击上方「+ 添加 AI 猛兽」或邀请同事加入局域网房间！';
+    } else {
+      const me = room.members.find((m) => m.id === localPlayerId);
+      this.btnLobbyPrimary.disabled = false;
+      this.btnLobbyPrimary.textContent = me?.ready ? '✅ 已准备（点击取消）' : '✋ 点击准备就绪';
+      this.lobbyHint.textContent = '等待房主点击开始派对...';
+    }
+  }
+
+  renderScoreboard(room: RoomStateSnapshot, localPlayerId: string | null, liveTimer: number): void {
+    const timeText =
+      room.phase === 'fighting'
+        ? `⏱️ ${Math.ceil(liveTimer)}s`
+        : room.phase === 'podium_brawl'
+          ? `📸 ${Math.ceil(liveTimer)}s`
+          : `第 ${room.roundNumber} 回合`;
+
+    const parts: string[] = [
+      `<div class="score-round-pill">R${room.roundNumber} · ${timeText} · 满${room.crownsToWin}冠胜</div>`,
+    ];
+
+    const renderCrowns = (count: number) =>
+      '👑'.repeat(count) + '⚪'.repeat(Math.max(0, room.crownsToWin - count));
+
+    if (room.mode !== 'ffa') {
+      for (const ts of room.teamScores) {
+        if (ts.memberCount === 0) continue;
+        const isOut = room.phase === 'fighting' && ts.aliveCount === 0;
+        parts.push(`
+          <div class="score-entry ${isOut ? 'is-out' : ''}">
+            <span class="score-dot" style="background:${ts.color}"></span>
+            <span>${ts.name} (${ts.aliveCount}/${ts.memberCount})</span>
+            <span class="score-crowns">${renderCrowns(ts.crowns)}</span>
+          </div>
+        `);
+      }
+    } else {
+      const sorted = [...room.members].sort((a, b) => b.crowns - a.crowns);
+      for (const m of sorted) {
+        const isOut = room.phase === 'fighting' && !m.alive;
+        parts.push(`
+          <div class="score-entry ${isOut ? 'is-out' : ''} ${m.id === localPlayerId ? 'is-self' : ''}">
+            <span class="score-dot" style="background:${m.accentColor}"></span>
+            <span>${m.name}${isOut ? ' 💀' : ''}</span>
+            <span class="score-crowns">${renderCrowns(m.crowns)}</span>
+          </div>
+        `);
+      }
+    }
+
+    this.scoreboardBar.innerHTML = parts.join('');
+  }
+
+  updateLivePhaseHud(
+    phase: MatchPhase,
+    phaseTimer: number,
+    room: RoomStateSnapshot | null,
+    localPlayerId: string | null,
+    isSpectating: boolean,
+    spectatorCooldown: number
+  ): void {
+    if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
+      this.renderScoreboard(room, localPlayerId, phaseTimer);
+    }
+
+    let sub = '';
+    let main = '';
+    let compact = false;
+    let podiumMode = false;
+
+    if (phase === 'round_intro') {
+      const sec = Math.ceil(phaseTimer);
+      sub = `第 ${room?.roundNumber ?? 1} 回合 · 生存淘汰赛`;
+      main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
+    } else if (phase === 'fighting' && phaseTimer > 88.8) {
+      sub = '全员开打！活到最后赢皇冠！';
+      main = 'FIGHT!';
+    } else if (phase === 'round_end' && room?.roundWinnerText) {
+      sub = '回合结算';
+      main = room.roundWinnerText;
+      compact = true;
+    } else if (phase === 'podium_brawl') {
+      podiumMode = true;
+      compact = true;
+      sub = `${room?.championText ?? '🏆 总冠军诞生！'} · 不锁操作，快把第一名踹下台抢 C 位！`;
+      main = `📸 拍照倒计时 ${Math.max(1, Math.ceil(phaseTimer))} 秒！`;
+    }
+
+    if (main) {
+      this.matchBanner.classList.remove('hidden');
+      this.matchBanner.classList.toggle('compact', compact);
+      this.matchBanner.classList.toggle('podium-mode', podiumMode);
+      this.matchBannerSub.textContent = sub;
+      if (this.lastBannerText !== main) {
+        this.lastBannerText = main;
+        this.matchBannerMain.textContent = main;
+        this.matchBannerMain.style.animation = 'none';
+        void this.matchBannerMain.offsetWidth;
+        this.matchBannerMain.style.animation = '';
+      }
+    } else {
+      this.matchBanner.classList.add('hidden');
+      this.lastBannerText = '';
+    }
+
+    this.spectatorHud.classList.toggle('hidden', !isSpectating);
+    if (isSpectating) {
+      const ready = spectatorCooldown <= 0.05;
+      const pct = ready
+        ? 100
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              ((SPECTATOR_THROW_COOLDOWN - spectatorCooldown) / SPECTATOR_THROW_COOLDOWN) * 100
+            )
+          );
+      this.specCdFill.style.width = `${pct}%`;
+      this.specCdBadge.classList.toggle('cooling', !ready);
+      this.specCdBadge.textContent = ready
+        ? '✅ 已就绪 · 点击/Space 投掷'
+        : `⏳ 冷却 ${spectatorCooldown.toFixed(1)}s`;
+    }
+  }
+
+  private renderPhotoSettlement(room: RoomStateSnapshot): void {
+    this.photoChampionTitle.textContent = room.championText ?? '🏆 本局总冠军诞生！';
+    this.polaroidCaption.textContent = `🐾 ${room.championText ?? '摸鱼派对'} · 第 ${room.roundNumber} 回合定格合影`;
+
+    this.awardsGrid.innerHTML = room.awards
+      .map(
+        (a) => `
+      <div class="award-card">
+        <div class="award-title">${a.icon} ${a.title}</div>
+        <div class="award-winner">${a.winnerName}</div>
+        <div class="award-reason">${a.reason}</div>
+      </div>
+    `
+      )
+      .join('');
+
+    this.rewardsList.innerHTML = room.rewards
+      .map((r) => {
+        const medal =
+          r.placement === 1 ? '🥇' : r.placement === 2 ? '🥈' : r.placement === 3 ? '🥉' : `#${r.placement}`;
+        const isSelf = r.playerId === this.localPlayerId;
+        return `
+          <div class="reward-row ${isSelf ? 'is-self' : ''}">
+            <span><strong>${medal} ${r.name}${isSelf ? ' (你)' : ''}</strong> · <small>${r.breakdown}</small></span>
+            <span class="reward-biscuits">+${r.biscuits} 🍪</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    // Persist local player's biscuit earnings into WardrobeStore once per finished match!
+    const matchKey = `${room.roundNumber}_${room.rewards.map((r) => `${r.playerId}:${r.biscuits}`).join(',')}`;
+    if (this.localPlayerId && this.awardedMatchKey !== matchKey) {
+      const myReward = room.rewards.find((r) => r.playerId === this.localPlayerId);
+      if (myReward) {
+        this.awardedMatchKey = matchKey;
+        this.wardrobeStore.addBiscuits(myReward.biscuits);
+        this.showToast(`🍪 恭喜获得 +${myReward.biscuits} 摸鱼小饼干！回大厅去摇 3D 扭蛋机吧！`);
+      }
+    }
+
+    const isHost = room.hostId === this.localPlayerId;
+    this.btnPlayAgain.classList.toggle('hidden', !isHost);
+    this.btnReturnLobby.classList.toggle('hidden', !isHost);
+    this.photoWaitText.classList.toggle('hidden', isHost);
+  }
+}

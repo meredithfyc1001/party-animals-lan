@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>摸鱼派对：工位猛兽 · 局域网生存淘汰赛</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="game-canvas"></canvas>
+      <div id="world-overlay"></div>
+      <div id="shutter-flash" class="shutter-flash"></div>
+
+      <!-- Top-Left Brand & Server Status -->
+      <div class="hud-top-left">
+        <div class="glass-pill brand-pill">
+          <span class="brand-icon">🐾</span>
+          <div>
+            <div class="brand-title">摸鱼派对 · 工位猛兽</div>
+            <div class="brand-sub" id="net-status">正在连接 60Hz 权威物理服...</div>
+          </div>
+        </div>
+        <div class="hud-sub-pills">
+          <div class="glass-pill stats-pill" id="perf-pill">60 FPS · Tick 0</div>
+          <div class="glass-pill biscuit-pill" id="biscuit-pill">🍪 0 摸鱼小饼干</div>
+        </div>
+      </div>
+
+      <!-- Top-Center Live Crown Scoreboard (shown during match & podium) -->
+      <div class="scoreboard-bar hidden" id="scoreboard-bar"></div>
+
+      <!-- Top-Right Quick Controls -->
+      <div class="hud-top-right">
+        <button class="toy-btn" id="btn-scheme" title="切换键鼠/纯键盘模式">
+          🖱️ 键鼠模式
+        </button>
+        <button class="toy-btn btn-mute-prominent" id="btn-mute" title="点击开关游戏音效">🔊 音效开</button>
+        <button class="toy-btn hidden" id="btn-back-lobby-top" title="房主返回大厅">🏠 返回大厅</button>
+        <button class="toy-btn" id="btn-help" title="展开/收起操作指南">📖 招式表</button>
+      </div>
+
+      <!-- Collapsible Move Guide -->
+      <div class="glass-card help-panel collapsed" id="help-panel">
+        <div class="help-header">
+          <span>🥊 核心布娃娃招式指南</span>
+          <span class="help-mode-badge" id="help-mode-badge">当前：键鼠标准模式</span>
+        </div>
+        <div class="help-grid" id="help-grid"></div>
+        <div class="help-tip">
+          💡 <strong>连招技巧：</strong>打晕对手（头冒金星）→ 按住抓取靠近 → 长按攻击举过头顶蓄力 → 松开扔下悬崖！掉下悬崖时按住抓取扒边，连按 <code>Space</code> 翻身上岸！
+        </div>
+      </div>
+
+      <!-- Big Center Match Announcement (3-2-1-FIGHT!, Round Winner, Podium 5s Brawl Countdown) -->
+      <div class="match-banner hidden" id="match-banner">
+        <div class="match-banner-sub" id="match-banner-sub"></div>
+        <div class="match-banner-main" id="match-banner-main"></div>
+      </div>
+
+      <!-- Center Context Action Banner -->
+      <div class="context-banner hidden" id="context-banner"></div>
+
+      <!-- Bottom-Center Player Vitals Cluster (hidden in lobby / spectator / photo) -->
+      <div class="hud-bottom hidden" id="hud-bottom">
+        <div class="glass-card vitals-card">
+          <div class="vital-row">
+            <span class="vital-label">❤️ 生命</span>
+            <div class="bar-track">
+              <div class="bar-fill bar-hp" id="bar-hp" style="width: 100%"></div>
+            </div>
+            <span class="vital-num" id="num-hp">100</span>
+          </div>
+          <div class="vital-row">
+            <span class="vital-label">⚡ 体力</span>
+            <div class="bar-track">
+              <div class="bar-fill bar-stamina" id="bar-stamina" style="width: 100%"></div>
+            </div>
+            <span class="vital-num" id="num-stamina">100</span>
+          </div>
+          <div class="vital-row">
+            <span class="vital-label">💫 眩晕</span>
+            <div class="bar-track">
+              <div class="bar-fill bar-dizzy" id="bar-dizzy" style="width: 0%"></div>
+            </div>
+            <span class="vital-num" id="num-dizzy">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Spectator Revenge Throwables HUD (auto-shown when eliminated during fighting) -->
+      <div class="spectator-hud hidden" id="spectator-hud">
+        <div class="glass-card spectator-card">
+          <div class="spectator-head">
+            <span class="spectator-title">👻 场外复仇视角 · 瞄准场内点击左键或按 Space 扔道具干扰存活者！</span>
+            <span class="spectator-cd-badge" id="spec-cd-badge">✅ 已就绪</span>
+          </div>
+          <div class="spec-items-row">
+            <button class="spec-item-btn active" data-item="banana">
+              <span class="spec-emoji">🍌</span>
+              <span><b>[1] 香蕉皮</b><small>踩中打滑摔倒</small></span>
+            </button>
+            <button class="spec-item-btn" data-item="bomb">
+              <span class="spec-emoji">💣</span>
+              <span><b>[2] 定时炸弹</b><small>2.2秒后范围炸飞</small></span>
+            </button>
+            <button class="spec-item-btn" data-item="salted_fish">
+              <span class="spec-emoji">🐟</span>
+              <span><b>[3] 咸鱼突击</b><small>高速直砸强击飞</small></span>
+            </button>
+          </div>
+          <div class="spec-cd-track">
+            <div class="spec-cd-fill" id="spec-cd-fill" style="width: 100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cartoon Party Room Lobby Overlay -->
+      <div class="lobby-overlay" id="lobby-overlay">
+        <div class="glass-card lobby-modal">
+          <div class="lobby-header">
+            <div class="lobby-brand">
+              <span class="lobby-logo">🐾</span>
+              <div>
+                <h1>摸鱼派对：工位猛兽</h1>
+                <p>局域网 60Hz 权威物理乱斗 · 6 大萌宠 · 5 槽位换装扭蛋</p>
+              </div>
+            </div>
+            <div class="lobby-tabs" id="lobby-tabs">
+              <button class="lobby-tab active" data-tab="room">🏠 派对房间</button>
+              <button class="lobby-tab" data-tab="wardrobe">👗 3D 换装衣橱</button>
+              <button class="lobby-tab" data-tab="gacha">🎰 3D 扭蛋机</button>
+            </div>
+            <div class="lobby-header-actions">
+              <div class="invite-box">
+                <span class="invite-url" id="lobby-invite-url">http://localhost:3000</span>
+                <button class="toy-btn btn-copy" id="btn-copy-link">📋 复制邀请链接</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 1: Room Lobby -->
+          <div class="lobby-body" id="lobby-tab-room">
+            <!-- Left Panel: Nickname + Quick Style + Roster & AI Bot Management -->
+            <div class="lobby-col lobby-roster-col">
+              <div class="nickname-row">
+                <label for="input-nickname">🏷️ 昵称</label>
+                <input
+                  id="input-nickname"
+                  type="text"
+                  maxlength="16"
+                  placeholder="输入你的摸鱼代号..."
+                />
+                <button class="toy-btn btn-save-name" id="btn-save-name">改名</button>
+              </div>
+
+              <div class="my-pet-bar">
+                <div class="my-pet-info">
+                  <span class="my-pet-emoji" id="room-my-pet-emoji">🐶</span>
+                  <div>
+                    <div class="my-pet-name" id="room-my-pet-name">憨憨柯基</div>
+                    <div class="my-pet-sub" id="room-my-pet-sub">原生绒毛 · 已解锁 5/26 件饰品</div>
+                  </div>
+                </div>
+                <div class="my-pet-actions">
+                  <button class="toy-btn btn-open-wardrobe" id="btn-quick-wardrobe">👗 换装</button>
+                  <button class="toy-btn btn-open-gacha" id="btn-quick-gacha">🎰 抽扭蛋</button>
+                </div>
+              </div>
+
+              <div class="roster-head">
+                <span id="roster-count-label">🦁 房间猛兽 (2/8)</span>
+                <div class="bot-controls" id="host-bot-controls">
+                  <button class="toy-btn btn-add-bot" id="btn-add-bot">🤖 + 添加 AI 猛兽</button>
+                  <button class="toy-btn btn-rem-bot" id="btn-rem-bot">➖ 移除 AI</button>
+                </div>
+              </div>
+
+              <div class="team-ff-tip hidden" id="team-ff-tip">
+                ⚠️ 小队模式保留<strong>友军真实物理碰撞与误伤</strong>！点击队员色标可切换队伍
+              </div>
+
+              <div class="roster-list" id="roster-list"></div>
+            </div>
+
+            <!-- Right Panel: Host Match Config & Map Selection -->
+            <div class="lobby-col lobby-config-col">
+              <div class="config-section">
+                <div class="config-label">⚔️ 对战模式 <span class="host-only-tag" id="host-tag-mode">房主可调</span></div>
+                <div class="pill-grid-2" id="mode-selector">
+                  <button class="cfg-pill active" data-mode="ffa">⚔️ 个人混战 (FFA)</button>
+                  <button class="cfg-pill" data-mode="team_2v2">🔴🔵 小队 2v2</button>
+                  <button class="cfg-pill" data-mode="team_2v2v2">🔴🔵🟢 三方 2v2v2</button>
+                  <button class="cfg-pill" data-mode="team_4v4">🔴🔵 团战 4v4</button>
+                </div>
+              </div>
+
+              <div class="config-section">
+                <div class="config-label">👑 夺冠所需皇冠数</div>
+                <div class="pill-grid-4" id="crown-selector">
+                  <button class="cfg-pill" data-crowns="2">👑 2 颗</button>
+                  <button class="cfg-pill active" data-crowns="3">👑 3 颗</button>
+                  <button class="cfg-pill" data-crowns="4">👑 4 颗</button>
+                  <button class="cfg-pill" data-crowns="5">👑 5 颗</button>
+                </div>
+              </div>
+
+              <div class="config-section">
+                <div class="config-label">🗺️ 选择乱斗地图</div>
+                <div class="map-cards" id="map-selector"></div>
+              </div>
+
+              <div class="lobby-footer-cta">
+                <button class="cta-primary-btn" id="btn-lobby-primary">🚀 开始派对！</button>
+                <div class="lobby-hint" id="lobby-hint">支持 2~8 角色同场，随时添加 AI 猛兽开战！</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2 & 3: Interactive 3D Wardrobe & 3D Gacha Studio -->
+          <div class="studio-body hidden" id="lobby-tab-studio">
+            <!-- Left 3D Stage -->
+            <div class="studio-stage-col">
+              <div class="showcase-frame">
+                <canvas id="showcase-canvas"></canvas>
+                <div class="showcase-badge" id="showcase-badge">🖱️ 拖动 360° 旋转查看萌宠</div>
+                <div class="showcase-biscuits-chip" id="studio-biscuits-chip">🍪 300</div>
+              </div>
+
+              <!-- Wardrobe Preview Controls -->
+              <div class="stage-controls" id="wardrobe-stage-controls">
+                <div class="expr-row" id="expr-selector">
+                  <button class="mini-pill active" data-expr="normal">😊 呆萌</button>
+                  <button class="mini-pill" data-expr="angry">😠 蓄力</button>
+                  <button class="mini-pill" data-expr="hurt">😳 大小眼</button>
+                  <button class="mini-pill" data-expr="dizzy">😵 蚊香眼</button>
+                  <button class="mini-pill" id="btn-preview-run">🏃 跑动测试</button>
+                </div>
+                <div class="wardrobe-action-row">
+                  <button class="cta-random-btn" id="btn-random-outfit">🎲 一键随机奇葩穿搭</button>
+                  <button class="toy-btn" id="btn-back-to-room-1">🏠 返回房间</button>
+                </div>
+              </div>
+
+              <!-- Gacha Machine Pull Controls -->
+              <div class="stage-controls hidden" id="gacha-stage-controls">
+                <div class="gacha-pull-row">
+                  <button class="cta-gacha-btn" id="btn-gacha-single">🎰 摇一次扭蛋 (50 🍪)</button>
+                  <button class="cta-gacha-multi" id="btn-gacha-multi">🔥 五连抽 (225 🍪)</button>
+                </div>
+                <div class="gacha-sub-row">
+                  <span class="gacha-tip">💡 点击左侧 3D 扭蛋机也能直接摇盲盒！重复自动返还 25 🍪</span>
+                  <button class="toy-btn" id="btn-back-to-room-2">🏠 返回房间</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Panel: Wardrobe Picker -->
+            <div class="studio-panel" id="studio-wardrobe-panel">
+              <div class="studio-section">
+                <div class="studio-section-head">
+                  <span>🐾 选择萌宠物种 (6 大首发 · 碰撞体积与数值 100% 公平一致)</span>
+                </div>
+                <div class="species-grid" id="species-grid"></div>
+              </div>
+
+              <div class="studio-section studio-cosmetics-section">
+                <div class="studio-section-head">
+                  <span>✨ 5 大自由混搭槽位</span>
+                  <span class="unlock-counter" id="wardrobe-unlock-counter">已解锁 5 / 26</span>
+                </div>
+                <div class="slot-tabs" id="cosmetic-slot-tabs"></div>
+                <div class="cosmetic-grid" id="cosmetic-grid"></div>
+              </div>
+            </div>
+
+            <!-- Right Panel: Gacha Blind Box Machine Info & Reveal -->
+            <div class="studio-panel hidden" id="studio-gacha-panel">
+              <div class="studio-section">
+                <div class="studio-section-head">
+                  <span>🎁 盲盒图鉴收集进度</span>
+                  <span class="unlock-counter" id="gacha-progress-text">5 / 26</span>
+                </div>
+                <div class="gacha-progress-track">
+                  <div class="gacha-progress-fill" id="gacha-progress-fill" style="width: 20%"></div>
+                </div>
+                <div class="gacha-odds-row">
+                  <span class="rarity-chip rarity-common">普通 44%</span>
+                  <span class="rarity-chip rarity-rare">稀有 32%</span>
+                  <span class="rarity-chip rarity-epic">史诗 17%</span>
+                  <span class="rarity-chip rarity-legendary">传说 7%</span>
+                </div>
+              </div>
+
+              <div class="studio-section gacha-reveal-section">
+                <div class="studio-section-head">
+                  <span>🎉 扭蛋开盒结果</span>
+                  <span class="gacha-new-hint">优先开出未拥有饰品！</span>
+                </div>
+                <div class="gacha-results-box" id="gacha-results-box">
+                  <div class="gacha-empty-state">
+                    <div class="gacha-empty-icon">🎰</div>
+                    <div>点击左侧 <strong>3D 扭蛋机</strong> 或下方按钮</div>
+                    <small>消耗对局赢得的「摸鱼小饼干」解锁纯金/果冻皮肤与 20+ 搞怪饰品！</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Post-Match Polaroid Photo, Fun Titles & Slacker Biscuits Settlement Overlay -->
+      <div class="photo-overlay hidden" id="photo-overlay">
+        <div class="glass-card photo-modal">
+          <div class="photo-header">
+            <h2 id="photo-champion-title">🏆 总冠军诞生！</h2>
+            <div class="photo-subtitle">📸 领奖台 5 秒互殴抓拍定格 · 趣味头衔颁奖典礼</div>
+          </div>
+
+          <div class="photo-body">
+            <!-- Polaroid Frozen Snapshot -->
+            <div class="polaroid-wrap">
+              <div class="polaroid-frame">
+                <img id="polaroid-img" alt="领奖台互殴合影" />
+                <div class="polaroid-caption" id="polaroid-caption">🐾 摸鱼派对 · 精彩定格瞬间</div>
+              </div>
+            </div>
+
+            <!-- Fun Awards & Biscuits -->
+            <div class="settlement-right">
+              <div class="awards-section">
+                <div class="settle-section-title">🏅 本局趣味头衔颁发</div>
+                <div class="awards-grid" id="awards-grid"></div>
+              </div>
+
+              <div class="rewards-section">
+                <div class="settle-section-title">🍪 摸鱼小饼干奖励发放</div>
+                <div class="rewards-list" id="rewards-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="photo-footer">
+            <button class="cta-primary-btn" id="btn-play-again">🔄 再来一局</button>
+            <button class="toy-btn btn-return-lobby" id="btn-return-lobby">🏠 返回大厅</button>
+            <span class="photo-wait-text hidden" id="photo-wait-text">⏳ 等待房主决定再来一局或返回大厅...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Toast Feedback -->
+      <div class="toast-pill hidden" id="toast-pill"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
