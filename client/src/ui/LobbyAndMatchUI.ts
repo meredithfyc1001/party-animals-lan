@@ -848,29 +848,65 @@ export class LobbyAndMatchUI {
     }
   }
 
+  getMatchPointBossInfo(room: RoomStateSnapshot | null): {
+    bossIds: Set<string>;
+    bossNames: string[];
+  } {
+    const bossIds = new Set<string>();
+    const bossNames: string[] = [];
+    if (!room || room.crownsToWin < 2) return { bossIds, bossNames };
+    const threshold = room.crownsToWin - 1;
+
+    if (room.mode !== 'ffa') {
+      const bossTeams = new Set<number>();
+      for (const ts of room.teamScores) {
+        if (ts.memberCount > 0 && ts.crowns === threshold) {
+          bossTeams.add(ts.teamId);
+          bossNames.push(ts.name);
+        }
+      }
+      for (const m of room.members) {
+        if (m.teamId !== null && bossTeams.has(m.teamId)) {
+          bossIds.add(m.id);
+        }
+      }
+    } else {
+      for (const m of room.members) {
+        if (m.crowns === threshold) {
+          bossIds.add(m.id);
+          bossNames.push(m.name);
+        }
+      }
+    }
+    return { bossIds, bossNames };
+  }
+
   renderScoreboard(room: RoomStateSnapshot, localPlayerId: string | null, liveTimer: number): void {
+    const isOvertime = room.phase === 'fighting' && liveTimer <= 30.05;
     const timeText =
       room.phase === 'fighting'
-        ? `⏱️ ${Math.ceil(liveTimer)}s`
+        ? `${isOvertime ? '🔥 加班狂暴 · ' : ''}⏱️ ${Math.ceil(liveTimer)}s`
         : room.phase === 'podium_brawl'
           ? `📸 ${Math.ceil(liveTimer)}s`
           : `第 ${room.roundNumber} 回合`;
 
     const parts: string[] = [
-      `<div class="score-round-pill">R${room.roundNumber} · ${timeText} · 满${room.crownsToWin}冠胜</div>`,
+      `<div class="score-round-pill ${isOvertime ? 'is-overtime' : ''}">R${room.roundNumber} · ${timeText} · 满${room.crownsToWin}冠胜</div>`,
     ];
 
     const renderCrowns = (count: number) =>
       '👑'.repeat(count) + '⚪'.repeat(Math.max(0, room.crownsToWin - count));
+    const mpThreshold = room.crownsToWin >= 2 ? room.crownsToWin - 1 : -1;
 
     if (room.mode !== 'ffa') {
       for (const ts of room.teamScores) {
         if (ts.memberCount === 0) continue;
         const isOut = room.phase === 'fighting' && ts.aliveCount === 0;
+        const isBoss = ts.crowns === mpThreshold;
         parts.push(`
-          <div class="score-entry ${isOut ? 'is-out' : ''}">
+          <div class="score-entry ${isOut ? 'is-out' : ''} ${isBoss ? 'is-boss' : ''}">
             <span class="score-dot" style="background:${ts.color}"></span>
-            <span>${ts.name} (${ts.aliveCount}/${ts.memberCount})</span>
+            <span>${ts.name} (${ts.aliveCount}/${ts.memberCount})${isBoss ? ' <b class="score-mp-tag">🎯赛点</b>' : ''}</span>
             <span class="score-crowns">${renderCrowns(ts.crowns)}</span>
           </div>
         `);
@@ -879,10 +915,11 @@ export class LobbyAndMatchUI {
       const sorted = [...room.members].sort((a, b) => b.crowns - a.crowns);
       for (const m of sorted) {
         const isOut = room.phase === 'fighting' && !m.alive;
+        const isBoss = m.crowns === mpThreshold;
         parts.push(`
-          <div class="score-entry ${isOut ? 'is-out' : ''} ${m.id === localPlayerId ? 'is-self' : ''}">
+          <div class="score-entry ${isOut ? 'is-out' : ''} ${m.id === localPlayerId ? 'is-self' : ''} ${isBoss ? 'is-boss' : ''}">
             <span class="score-dot" style="background:${m.accentColor}"></span>
-            <span>${m.name}${isOut ? ' 💀' : ''}</span>
+            <span>${m.name}${isBoss ? ' <b class="score-mp-tag">🎯赛点</b>' : ''}${isOut ? ' 💀' : ''}</span>
             <span class="score-crowns">${renderCrowns(m.crowns)}</span>
           </div>
         `);
@@ -898,24 +935,43 @@ export class LobbyAndMatchUI {
     room: RoomStateSnapshot | null,
     localPlayerId: string | null,
     isSpectating: boolean,
-    spectatorCooldown: number
+    spectatorCooldown: number,
+    overtimeActive = false
   ): void {
     if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
       this.renderScoreboard(room, localPlayerId, phaseTimer);
     }
 
+    const { bossNames } = this.getMatchPointBossInfo(room);
     let sub = '';
     let main = '';
     let compact = false;
     let podiumMode = false;
+    let bossAlert = false;
+    let overtimeMode = false;
 
     if (phase === 'round_intro') {
       const sec = Math.ceil(phaseTimer);
-      sub = `第 ${room?.roundNumber ?? 1} 回合 · 生存淘汰赛`;
+      if (bossNames.length > 0) {
+        bossAlert = true;
+        sub = `🎯 赛点大魔王【${bossNames.join(' / ')}】差 1 冠夺冠！全员集火围殴阻止！`;
+      } else {
+        sub = `第 ${room?.roundNumber ?? 1} 回合 · 生存淘汰赛`;
+      }
       main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
     } else if (phase === 'fighting' && phaseTimer > 88.8) {
-      sub = '全员开打！活到最后赢皇冠！';
+      if (bossNames.length > 0) {
+        bossAlert = true;
+        sub = `🎯 围殴【${bossNames.join(' / ')}】！别让赛点大魔王拿冠！`;
+      } else {
+        sub = '全员开打！活到最后赢皇冠！';
+      }
       main = 'FIGHT!';
+    } else if (phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
+      overtimeMode = true;
+      compact = true;
+      sub = '最后 30 秒 · 炸弹咸鱼空投狂飙 · 机关全开加速决胜！';
+      main = '🔥 加班狂暴时刻！';
     } else if (phase === 'round_end' && room?.roundWinnerText) {
       sub = '回合结算';
       main = room.roundWinnerText;
@@ -931,6 +987,8 @@ export class LobbyAndMatchUI {
       this.matchBanner.classList.remove('hidden');
       this.matchBanner.classList.toggle('compact', compact);
       this.matchBanner.classList.toggle('podium-mode', podiumMode);
+      this.matchBanner.classList.toggle('overtime-mode', overtimeMode);
+      this.matchBannerSub.classList.toggle('boss-alert', bossAlert);
       this.matchBannerSub.textContent = sub;
       if (this.lastBannerText !== main) {
         this.lastBannerText = main;
@@ -941,6 +999,8 @@ export class LobbyAndMatchUI {
       }
     } else {
       this.matchBanner.classList.add('hidden');
+      this.matchBanner.classList.remove('overtime-mode');
+      this.matchBannerSub.classList.remove('boss-alert');
       this.lastBannerText = '';
     }
 

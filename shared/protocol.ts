@@ -156,6 +156,13 @@ export interface RespawnRequestPacket {
   type: 'respawn';
 }
 
+export type EmoteId = 1 | 2 | 3 | 4;
+
+export interface EmotePacket {
+  type: 'emote';
+  emoteId: EmoteId;
+}
+
 export interface ResetArenaPacket {
   type: 'reset_arena';
 }
@@ -174,7 +181,8 @@ export type ClientToServerMessage =
   | PlayAgainPacket
   | ReturnLobbyPacket
   | RespawnRequestPacket
-  | ResetArenaPacket;
+  | ResetArenaPacket
+  | EmotePacket;
 
 /** Compact character state broadcasted in world snapshots */
 export interface CharacterSnapshot {
@@ -355,7 +363,10 @@ export type CombatEventKind =
   | 'plunger_pop'
   | 'taser_zap'
   | 'freeze_hit'
-  | 'americano_drink';
+  | 'ice_shatter'
+  | 'americano_drink'
+  | 'overtime'
+  | 'emote';
 
 export interface CombatEvent {
   id: number;
@@ -453,6 +464,7 @@ export interface SnapshotPacket {
   serverTime: number;
   phase: MatchPhase;
   phaseTimer: number;
+  overtimeActive?: boolean;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;

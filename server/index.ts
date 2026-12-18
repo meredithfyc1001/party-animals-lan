@@ -222,6 +222,11 @@ async function bootstrap(): Promise<void> {
               physics.resetArena();
             }
             break;
+          case 'emote':
+            if (room.getPhase() !== 'lobby' && room.getPhase() !== 'podium_photo') {
+              physics.triggerEmote(playerId, msg.emoteId);
+            }
+            break;
         }
       } catch {
         // Ignore malformed packets
@@ -262,6 +267,7 @@ async function bootstrap(): Promise<void> {
           serverTime: Date.now(),
           phase: room.getPhase(),
           phaseTimer: Math.round(room.getPhaseTimer() * 100) / 100,
+          overtimeActive: physics.overtimeActive,
           mapId: room.getMapId(),
           mapState: physics.buildMapDynamicSnapshot(),
           spectatorCooldowns: room.getSpectatorCooldownMap(),

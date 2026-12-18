@@ -112,6 +112,21 @@ export class EffectsManager {
       return;
     }
 
+    // Playful in-match emote speech bubble (no camera shake or hitstop!)
+    if (evt.kind === 'emote') {
+      this.spawnPuffs(pos, 4, this.puffMatGold, 0.65);
+      if (evt.label) {
+        this.spawnBubble(pos, evt.label, 'bubble-emote', 1.9, 0.55);
+      }
+      return;
+    }
+
+    if (evt.kind === 'overtime') {
+      this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
+      this.shakeAmount = Math.min(0.6, this.shakeAmount + 0.32);
+      return;
+    }
+
     const isHeavy =
       evt.kind === 'crit' ||
       evt.kind === 'dropkick' ||
@@ -136,8 +151,8 @@ export class EffectsManager {
     } else if (evt.kind === 'freeze_hit' && evt.tx !== undefined && evt.ty !== undefined && evt.tz !== undefined) {
       this.spawnBeam(pos, new THREE.Vector3(evt.tx, evt.ty, evt.tz), '#7CF6FF', false);
       this.spawnPuffs(new THREE.Vector3(evt.tx, evt.ty, evt.tz), 12, this.puffMatIce, 1.2);
-    } else if (evt.kind === 'water_splash' || evt.kind === 'freeze_death' || evt.kind === 'ice_split' || evt.kind === 'ice_crack') {
-      this.spawnPuffs(pos, evt.kind === 'ice_split' ? 16 : 12, this.puffMatIce, 1.5);
+    } else if (evt.kind === 'water_splash' || evt.kind === 'freeze_death' || evt.kind === 'ice_split' || evt.kind === 'ice_crack' || evt.kind === 'ice_shatter') {
+      this.spawnPuffs(pos, evt.kind === 'ice_split' || evt.kind === 'ice_shatter' ? 16 : 12, this.puffMatIce, 1.55);
     } else if (evt.kind === 'coffee_scald') {
       this.spawnPuffs(pos, 10, this.puffMatCoffee, 1.3);
       this.spawnPuffs(pos, 6, this.puffMatWhite, 0.9);
@@ -202,7 +217,8 @@ export class EffectsManager {
                 evt.kind === 'slip' ||
                 evt.kind === 'spectator_throw' ||
                 evt.kind === 'taser_zap' ||
-                evt.kind === 'freeze_hit'
+                evt.kind === 'freeze_hit' ||
+                evt.kind === 'ice_shatter'
               ? 'bubble-whiff'
               : 'bubble-hit';
       this.spawnBubble(pos, evt.label, styleClass);
@@ -305,27 +321,34 @@ export class EffectsManager {
     }
   }
 
-  private spawnBubble(worldPos: THREE.Vector3, text: string, styleClass: string): void {
+  private spawnBubble(
+    worldPos: THREE.Vector3,
+    text: string,
+    styleClass: string,
+    life = 0.85,
+    yOffset = 0.72
+  ): void {
     // Cap simultaneous on-screen comic bubbles to avoid visual clutter during multi-player brawls
-    const MAX_BUBBLES = 5;
+    const MAX_BUBBLES = 6;
     while (this.bubbles.length >= MAX_BUBBLES) {
       const oldest = this.bubbles.shift();
       oldest?.el.remove();
     }
     const el = document.createElement('div');
-    const longClass = text.length > 7 ? ' bubble-long' : '';
+    const isEmote = styleClass === 'bubble-emote';
+    const longClass = !isEmote && text.length > 7 ? ' bubble-long' : '';
     el.className = `comic-bubble ${styleClass}${longClass}`;
     el.textContent = text;
     this.overlayContainer.appendChild(el);
-    const tiltDeg = (Math.random() - 0.5) * 16;
-    const jitterX = (Math.random() - 0.5) * 0.55;
-    const jitterZ = (Math.random() - 0.5) * 0.45;
+    const tiltDeg = isEmote ? (Math.random() - 0.5) * 6 : (Math.random() - 0.5) * 16;
+    const jitterX = isEmote ? 0 : (Math.random() - 0.5) * 0.55;
+    const jitterZ = isEmote ? 0 : (Math.random() - 0.5) * 0.45;
     this.bubbles.push({
       el,
-      worldPos: worldPos.clone().add(new THREE.Vector3(jitterX, 0.72, jitterZ)),
+      worldPos: worldPos.clone().add(new THREE.Vector3(jitterX, yOffset, jitterZ)),
       tiltDeg,
       age: 0,
-      life: 0.85,
+      life,
     });
   }
 
@@ -403,12 +426,21 @@ export class EffectsManager {
         continue;
       }
       const t = b.age / b.life;
-      b.worldPos.y += rawDt * 1.15;
+      const isEmote = b.el.classList.contains('bubble-emote');
+      b.worldPos.y += rawDt * (isEmote ? 0.42 : 1.15);
       projected.copy(b.worldPos).project(camera);
       const sx = (projected.x * 0.5 + 0.5) * viewportW;
       const sy = (-projected.y * 0.5 + 0.5) * viewportH;
-      const pop = t < 0.16 ? 0.48 + (t / 0.16) * 0.78 : 1.26 - (t - 0.16) * 0.3;
-      const opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+      const pop = isEmote
+        ? t < 0.14
+          ? 0.35 + (t / 0.14) * 0.85
+          : t < 0.24
+            ? 1.2 - ((t - 0.14) / 0.1) * 0.2
+            : 1.0
+        : t < 0.16
+          ? 0.48 + (t / 0.16) * 0.78
+          : 1.26 - (t - 0.16) * 0.3;
+      const opacity = t > 0.76 ? Math.max(0, 1 - (t - 0.76) / 0.24) : 1;
 
       b.el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) rotate(${b.tiltDeg.toFixed(1)}deg) scale(${pop.toFixed(2)})`;
       b.el.style.opacity = opacity.toFixed(2);

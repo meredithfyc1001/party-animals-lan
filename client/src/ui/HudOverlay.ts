@@ -9,6 +9,7 @@ function isWeaponPropKind(kind: string): kind is WeaponKind {
 
 interface TagElements {
   root: HTMLDivElement;
+  bossBadge: HTMLDivElement;
   teamBadge: HTMLSpanElement;
   name: HTMLDivElement;
   hpFill: HTMLDivElement;
@@ -26,7 +27,8 @@ const MOUSE_KB_GUIDE: [string, string][] = [
   ['前扑翻滚', 'C / Ctrl'],
   ['抓取 / 攀爬', '按住右键'],
   ['举高蓄力扔', '右键+左键'],
-  ['昏迷挣脱', '狂按 Space'],
+  ['昏迷/破冰', '狂按 Space'],
+  ['表情嘲讽', '数字键 1-4'],
 ];
 
 const PURE_KB_GUIDE: [string, string][] = [
@@ -39,7 +41,8 @@ const PURE_KB_GUIDE: [string, string][] = [
   ['前扑翻滚', 'U'],
   ['抓取 / 攀爬', '按住 I'],
   ['举高蓄力扔', 'I + 长按 J'],
-  ['昏迷挣脱', '狂按 Space'],
+  ['昏迷/破冰', '狂按 Space'],
+  ['表情嘲讽', '数字键 1-4'],
 ];
 
 const MOUSE_KB_BAR: [string, string][] = [
@@ -52,6 +55,7 @@ const MOUSE_KB_BAR: [string, string][] = [
   ['空中E', '飞踢'],
   ['Q', '头槌'],
   ['C', '翻滚'],
+  ['1-4', '表情嘲讽'],
 ];
 
 const PURE_KB_BAR: [string, string][] = [
@@ -64,6 +68,7 @@ const PURE_KB_BAR: [string, string][] = [
   ['空中K', '飞踢'],
   ['L', '头槌'],
   ['U', '翻滚'],
+  ['1-4', '表情嘲讽'],
 ];
 
 export class HudOverlay {
@@ -263,9 +268,9 @@ export class HudOverlay {
     let prompt = '';
     let isGentle = false;
     if (self.frozenTimer > 0) {
-      prompt = `🧊 已被冻成冰块 (${self.frozenTimer.toFixed(1)}s)！小心被一推就滑下深渊！`;
+      prompt = `🧊 被冻住啦 (${self.frozenTimer.toFixed(1)}s)！狂按 Space 震碎冰块！`;
     } else if (self.tasedTimer > 0) {
-      prompt = `⚡ 遭电击高频抽搐麻痹 (${self.tasedTimer.toFixed(1)}s)！`;
+      prompt = `⚡ 遭电击抽搐 (${self.tasedTimer.toFixed(1)}s)！狂按 Space 加速恢复，贴近对手会连电！`;
     } else if (self.chillRatio > 0.25) {
       const pct = Math.round(self.chillRatio * 100);
       prompt = `🥶 落入刺骨冰海！体力急速流失，冻僵进度 ${pct}%！快扒冰边爬上去！`;
@@ -418,7 +423,8 @@ export class HudOverlay {
     camera: THREE.Camera,
     vw: number,
     vh: number,
-    hideAll = false
+    hideAll = false,
+    matchPointIds?: Set<string>
   ): void {
     const activeIds = new Set<string>();
 
@@ -449,6 +455,9 @@ export class HudOverlay {
       tag.name.textContent = ch.id === localPlayerId ? `${ch.snap.name} (你)` : ch.snap.name;
       tag.hpFill.style.width = `${ch.snap.hp}%`;
       tag.dizzyFill.style.width = `${ch.snap.dizzy}%`;
+
+      const isMatchPointBoss = Boolean(matchPointIds && matchPointIds.has(ch.id));
+      tag.bossBadge.style.display = isMatchPointBoss ? 'inline-flex' : 'none';
 
       // Team color badge above head in team modes!
       if (ch.snap.teamId !== null && TEAM_META[ch.snap.teamId]) {
@@ -502,6 +511,11 @@ export class HudOverlay {
     const root = document.createElement('div');
     root.className = 'char-tag';
 
+    const bossBadge = document.createElement('div');
+    bossBadge.className = 'char-boss-badge';
+    bossBadge.textContent = '🎯 赛点大魔王';
+    bossBadge.style.display = 'none';
+
     const chip = document.createElement('div');
     chip.className = 'char-state-chip';
     chip.style.display = 'none';
@@ -535,9 +549,9 @@ export class HudOverlay {
     dizzyTrack.appendChild(dizzyFill);
 
     bars.append(hpTrack, dizzyTrack);
-    root.append(chip, nameRow, bars);
+    root.append(bossBadge, chip, nameRow, bars);
     this.worldOverlay.appendChild(root);
 
-    return { root, teamBadge, name: nameEl, hpFill, dizzyFill, chip };
+    return { root, bossBadge, teamBadge, name: nameEl, hpFill, dizzyFill, chip };
   }
 }

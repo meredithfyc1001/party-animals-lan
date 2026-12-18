@@ -58,39 +58,42 @@
         <div class="match-banner-main" id="match-banner-main"></div>
       </div>
 
-      <!-- Center Context Action Banner -->
-      <div class="context-banner hidden" id="context-banner"></div>
+      <!-- Bottom-Center Responsive HUD Stack (zero overlap at any viewport width!) -->
+      <div class="hud-bottom-stack">
+        <!-- Center Context Action Banner -->
+        <div class="context-banner hidden" id="context-banner"></div>
 
-      <!-- Always-Visible In-Match Visual Keycap Quick-Controls Bar (toggle with H or top-right button) -->
-      <div class="quick-controls-bar hidden" id="quick-controls-bar">
-        <div class="quick-controls-list" id="quick-controls-list"></div>
-        <button class="quick-controls-toggle" id="btn-quick-controls-hide" title="按 H 可随时收起/展开">收起 [H]</button>
-      </div>
+        <!-- Bottom-Center Player Vitals Cluster (hidden in lobby / spectator / photo) -->
+        <div class="hud-bottom hidden" id="hud-bottom">
+          <div class="glass-card vitals-card">
+            <div class="vital-row">
+              <span class="vital-label">❤️ 生命</span>
+              <div class="bar-track">
+                <div class="bar-fill bar-hp" id="bar-hp" style="width: 100%"></div>
+              </div>
+              <span class="vital-num" id="num-hp">100</span>
+            </div>
+            <div class="vital-row">
+              <span class="vital-label">⚡ 体力</span>
+              <div class="bar-track">
+                <div class="bar-fill bar-stamina" id="bar-stamina" style="width: 100%"></div>
+              </div>
+              <span class="vital-num" id="num-stamina">100</span>
+            </div>
+            <div class="vital-row">
+              <span class="vital-label">💫 眩晕</span>
+              <div class="bar-track">
+                <div class="bar-fill bar-dizzy" id="bar-dizzy" style="width: 0%"></div>
+              </div>
+              <span class="vital-num" id="num-dizzy">0</span>
+            </div>
+          </div>
+        </div>
 
-      <!-- Bottom-Center Player Vitals Cluster (hidden in lobby / spectator / photo) -->
-      <div class="hud-bottom hidden" id="hud-bottom">
-        <div class="glass-card vitals-card">
-          <div class="vital-row">
-            <span class="vital-label">❤️ 生命</span>
-            <div class="bar-track">
-              <div class="bar-fill bar-hp" id="bar-hp" style="width: 100%"></div>
-            </div>
-            <span class="vital-num" id="num-hp">100</span>
-          </div>
-          <div class="vital-row">
-            <span class="vital-label">⚡ 体力</span>
-            <div class="bar-track">
-              <div class="bar-fill bar-stamina" id="bar-stamina" style="width: 100%"></div>
-            </div>
-            <span class="vital-num" id="num-stamina">100</span>
-          </div>
-          <div class="vital-row">
-            <span class="vital-label">💫 眩晕</span>
-            <div class="bar-track">
-              <div class="bar-fill bar-dizzy" id="bar-dizzy" style="width: 0%"></div>
-            </div>
-            <span class="vital-num" id="num-dizzy">0</span>
-          </div>
+        <!-- Always-Visible In-Match Visual Keycap Quick-Controls Bar (toggle with H or top-right button) -->
+        <div class="quick-controls-bar hidden" id="quick-controls-bar">
+          <div class="quick-controls-list" id="quick-controls-list"></div>
+          <button class="quick-controls-toggle" id="btn-quick-controls-hide" title="按 H 可随时收起/展开">收起 [H]</button>
         </div>
       </div>
 

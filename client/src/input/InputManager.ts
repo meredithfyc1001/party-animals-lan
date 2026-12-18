@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { InputFlags, type ControlScheme } from '@shared/protocol';
+import { InputFlags, type ControlScheme, type EmoteId } from '@shared/protocol';
 
 export interface SampledInput {
   moveX: number;
@@ -37,8 +37,10 @@ export class InputManager {
   public onInteraction?: () => void;
   public onSpectatorFire?: () => void;
   public onSpectatorSelectItem?: (index: 0 | 1 | 2) => void;
+  public onEmote?: (emoteId: EmoteId) => void;
   public isSpectatorMode = false;
   public inputSuppressed = false;
+  public emoteSuppressed = true;
 
   constructor(private domElement: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -64,6 +66,14 @@ export class InputManager {
         this.onSpectatorFire?.();
       }
       return;
+    }
+
+    // Alive in-match quick emote taunts (1~4)
+    if (!this.isSpectatorMode && !this.emoteSuppressed && !e.repeat) {
+      if (e.code === 'Digit1') this.onEmote?.(1);
+      else if (e.code === 'Digit2') this.onEmote?.(2);
+      else if (e.code === 'Digit3') this.onEmote?.(3);
+      else if (e.code === 'Digit4') this.onEmote?.(4);
     }
 
     if (

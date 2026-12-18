@@ -4,6 +4,7 @@ import {
   MAX_ROOM_PLAYERS,
   MIN_CROWNS_TO_WIN,
   MIN_ROOM_PLAYERS,
+  OVERTIME_REMAINING_THRESHOLD,
   PODIUM_BLOCKS,
   PODIUM_BRAWL_DURATION,
   ROUND_END_DURATION,
@@ -123,6 +124,7 @@ export class RoomManager {
   private phaseTimer = 0;
   private roundWinGraceTimer = 0;
   private lastCountdownInt = 0;
+  private overtimeTriggered = false;
   private roundWinnerText: string | null = null;
   private championText: string | null = null;
   private podiumOrder: string[] = [];
@@ -506,6 +508,8 @@ export class RoomManager {
     this.physics.inputLocked = false;
     this.physics.autoRespawn = true;
     this.physics.hazardsActive = false;
+    this.physics.overtimeActive = false;
+    this.overtimeTriggered = false;
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
@@ -550,12 +554,14 @@ export class RoomManager {
     this.phaseTimer = ROUND_INTRO_DURATION;
     this.roundWinGraceTimer = 0;
     this.lastCountdownInt = 4;
+    this.overtimeTriggered = false;
     this.roundWinnerText = null;
 
     this.physics.frozen = false;
     this.physics.autoRespawn = false;
     this.physics.inputLocked = true;
     this.physics.hazardsActive = false;
+    this.physics.overtimeActive = false;
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
@@ -601,6 +607,15 @@ export class RoomManager {
 
     if (this.phase === 'fighting') {
       this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+
+      // 60s Overtime Frenzy (Sudden Death during the final 30s of the round!)
+      if (!this.overtimeTriggered && this.phaseTimer <= OVERTIME_REMAINING_THRESHOLD) {
+        this.overtimeTriggered = true;
+        this.physics.overtimeActive = true;
+        this.physics.emitCustomEvent('overtime', { x: 0, y: 2.5, z: 0 }, 1.45, {
+          label: '🔥 加班狂暴时刻！',
+        });
+      }
 
       // Update spectator throw cooldowns & optional bot spectator revenge
       const aliveChars = this.physics.getAllCharacters().filter((c) => c.action !== 'dead');
@@ -783,6 +798,8 @@ export class RoomManager {
     this.phase = 'round_end';
     this.phaseTimer = ROUND_END_DURATION;
     this.physics.hazardsActive = false;
+    this.physics.overtimeActive = false;
+    this.overtimeTriggered = false;
     this.physics.clearTemporaryProps();
     this.physics.emitCustomEvent('crown', { x: 0, y: 2.0, z: 0 }, 1.2, {
       label: '👑 +1 皇冠!',

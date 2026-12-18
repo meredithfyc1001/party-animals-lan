@@ -223,6 +223,23 @@ export class SoundSynth {
         this.playPop(now + 0.06, 1560, 2200, 0.18, 'triangle', 0.2);
         this.playBandNoise(now, 0.14, 4200, 2.2, 0.18);
         break;
+      case 'ice_shatter':
+        // Crisp glass/ice crystal shatter burst!
+        this.playBandNoise(now, 0.16, 5200, 1.8, 0.28);
+        this.playPop(now, 1950, 820, 0.12, 'triangle', 0.22);
+        this.playPop(now + 0.045, 2480, 1120, 0.13, 'sine', 0.18);
+        break;
+      case 'overtime':
+        // Urgent exciting 60s Overtime Frenzy horn fanfare!
+        this.playPop(now, 440, 587, 0.14, 'sawtooth', 0.22);
+        this.playPop(now + 0.14, 587, 880, 0.2, 'sawtooth', 0.26);
+        this.playPop(now + 0.3, 880, 1174, 0.3, 'triangle', 0.26);
+        break;
+      case 'emote':
+        // Playful cartoon bubble pop-chirp!
+        this.playPop(now, 460, 880, 0.09, 'sine', 0.18);
+        this.playPop(now + 0.07, 680, 1140, 0.11, 'triangle', 0.16);
+        break;
       case 'fan_gust':
         this.playWhoosh(now, 0.35, 320, 1050, 0.2);
         break;

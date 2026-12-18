@@ -224,7 +224,8 @@ export class OfficeDeskMap {
       kind: 'coffee_scald' | 'tomato_smash',
       label: string,
       breaksGrab: boolean
-    ) => void
+    ) => void,
+    overtimeActive = false
   ): void {
     const charList = Array.from(characters);
     const propList = Array.from(props);
@@ -252,9 +253,16 @@ export class OfficeDeskMap {
     }
 
     // ---------------------------------------------------------------------
-    // 1. Right-Side Giant USB Oscillating Fan
+    // 1. Right-Side Giant USB Oscillating Fan (runs continuously in Overtime Frenzy!)
     // ---------------------------------------------------------------------
+    if (overtimeActive && this.fanState !== 'blowing') {
+      this.fanState = 'blowing';
+      this.fanTimer = DESK_FAN_BLOW_DUR;
+    }
     this.fanTimer -= dt;
+    if (overtimeActive && this.fanState === 'blowing' && this.fanTimer < 1.0) {
+      this.fanTimer = 2.0;
+    }
     if (this.fanState === 'idle') {
       this.fanStrength = Math.max(0, this.fanStrength - dt * 2.5);
       this.fanBladeSpin += dt * 3.5;

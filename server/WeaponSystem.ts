@@ -17,6 +17,7 @@ import {
   MAX_ACTIVE_WEAPONS,
   MAX_HP,
   MAX_STAMINA,
+  OVERTIME_AIRDROP_INTERVAL,
   PLUNGER_ATTACH_DURATION,
   TASER_DURATION,
   WEAPON_SPECS,
@@ -119,15 +120,28 @@ export interface WeaponHostBridge {
 export class WeaponSystem {
   private airdropTimer = AIRDROP_FIRST_DELAY;
   private shuffleBag: WeaponKind[] = [];
+  private overtimeActive = false;
 
   reset(): void {
     this.airdropTimer = AIRDROP_FIRST_DELAY;
     this.shuffleBag = [];
+    this.overtimeActive = false;
   }
 
   private drawNextWeaponKind(): WeaponKind {
+    // During 60s Overtime Frenzy, heavily bias toward chaotic Bombs & Salted Fish!
+    if (this.overtimeActive && Math.random() < 0.72) {
+      return Math.random() < 0.5 ? 'bomb' : 'salted_fish';
+    }
     if (this.shuffleBag.length === 0) {
-      this.shuffleBag = [...ALL_WEAPON_KINDS];
+      // Lower weight for freeze_gun (1 copy vs 2 copies for every other weapon)
+      this.shuffleBag = [];
+      for (const k of ALL_WEAPON_KINDS) {
+        this.shuffleBag.push(k);
+        if (k !== 'freeze_gun') {
+          this.shuffleBag.push(k);
+        }
+      }
       for (let i = this.shuffleBag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [this.shuffleBag[i], this.shuffleBag[j]] = [this.shuffleBag[j], this.shuffleBag[i]];
@@ -199,19 +213,27 @@ export class WeaponSystem {
     host.removeProp(crate.id);
   }
 
-  step(host: WeaponHostBridge, dt: number, airdropsActive: boolean): void {
+  step(host: WeaponHostBridge, dt: number, airdropsActive: boolean, overtimeActive = false): void {
+    if (overtimeActive && !this.overtimeActive) {
+      // Immediately accelerate the next airdrop when entering Overtime Frenzy!
+      this.airdropTimer = Math.min(this.airdropTimer, 0.8);
+    }
+    this.overtimeActive = overtimeActive;
+
     // 1. Periodic Balloon Airdrops during fighting
     if (airdropsActive) {
       this.airdropTimer -= dt;
       if (this.airdropTimer <= 0) {
-        this.airdropTimer = AIRDROP_INTERVAL;
+        this.airdropTimer = overtimeActive ? OVERTIME_AIRDROP_INTERVAL : AIRDROP_INTERVAL;
         let activeWeaponCount = 0;
         let activeCrateCount = 0;
         for (const p of host.props.values()) {
           if (isWeaponKind(p.kind)) activeWeaponCount++;
           if (p.kind === 'airdrop_crate') activeCrateCount++;
         }
-        if (activeWeaponCount < MAX_ACTIVE_WEAPONS && activeCrateCount < 2) {
+        const maxWeapons = overtimeActive ? MAX_ACTIVE_WEAPONS + 2 : MAX_ACTIVE_WEAPONS;
+        const maxCrates = overtimeActive ? 3 : 2;
+        if (activeWeaponCount < maxWeapons && activeCrateCount < maxCrates) {
           this.spawnAirdropCrate(host);
         }
       }
@@ -819,8 +841,8 @@ export class WeaponSystem {
       const along = dx * fwd.x + dz * fwd.z;
       if (along < 0.2) continue;
       const perp = Math.abs(-dx * fwd.z + dz * fwd.x);
-      // Generous party-brawler aim cone
-      const maxPerp = 0.85 + along * 0.14;
+      // Narrowed (~40%) skill-based ranged aim cone for Freeze Gun & Taser balance
+      const maxPerp = 0.50 + along * 0.085;
       if (perp > maxPerp) continue;
 
       const score = dist + perp * 2.5;
@@ -874,28 +896,35 @@ export class WeaponSystem {
         });
       }
     } else {
-      // Freeze Gun!
-      host.emitEvent('freeze_hit', muzzle, 1.2, {
+      // Freeze Gun! Respect target's post-unfreeze 2.5s freeze immunity
+      const isImmune = Boolean(bestTarget && bestTarget.freezeImmuneTimer > 0);
+      host.emitEvent('freeze_hit', muzzle, 1.1, {
         attackerId: shooter.id,
         targetId: bestTarget?.id,
         tx: endPos.x,
         ty: endPos.y,
         tz: endPos.z,
-        label: bestTarget ? '🧊 冻成大方冰块 3s!' : undefined,
+        label: !bestTarget
+          ? undefined
+          : isImmune
+            ? '🛡️ 冰冻免疫!'
+            : '🧊 冻住 1.7s! 狂按空格破冰!',
       });
 
       if (bestTarget) {
-        host.releaseGrab(bestTarget);
-        host.setCharacterFrozen(bestTarget, FREEZE_GUN_DURATION, shooter);
+        if (!isImmune) {
+          host.releaseGrab(bestTarget);
+          host.setCharacterFrozen(bestTarget, FREEZE_GUN_DURATION, shooter);
+        }
         host.applyHit(shooter, bestTarget, {
           damage: spec.damage,
-          dizzy: spec.dizzy,
+          dizzy: isImmune ? 0 : spec.dizzy,
           impulse: { x: fwd.x * spec.impulse, y: spec.upImpulse, z: fwd.z * spec.impulse },
           kind: 'freeze_hit',
           tx: endPos.x,
           ty: endPos.y,
           tz: endPos.z,
-          breaksGrab: true,
+          breaksGrab: !isImmune,
           suppressEvent: true,
         });
       }

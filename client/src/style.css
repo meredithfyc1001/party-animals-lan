@@ -380,32 +380,37 @@ body,
   }
 }
 
-/* Context action prompt banner */
-.context-banner {
+/* Bottom-Center Responsive HUD Stack (guarantees zero overlap at any viewport width) */
+.hud-bottom-stack {
   position: fixed;
-  bottom: 132px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 8px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  z-index: 22;
+  pointer-events: none;
+}
+
+/* Context action prompt banner */
+.context-banner {
+  padding: 7px 16px;
   border-radius: 999px;
   background: rgba(45, 36, 62, 0.88);
   border: 2.5px solid #ffe066;
   color: #fffdf5;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   letter-spacing: 0.4px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
-  z-index: 22;
   white-space: nowrap;
   max-width: calc(100vw - 28px);
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: bottom 0.18s ease;
   animation: pulseBanner 0.55s ease-in-out infinite alternate;
-}
-
-.context-banner.has-controls-bar {
-  bottom: 186px;
 }
 
 .context-banner.is-gentle {
@@ -418,31 +423,28 @@ body,
 
 @keyframes pulseBanner {
   from {
-    transform: translateX(-50%) scale(1);
+    transform: scale(1);
   }
   to {
-    transform: translateX(-50%) scale(1.05);
+    transform: scale(1.04);
   }
 }
 
 /* Always-Visible In-Match Visual Keycap Quick-Controls Bar */
 .quick-controls-bar {
-  position: fixed;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 12px;
   border-radius: 16px;
-  background: rgba(30, 24, 44, 0.76);
+  background: rgba(30, 24, 44, 0.78);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 2px solid rgba(255, 255, 255, 0.28);
   box-shadow: 0 8px 22px rgba(18, 14, 30, 0.28);
-  z-index: 21;
+  width: max-content;
   max-width: calc(100vw - 24px);
+  pointer-events: auto;
 }
 
 .quick-controls-list {
@@ -499,16 +501,7 @@ body,
 
 /* Bottom Vitals Cluster */
 .hud-bottom {
-  position: fixed;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  transition: bottom 0.18s ease;
-}
-
-.hud-bottom.has-controls-bar {
-  bottom: 76px;
+  pointer-events: auto;
 }
 
 .vitals-card {
@@ -2274,4 +2267,107 @@ body,
 
 .showcase-reset-btn:active {
   transform: translateY(1px);
+}
+
+/* =========================================================
+   Emote Taunt Bubbles, Match Point Boss Bounty & Overtime Frenzy
+   ========================================================= */
+.bubble-emote {
+  background: linear-gradient(180deg, #fffef8 0%, #fff0c2 100%);
+  color: #362244;
+  border: 2.5px solid #ff7b54;
+  border-radius: 18px;
+  padding: 5px 13px;
+  font-size: 14.5px;
+  font-weight: 900;
+  box-shadow:
+    0 6px 16px rgba(54, 34, 68, 0.24),
+    0 3px 0 #d9480f;
+}
+
+.bubble-emote::after {
+  content: '';
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: #fff0c2;
+  border-right: 2.5px solid #ff7b54;
+  border-bottom: 2.5px solid #ff7b54;
+}
+
+.char-boss-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffb703 0%, #ff5964 50%, #ffb703 100%);
+  background-size: 200% 100%;
+  color: #fffdf5;
+  font-size: 10.5px;
+  font-weight: 900;
+  border: 2px solid #fff8d6;
+  box-shadow:
+    0 0 12px rgba(255, 183, 3, 0.72),
+    0 2px 0 rgba(54, 38, 66, 0.75);
+  white-space: nowrap;
+  animation: bossShimmer 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes bossShimmer {
+  from {
+    background-position: 0% 50%;
+    transform: scale(1);
+  }
+  to {
+    background-position: 100% 50%;
+    transform: scale(1.07);
+  }
+}
+
+.score-round-pill.is-overtime {
+  background: linear-gradient(90deg, #d90429, #ff6b35);
+  color: #fff8d6;
+  box-shadow: 0 0 12px rgba(255, 77, 109, 0.55);
+  animation: bossShimmer 0.7s ease-in-out infinite alternate;
+}
+
+.score-entry.is-boss {
+  border-color: #ffb703;
+  box-shadow: 0 0 0 2px rgba(255, 183, 3, 0.35);
+}
+
+.score-mp-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff5964, #ff9f1c);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.match-banner-sub.boss-alert {
+  background: linear-gradient(90deg, rgba(185, 28, 28, 0.94), rgba(217, 119, 6, 0.94));
+  border-color: #fff3b0;
+  color: #fffdf5;
+  box-shadow: 0 6px 20px rgba(217, 72, 15, 0.45);
+}
+
+.match-banner.overtime-mode .match-banner-sub {
+  background: rgba(185, 28, 28, 0.92);
+  border-color: #ffd166;
+  color: #fff8d6;
+}
+
+.match-banner.overtime-mode .match-banner-main {
+  color: #ffe066;
+  -webkit-text-stroke: 2.5px #7f1d1d;
+  text-shadow:
+    0 5px 0 #7f1d1d,
+    0 12px 28px rgba(217, 4, 41, 0.55);
 }

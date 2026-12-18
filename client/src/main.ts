@@ -134,6 +134,9 @@ async function startClient(): Promise<void> {
       targetZ: Math.round(spectatorTarget.z * 100) / 100,
     });
   };
+  input.onEmote = (emoteId) => {
+    net.send({ type: 'emote', emoteId });
+  };
 
   let lastPhase: MatchPhase = 'lobby';
   let pendingPhotoCapture = false;
@@ -374,6 +377,11 @@ async function startClient(): Promise<void> {
 
       input.inputSuppressed = phase === 'lobby' || phase === 'round_intro' || phase === 'podium_photo';
       input.isSpectatorMode = isSpectating;
+      input.emoteSuppressed =
+        phase === 'lobby' ||
+        phase === 'podium_photo' ||
+        isSpectating ||
+        Boolean(selfChar && selfChar.snap.action === 'dead');
 
       // Update 3D Spectator Aim Reticle
       reticle.group.visible = isSpectating;
@@ -445,6 +453,7 @@ async function startClient(): Promise<void> {
       }
       camera.lookAt(camTarget);
 
+      const { bossIds } = lobbyUi.getMatchPointBossInfo(net.roomState);
       hud.updateSelfVitals(selfChar?.snap ?? null, currentScheme, phase);
       hud.updateWorldTags(
         worldState.characters,
@@ -452,7 +461,8 @@ async function startClient(): Promise<void> {
         camera,
         window.innerWidth,
         window.innerHeight,
-        phase === 'lobby' || phase === 'podium_photo'
+        phase === 'lobby' || phase === 'podium_photo',
+        phase === 'round_intro' || phase === 'fighting' || phase === 'round_end' ? bossIds : undefined
       );
       hud.updateProximityPrompts(
         selfChar,
@@ -470,7 +480,8 @@ async function startClient(): Promise<void> {
         net.roomState,
         net.playerId,
         isSpectating,
-        specCooldown
+        specCooldown,
+        worldState.overtimeActive
       );
     }
 

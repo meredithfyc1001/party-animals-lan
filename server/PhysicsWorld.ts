@@ -34,8 +34,12 @@ import {
   DROPKICK_LAUNCH_UP,
   DROPKICK_STAMINA,
   DROPKICK_WHIFF_STUN,
+  EMOTE_COOLDOWN,
+  EMOTE_TAUNTS,
   EXHAUST_LOCKOUT,
   FIXED_DT,
+  FREEZE_IMMUNE_DURATION,
+  FREEZE_MASH_REDUCTION,
   GRAB_PLAYER_STAMINA_COST,
   GRAB_RANGE,
   GROUND_KICK_COOLDOWN,
@@ -66,10 +70,12 @@ import {
   KO_MASH_REDUCTION,
   KO_MAX_DURATION,
   KO_WAKE_IMMUNITY,
+  LEDGE_COYOTE_WINDOW,
   LEDGE_GRAB_MARGIN,
   LEDGE_GRAB_MAX_Y,
   LEDGE_GRAB_MIN_Y,
   LIFT_STAMINA_COST,
+  MANTLE_DURATION,
   MAP_CATALOG,
   MAX_DIZZY,
   MAX_HP,
@@ -105,6 +111,10 @@ import {
   SPRINT_STAMINA_COST,
   STAMINA_REGEN_DELAY,
   STAMINA_REGEN_RATE,
+  TASER_CONTAGION_DURATION,
+  TASER_CONTAGION_IMMUNITY,
+  TASER_CONTAGION_RANGE,
+  TASER_MASH_REDUCTION,
   THROW_CHARGE_MAX,
   THROW_IMPULSE_MAX,
   THROW_IMPULSE_MIN,
@@ -128,6 +138,7 @@ import {
   type CharacterSnapshot,
   type CombatEvent,
   type CombatEventKind,
+  type EmoteId,
   type FacialExpression,
   type GrabKind,
   type MapDynamicSnapshot,
@@ -251,11 +262,23 @@ export interface CharacterEntity {
   weaponGrabHoldTimer: number;
   justEquippedOnThisGrab: boolean;
   tasedTimer: number;
+  taseContagionImmuneTimer: number;
   frozenTimer: number;
+  freezeImmuneTimer: number;
   chillRatio: number;
   hulkTimer: number;
   plungerVictimId: string | null;
   plungerJoint: RAPIER.ImpulseJoint | null;
+  emoteCooldown: number;
+  // Forgiving ledge-grab coyote/buffer & smooth parabolic mantle
+  ledgeCoyoteTimer: number;
+  ledgeGrabBufferTimer: number;
+  lastNearLedge: { point: Vec3; normal: Vec3; body: RAPIER.RigidBody } | null;
+  mantleTimer: number;
+  mantleDuration: number;
+  mantleStart: Vec3 | null;
+  mantleEnd: Vec3 | null;
+  mantleNormal: Vec3 | null;
 }
 
 export interface PropEntity {
@@ -370,6 +393,7 @@ export class PhysicsWorld {
   public officeDeskMap = new OfficeDeskMap();
   public weaponSystem = new WeaponSystem();
   public hazardsActive = false;
+  public overtimeActive = false;
 
   public autoRespawn = true;
   public inputLocked = false;
@@ -468,9 +492,18 @@ export class PhysicsWorld {
       }
       c.chillRatio = 0;
       c.tasedTimer = 0;
+      c.taseContagionImmuneTimer = 0;
       c.frozenTimer = 0;
+      c.freezeImmuneTimer = 0;
       c.hulkTimer = 0;
-      c.torsoCollider.setFriction(0.75);
+      c.ledgeCoyoteTimer = 0;
+      c.ledgeGrabBufferTimer = 0;
+      c.lastNearLedge = null;
+      c.mantleTimer = 0;
+      c.mantleStart = null;
+      c.mantleEnd = null;
+      c.mantleNormal = null;
+      c.torsoCollider.setFriction(0.78);
       c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
       c.headCollider.setFriction(0.45);
       c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
@@ -488,6 +521,7 @@ export class PhysicsWorld {
     }
     this.stageColliders = [];
     this.weaponSystem.reset();
+    this.overtimeActive = false;
 
     if (mode === 'podium') {
       this.buildPodiumColliders();
@@ -618,10 +652,10 @@ export class PhysicsWorld {
       this.createProp('prop_crate_1', 'crate', { x: -3.2, y: 1.0, z: -2.4 }, 0.42);
       this.createProp('prop_ball_1', 'ball', { x: 3.2, y: 1.0, z: 2.2 }, 0.46);
     } else if (this.mapId === 'broken_ice') {
-      // Spawn 2 fun starter weapons on the ice so action begins quickly!
+      // Spawn 2 fun melee starter weapons on the ice (Freeze Gun is rare balloon airdrop only!)
       const bridge = this.createWeaponBridge();
       this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: -2.2, y: 0.9, z: 0 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'freeze_gun', { x: 2.2, y: 0.9, z: 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.2, y: 0.9, z: 0 });
     } else if (this.mapId === 'office_desk') {
       // Spawn 2 office-themed starter weapons right on the giant desk!
       const bridge = this.createWeaponBridge();
@@ -979,11 +1013,22 @@ export class PhysicsWorld {
       weaponGrabHoldTimer: 0,
       justEquippedOnThisGrab: false,
       tasedTimer: 0,
+      taseContagionImmuneTimer: 0,
       frozenTimer: 0,
+      freezeImmuneTimer: 0,
       chillRatio: 0,
       hulkTimer: 0,
       plungerVictimId: null,
       plungerJoint: null,
+      emoteCooldown: 0,
+      ledgeCoyoteTimer: 0,
+      ledgeGrabBufferTimer: 0,
+      lastNearLedge: null,
+      mantleTimer: 0,
+      mantleDuration: MANTLE_DURATION,
+      mantleStart: null,
+      mantleEnd: null,
+      mantleNormal: null,
     };
 
     this.characters.set(id, entity);
@@ -1107,11 +1152,21 @@ export class PhysicsWorld {
     c.weaponGrabHoldTimer = 0;
     c.justEquippedOnThisGrab = false;
     c.tasedTimer = 0;
+    c.taseContagionImmuneTimer = 0;
     c.frozenTimer = 0;
+    c.freezeImmuneTimer = 0;
     c.chillRatio = 0;
     c.hulkTimer = 0;
     c.plungerVictimId = null;
-    c.torsoCollider.setFriction(0.75);
+    c.emoteCooldown = 0;
+    c.ledgeCoyoteTimer = 0;
+    c.ledgeGrabBufferTimer = 0;
+    c.lastNearLedge = null;
+    c.mantleTimer = 0;
+    c.mantleStart = null;
+    c.mantleEnd = null;
+    c.mantleNormal = null;
+    c.torsoCollider.setFriction(0.78);
     c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
     c.headCollider.setFriction(0.45);
     c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
@@ -1184,7 +1239,8 @@ export class PhysicsWorld {
           this.characters.values(),
           (k, p, i, ex) => this.emitEvent(k, p, i, ex),
           (victim) => this.eliminateCharacter(victim, 'freeze_death', '🥶 冻僵淘汰!'),
-          (c) => this.releaseGrab(c)
+          (c) => this.releaseGrab(c),
+          this.overtimeActive
         );
       } else if (this.mapId === 'office_desk') {
         this.officeDeskMap.step(
@@ -1199,7 +1255,8 @@ export class PhysicsWorld {
               this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
             }
             this.applyHit(null, target, { damage, dizzy, impulse, kind, label });
-          }
+          },
+          this.overtimeActive
         );
       }
     }
@@ -1211,7 +1268,12 @@ export class PhysicsWorld {
 
     // 3. Balloon Airdrops, Weapons & Props
     const bridge = this.createWeaponBridge();
-    this.weaponSystem.step(bridge, dt, this.stageMode === 'arena' && this.hazardsActive);
+    this.weaponSystem.step(
+      bridge,
+      dt,
+      this.stageMode === 'arena' && this.hazardsActive,
+      this.overtimeActive
+    );
     this.updateProps(dt);
 
     // 4. Advance Rapier3D 60Hz world
@@ -1288,11 +1350,46 @@ export class PhysicsWorld {
     });
   }
 
+  triggerEmote(id: string, emoteId: EmoteId): boolean {
+    const c = this.characters.get(id);
+    if (!c || c.action === 'dead' || c.emoteCooldown > 0) return false;
+    const text = EMOTE_TAUNTS[emoteId];
+    if (!text) return false;
+
+    c.emoteCooldown = EMOTE_COOLDOWN;
+    c.hitSquash = 0.55;
+    if (
+      c.grounded &&
+      c.action !== 'ko' &&
+      c.action !== 'frozen' &&
+      c.action !== 'tased' &&
+      c.grabKind !== 'ledge' &&
+      !this.inputLocked
+    ) {
+      c.body.applyImpulse({ x: 0, y: 42, z: 0 }, true);
+      c.body.applyTorqueImpulse(
+        { x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 14, z: (Math.random() - 0.5) * 6 },
+        true
+      );
+    }
+    const pos = c.body.translation();
+    this.emitEvent('emote', { x: pos.x, y: pos.y + 1.05, z: pos.z }, 0.35, {
+      attackerId: c.id,
+      targetId: c.id,
+      label: text,
+    });
+    return true;
+  }
+
   setCharacterTased(target: CharacterEntity, duration: number, attacker: CharacterEntity | null): void {
     if (target.action === 'dead') return;
     this.releaseGrab(target);
     this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
     target.tasedTimer = Math.max(target.tasedTimer, duration);
+    target.taseContagionImmuneTimer = Math.max(
+      target.taseContagionImmuneTimer,
+      TASER_CONTAGION_IMMUNITY
+    );
     target.action = 'tased';
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
@@ -1300,21 +1397,61 @@ export class PhysicsWorld {
     }
   }
 
-  setCharacterFrozen(target: CharacterEntity, duration: number, attacker: CharacterEntity | null): void {
+  setCharacterFrozen(
+    target: CharacterEntity,
+    duration: number,
+    attacker: CharacterEntity | null,
+    ignoreImmunity = false
+  ): void {
     if (target.action === 'dead') return;
+    if (!ignoreImmunity && target.freezeImmuneTimer > 0) return;
     this.releaseGrab(target);
     target.frozenTimer = Math.max(target.frozenTimer, duration);
     target.action = 'frozen';
-    target.torsoCollider.setFriction(0.03);
-    target.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-    target.headCollider.setFriction(0.03);
-    target.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-    target.body.setLinearDamping(0.22);
-    target.body.setAngularDamping(1.8);
+    // Balanced ice-block grip: slippery nudge, not infinite cross-arena sliding!
+    target.torsoCollider.setFriction(0.2);
+    target.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+    target.headCollider.setFriction(0.2);
+    target.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+    target.body.setLinearDamping(0.95);
+    target.body.setAngularDamping(2.0);
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
       target.lastHitTimer = 6.5;
     }
+  }
+
+  private unfreezeCharacter(
+    c: CharacterEntity,
+    reason: 'expire' | 'mash' | 'shatter' | 'cliff'
+  ): void {
+    c.frozenTimer = 0;
+    c.freezeImmuneTimer = FREEZE_IMMUNE_DURATION;
+    if (c.action === 'frozen') {
+      c.action = 'idle';
+    }
+    c.torsoCollider.setFriction(0.78);
+    c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+    c.headCollider.setFriction(0.45);
+    c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+    c.body.setLinearDamping(2.35);
+    c.body.setAngularDamping(3.0);
+    c.hitSquash = 0.6;
+
+    const pos = c.body.translation();
+    const label =
+      reason === 'mash'
+        ? '🧊 震碎冰块!'
+        : reason === 'shatter'
+          ? '💥 重击碎冰!'
+          : reason === 'cliff'
+            ? '🧊 破冰救命!'
+            : '🧊 解冻!';
+    const eventKind: CombatEventKind = reason === 'expire' ? 'wake' : 'ice_shatter';
+    this.emitEvent(eventKind, { x: pos.x, y: pos.y + 0.5, z: pos.z }, reason === 'expire' ? 0.8 : 1.05, {
+      targetId: c.id,
+      label,
+    });
   }
 
   private isFriendlyPair(aId: string | null, b: CharacterEntity): boolean {
@@ -1633,6 +1770,14 @@ export class PhysicsWorld {
     c.exhaustTimer = Math.max(0, c.exhaustTimer - dt);
     c.mashCooldown = Math.max(0, c.mashCooldown - dt);
     c.hulkTimer = Math.max(0, c.hulkTimer - dt);
+    c.freezeImmuneTimer = Math.max(0, c.freezeImmuneTimer - dt);
+    c.taseContagionImmuneTimer = Math.max(0, c.taseContagionImmuneTimer - dt);
+    c.emoteCooldown = Math.max(0, c.emoteCooldown - dt);
+    c.ledgeCoyoteTimer = Math.max(0, c.ledgeCoyoteTimer - dt);
+    c.ledgeGrabBufferTimer = Math.max(0, c.ledgeGrabBufferTimer - dt);
+    if (c.ledgeCoyoteTimer <= 0) {
+      c.lastNearLedge = null;
+    }
     if (c.lastHitTimer > 0) {
       c.lastHitTimer = Math.max(0, c.lastHitTimer - dt);
       if (c.lastHitTimer === 0) c.lastHitById = null;
@@ -1712,35 +1857,96 @@ export class PhysicsWorld {
       }
     }
 
-    // Frozen into a slippery square ice cube (Freeze Gun 3.0s or icy sea freeze!)
-    if (c.frozenTimer > 0) {
-      c.frozenTimer = Math.max(0, c.frozenTimer - dt);
-      c.action = 'frozen';
-      c.torsoCollider.setFriction(0.03);
-      c.headCollider.setFriction(0.03);
-      c.body.setLinearDamping(0.22);
-      c.body.setAngularDamping(1.8);
-      // Keep ice cube upright so it glides across ice/desk like an actual frozen block!
-      this.applyUprightPD(c, dt, 0, 0);
-      if (c.frozenTimer <= 0) {
+    // Smooth parabolic mantle arc over cliff rim (replaces jarring instant teleport!)
+    if (c.mantleTimer > 0 && c.mantleStart && c.mantleEnd && c.mantleNormal) {
+      c.mantleTimer = Math.max(0, c.mantleTimer - dt);
+      const u = clamp(1 - c.mantleTimer / Math.max(0.05, c.mantleDuration), 0, 1);
+      const horizEase = 1 - Math.pow(1 - u, 2);
+      const arcPeak = Math.sin(u * Math.PI) * 0.62;
+      const nextPos: Vec3 = {
+        x: lerp(c.mantleStart.x, c.mantleEnd.x, horizEase),
+        y: lerp(c.mantleStart.y, c.mantleEnd.y, u) + arcPeak,
+        z: lerp(c.mantleStart.z, c.mantleEnd.z, horizEase),
+      };
+      c.body.setTranslation(nextPos, true);
+      c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.applyUprightPD(c, dt, 0.25 * (1 - u), 0);
+      if (c.mantleTimer <= 0) {
+        c.body.setLinvel(
+          { x: -c.mantleNormal.x * 2.2, y: 0.6, z: -c.mantleNormal.z * 2.2 },
+          true
+        );
+        c.mantleStart = null;
+        c.mantleEnd = null;
+        c.mantleNormal = null;
         c.action = 'idle';
-        c.torsoCollider.setFriction(0.78);
-        c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
-        c.headCollider.setFriction(0.45);
-        c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
-        c.body.setLinearDamping(2.35);
-        c.body.setAngularDamping(3.0);
-        this.emitEvent('wake', pos, 0.85, { targetId: c.id, label: '🧊 解冻!' });
       }
       return;
     }
 
-    // Tased high-frequency twitching paralysis (2.5s)!
+    // Frozen into a square ice cube (1.7s Freeze Gun with 3 active counterplay escapes!)
+    if (c.frozenTimer > 0) {
+      // Counterplay 3: Falling off platform edge + pressing Grab/Jump auto-shatters ice for Ledge Grab!
+      if (
+        !c.grounded &&
+        pos.y < -0.1 &&
+        c.chillRatio < 0.95 &&
+        (this.isPressed(c, InputFlags.GRAB) || this.justPressed(c, InputFlags.JUMP))
+      ) {
+        this.unfreezeCharacter(c, 'cliff');
+        c.ledgeGrabBufferTimer = LEDGE_COYOTE_WINDOW;
+        // Fall through immediately so updateGrabSystem catches the ledge on this tick!
+      } else {
+        c.frozenTimer = Math.max(0, c.frozenTimer - dt);
+        c.action = 'frozen';
+        c.torsoCollider.setFriction(0.2);
+        c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        c.headCollider.setFriction(0.2);
+        c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
+        c.body.setLinearDamping(0.95);
+        c.body.setAngularDamping(2.0);
+
+        // Counterplay 1: Mash Space / Attack to rattle & shatter ice (-0.25s per press)!
+        if (mashPressed && c.mashCooldown <= 0 && c.chillRatio < 0.95) {
+          c.frozenTimer = Math.max(0, c.frozenTimer - FREEZE_MASH_REDUCTION);
+          c.mashPulse++;
+          c.mashCooldown = 0.08;
+          c.hitSquash = 0.48;
+          c.body.applyTorqueImpulse(
+            {
+              x: (Math.random() - 0.5) * 14,
+              y: (Math.random() - 0.5) * 18,
+              z: (Math.random() - 0.5) * 14,
+            },
+            true
+          );
+          c.body.applyImpulse({ x: 0, y: 16, z: 0 }, true);
+        }
+
+        // Keep ice cube upright
+        this.applyUprightPD(c, dt, 0, 0);
+
+        if (c.frozenTimer <= 0) {
+          this.unfreezeCharacter(c, mashPressed ? 'mash' : 'expire');
+        }
+        return;
+      }
+    }
+
+    // Tased high-frequency twitching paralysis (1.6s) + Mash Recovery + Chain-Shock Contagion!
     if (c.tasedTimer > 0) {
       c.tasedTimer = Math.max(0, c.tasedTimer - dt);
       c.action = 'tased';
       c.body.setLinearDamping(2.2);
       c.body.setAngularDamping(1.6);
+
+      // Mashing Space / Attack slightly accelerates recovery
+      if (mashPressed && c.mashCooldown <= 0) {
+        c.tasedTimer = Math.max(0, c.tasedTimer - TASER_MASH_REDUCTION);
+        c.mashPulse++;
+        c.mashCooldown = 0.08;
+      }
+
       // Hilarious high-frequency electrical spasm jitter!
       const spasm = Math.sin(this.tickCount * 1.9) * 28;
       c.body.applyTorqueImpulse(
@@ -1754,6 +1960,34 @@ export class PhysicsWorld {
       if (this.tickCount % 6 === 0 && c.grounded) {
         c.body.applyImpulse({ x: (Math.random() - 0.5) * 12, y: 24, z: (Math.random() - 0.5) * 12 }, true);
       }
+
+      // Comedy Chain-Shock Contagion: touching awake nearby players (< 0.95m) zaps them for 0.8s!
+      for (const other of this.characters.values()) {
+        if (
+          other.id === c.id ||
+          other.action === 'dead' ||
+          other.action === 'ko' ||
+          other.tasedTimer > 0 ||
+          other.frozenTimer > 0 ||
+          other.taseContagionImmuneTimer > 0
+        ) {
+          continue;
+        }
+        const op = other.body.translation();
+        const dist = Math.hypot(op.x - pos.x, op.y - pos.y, op.z - pos.z);
+        if (dist < TASER_CONTAGION_RANGE) {
+          this.setCharacterTased(other, TASER_CONTAGION_DURATION, c);
+          this.emitEvent('taser_zap', { x: pos.x, y: pos.y + 0.35, z: pos.z }, 1.0, {
+            attackerId: c.id,
+            targetId: other.id,
+            tx: op.x,
+            ty: op.y + 0.35,
+            tz: op.z,
+            label: '⚡ 连电啦!',
+          });
+        }
+      }
+
       if (c.tasedTimer <= 0) {
         c.action = 'idle';
         c.body.setLinearDamping(2.35);
@@ -2254,8 +2488,10 @@ export class PhysicsWorld {
 
     const isFriendly = attacker ? this.isFriendlyPair(attacker.id, target) : false;
 
-    // Apply physical knockback + comical tip-over torque! (Hulk buff grants knockback resistance!)
-    const resist = target.hulkTimer > 0 ? 0.72 : target.frozenTimer > 0 ? 1.25 : 1.0;
+    // Apply physical knockback + comical tip-over torque!
+    // Ice shell grants 0.55x knockback armor (resists being shoved off-map); Hulk buff grants 0.72x!
+    const wasFrozen = target.frozenTimer > 0;
+    const resist = wasFrozen ? 0.55 : target.hulkTimer > 0 ? 0.72 : 1.0;
     const scaledImp = {
       x: hit.impulse.x * resist,
       y: hit.impulse.y * resist,
@@ -2278,11 +2514,9 @@ export class PhysicsWorld {
       hit.kind === 'fish_slap' ||
       hit.kind === 'dropkick';
     const hulkBonus = attacker && attacker.hulkTimer > 0 ? 0.5 : 0;
-    const frozenBonus = target.frozenTimer > 0 ? 0.65 : 0;
     const maxHoriz =
       (isHeavyKnockback ? MAX_KNOCKBACK_HORIZ_HEAVY : MAX_KNOCKBACK_HORIZ_NORMAL) +
-      hulkBonus +
-      frozenBonus;
+      hulkBonus;
     const vAfter = target.body.linvel();
     const horizMag = Math.hypot(vAfter.x, vAfter.z);
     let clampedX = vAfter.x;
@@ -2295,6 +2529,23 @@ export class PhysicsWorld {
     }
     if (clampedX !== vAfter.x || clampedY !== vAfter.y || clampedZ !== vAfter.z) {
       target.body.setLinvel({ x: clampedX, y: clampedY, z: clampedZ }, true);
+    }
+
+    // Counterplay 2: Any heavy melee / dropkick / explosion shatters ice early & exempts dizzy!
+    const isHeavyShatterHit =
+      hit.kind === 'crit' ||
+      hit.kind === 'kick' ||
+      hit.kind === 'headbutt' ||
+      hit.kind === 'dropkick' ||
+      hit.kind === 'keyboard_smash' ||
+      hit.kind === 'pan_clang' ||
+      hit.kind === 'fish_slap' ||
+      hit.kind === 'explosion' ||
+      hit.kind === 'tomato_smash';
+    let exemptDizzy = false;
+    if (wasFrozen && isHeavyShatterHit) {
+      this.unfreezeCharacter(target, 'shatter');
+      exemptDizzy = true;
     }
 
     // Interrupt target grab on heavy impacts
@@ -2346,8 +2597,8 @@ export class PhysicsWorld {
       isSpectator,
     });
 
-    // Dizzy accumulation (blocked during wake immunity!)
-    if (target.action !== 'ko' && target.immuneTimer <= 0) {
+    // Dizzy accumulation (blocked during wake immunity or when ice armor absorbs shatter!)
+    if (!exemptDizzy && target.action !== 'ko' && target.immuneTimer <= 0) {
       target.dizzy = Math.min(MAX_DIZZY, target.dizzy + hit.dizzy);
       target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
 
@@ -2448,16 +2699,48 @@ export class PhysicsWorld {
     return { ...best, body: this.arenaBody };
   }
 
+  /** Forgiving 0.25s coyote ledge latch when character just slipped slightly past the rim */
+  private getCoyoteLedge(
+    c: CharacterEntity,
+    pos: Vec3
+  ): { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null {
+    if (c.ledgeCoyoteTimer <= 0 || !c.lastNearLedge) return null;
+    if (pos.y < LEDGE_GRAB_MIN_Y - 0.55 || pos.y > LEDGE_GRAB_MAX_Y + 0.2) return null;
+    const lp = c.lastNearLedge.point;
+    const dist = Math.hypot(pos.x - lp.x, pos.z - lp.z);
+    if (dist > LEDGE_GRAB_MARGIN + 0.72) return null;
+    return {
+      point: lp,
+      normal: c.lastNearLedge.normal,
+      dist,
+      body: c.lastNearLedge.body,
+    };
+  }
+
   private updateGrabSystem(c: CharacterEntity, dt: number): void {
     const holdingGrab = this.isPressed(c, InputFlags.GRAB);
+    if (this.justPressed(c, InputFlags.GRAB)) {
+      c.ledgeGrabBufferTimer = LEDGE_COYOTE_WINDOW;
+    }
+    const wantsLedgeGrab = holdingGrab || c.ledgeGrabBufferTimer > 0;
+
+    // Continuously record nearby ledge for 0.25s forgiving coyote latch when slipping off edges!
+    const curPos = c.body.translation();
+    if (c.grabKind !== 'ledge') {
+      const near = this.findNearestLedge(curPos);
+      if (near) {
+        c.lastNearLedge = { point: near.point, normal: near.normal, body: near.body };
+        c.ledgeCoyoteTimer = LEDGE_COYOTE_WINDOW;
+      }
+    }
 
     // Phase 3: Equipped weapon handling (quick-tap GRAB to drop, hold GRAB + PUNCH to charge-throw,
     // or auto-drop to grab a ledge if falling off the edge!)
     if (c.heldWeaponId) {
-      const pos = c.body.translation();
+      const pos = curPos;
       // Emergency ledge-save overrides held weapon!
-      if (holdingGrab && (!c.grounded || pos.y < 0.35)) {
-        const ledge = this.findNearestLedge(pos);
+      if (wantsLedgeGrab && (!c.grounded || pos.y < 0.35)) {
+        const ledge = this.findNearestLedge(pos) ?? this.getCoyoteLedge(c, pos);
         if (ledge) {
           this.weaponSystem.dropWeapon(this.createWeaponBridge(), c);
           c.justEquippedOnThisGrab = false;
@@ -2506,7 +2789,7 @@ export class PhysicsWorld {
       }
     }
 
-    if (!holdingGrab || c.exhaustTimer > 0) {
+    if (!wantsLedgeGrab || c.exhaustTimer > 0) {
       if (c.grabKind !== 'none') {
         // If releasing grab while lifting with charge, still throw gently!
         if (c.action === 'lift' && c.throwCharge > 0.15) {
@@ -2514,6 +2797,14 @@ export class PhysicsWorld {
         } else {
           this.releaseGrab(c);
         }
+      }
+      return;
+    }
+    if (!holdingGrab && c.grabKind !== 'none') {
+      if (c.action === 'lift' && c.throwCharge > 0.15) {
+        this.executeThrow(c);
+      } else {
+        this.releaseGrab(c);
       }
       return;
     }
@@ -2574,19 +2865,21 @@ export class PhysicsWorld {
         if (c.climbProgress >= 0.99) {
           const lp = { ...c.ledgePoint };
           const ln = { ...c.ledgeNormal };
+          const startPos = { ...c.body.translation() };
           this.releaseGrab(c);
-          // Mantle cleanly over the rim at the ledge's actual height!
-          c.body.setTranslation(
-            {
-              x: lp.x - ln.x * 0.55,
-              y: lp.y + 0.9,
-              z: lp.z - ln.z * 0.55,
-            },
-            true
-          );
-          c.body.setLinvel({ x: -ln.x * 3.8, y: 4.4, z: -ln.z * 3.8 }, true);
+          // Smooth upward-forward parabolic mantle vault onto the deck (zero jarring teleport!)
+          c.action = 'climb';
+          c.mantleDuration = MANTLE_DURATION;
+          c.mantleTimer = MANTLE_DURATION;
+          c.mantleStart = startPos;
+          c.mantleEnd = {
+            x: lp.x - ln.x * 0.72,
+            y: lp.y + CHAR_STAND_HEIGHT + 0.12,
+            z: lp.z - ln.z * 0.72,
+          };
+          c.mantleNormal = ln;
           c.hitSquash = 0.6;
-          this.emitEvent('climb_up', c.body.translation(), 0.9, {
+          this.emitEvent('climb_up', lp, 0.9, {
             attackerId: c.id,
             label: '爬上来啦!',
           });
@@ -2691,9 +2984,11 @@ export class PhysicsWorld {
     // Not yet grabbing -> try to acquire a grab target!
     const pos = c.body.translation();
 
-    // Priority 1: Ledge Rescue Grab!
-    const ledge = this.findNearestLedge(pos);
+    // Priority 1: Ledge Rescue Grab (with 0.25s forgiving coyote + grab buffer window!)
+    const ledge = this.findNearestLedge(pos) ?? this.getCoyoteLedge(c, pos);
     if (ledge && (!c.grounded || pos.y < 0.35)) {
+      c.ledgeGrabBufferTimer = 0;
+      c.ledgeCoyoteTimer = 0;
       c.grabKind = 'ledge';
       c.ledgePoint = ledge.point;
       c.ledgeNormal = ledge.normal;
@@ -2724,6 +3019,8 @@ export class PhysicsWorld {
       this.emitEvent('grab', ledge.point, 0.7, { attackerId: c.id, label: '抓住了!' });
       return;
     }
+
+    if (!holdingGrab) return;
 
     // Priority 2: Equip nearby wacky weapon (unless a KO'd enemy is right under our nose!)
     const fwd = forwardFromYaw(c.yaw);

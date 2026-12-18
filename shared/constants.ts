@@ -105,6 +105,8 @@ export const GRAB_RANGE = 1.45;
 export const LEDGE_GRAB_MARGIN = 1.05;
 export const LEDGE_GRAB_MIN_Y = -2.2;
 export const LEDGE_GRAB_MAX_Y = 0.55;
+export const LEDGE_COYOTE_WINDOW = 0.25; // Forgiving latch & grab-input buffer window
+export const MANTLE_DURATION = 0.24; // Smooth parabolic climb-up arc duration
 export const CLIMB_MASH_REQUIRED = 3; // 3 quick space presses to mantle over ledge
 export const THROW_CHARGE_MAX = 1.0;
 export const THROW_IMPULSE_MIN = 115;
@@ -136,8 +138,18 @@ export const DEFAULT_CROWNS_TO_WIN = 3;
 
 export const ROUND_INTRO_DURATION = 3.2; // 3 - 2 - 1 - FIGHT!
 export const ROUND_FIGHT_TIME_LIMIT = 90.0;
+export const OVERTIME_REMAINING_THRESHOLD = 30.0; // Triggers at 60s elapsed (last 30s)
+export const OVERTIME_AIRDROP_INTERVAL = 3.5;
 export const ROUND_END_DURATION = 3.2;
 export const PODIUM_BRAWL_DURATION = 5.0; // 5s live brawl before shutter snaps!
+
+export const EMOTE_COOLDOWN = 1.8;
+export const EMOTE_TAUNTS: Record<1 | 2 | 3 | 4, string> = {
+  1: '🥺 大哥别杀我!',
+  2: '🤪 就这?',
+  3: '👆 先揍第一名!',
+  4: '👋 下班愉快!',
+};
 
 export const SPECTATOR_THROW_COOLDOWN = 5.0;
 export const BOMB_FUSE_TIME = 2.2;
@@ -256,8 +268,14 @@ export const AIRDROP_INTERVAL = 8.5;
 export const MAX_ACTIVE_WEAPONS = 7;
 export const AIRDROP_DESCENT_SPEED = 2.4;
 
-export const TASER_DURATION = 2.5;
-export const FREEZE_GUN_DURATION = 3.0;
+export const TASER_DURATION = 1.6;
+export const TASER_MASH_REDUCTION = 0.14;
+export const TASER_CONTAGION_RANGE = 0.95;
+export const TASER_CONTAGION_DURATION = 0.8;
+export const TASER_CONTAGION_IMMUNITY = 2.6;
+export const FREEZE_GUN_DURATION = 1.7;
+export const FREEZE_IMMUNE_DURATION = 2.5;
+export const FREEZE_MASH_REDUCTION = 0.25;
 export const HULK_BUFF_DURATION = 6.0;
 export const HULK_SCALE = 1.15;
 export const HULK_IMPULSE_MULT = 1.35;
@@ -374,13 +392,13 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     mass: 0.35,
     speedMult: 0.97,
     radius: 0.32,
-    cooldown: 0.85,
-    range: 10.5,
+    cooldown: 0.95,
+    range: 7.0,
     damage: 6,
-    dizzy: 34,
+    dizzy: 30,
     impulse: 45,
     upImpulse: 16,
-    maxAmmo: 3,
+    maxAmmo: 2,
     throwImpulseMult: 1.02,
   },
   freeze_gun: {
@@ -392,13 +410,13 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     mass: 0.55,
     speedMult: 0.9,
     radius: 0.44,
-    cooldown: 0.95,
-    range: 10.5,
+    cooldown: 1.35,
+    range: 6.5,
     damage: 5,
-    dizzy: 18,
-    impulse: 38,
-    upImpulse: 12,
-    maxAmmo: 3,
+    dizzy: 14,
+    impulse: 34,
+    upImpulse: 10,
+    maxAmmo: 2,
     throwImpulseMult: 0.9,
   },
   banana: {

@@ -210,7 +210,8 @@ export class BrokenIceMap {
     characters: Iterable<CharacterEntity>,
     emitEvent: MapEventEmitter,
     onFreezeDeath: (c: CharacterEntity) => void,
-    releaseGrab: (c: CharacterEntity) => void
+    releaseGrab: (c: CharacterEntity) => void,
+    overtimeActive = false
   ): void {
     if (hazardsActive) {
       this.elapsed += dt;
@@ -306,6 +307,12 @@ export class BrokenIceMap {
         targetY -= Math.min(0.16, weightSink);
         targetPitch += clamp(weightTorqueX, -0.18, 0.18) + Math.sin(this.elapsed * 1.3 + f.wavePhase) * 0.03;
         targetRoll += clamp(weightTorqueZ, -0.18, 0.18) + Math.cos(this.elapsed * 1.5 + f.wavePhase) * 0.03;
+
+        // Overtime Frenzy: add gentle swaying tilt to the surviving center main floe!
+        if (overtimeActive && f.isCenter) {
+          targetPitch += Math.sin(this.elapsed * 1.75) * 0.14;
+          targetRoll += Math.cos(this.elapsed * 1.45) * 0.14;
+        }
 
         // Sequential outer floe warning -> dramatic tilt & sink!
         if (!f.isCenter && f.sinkOrder >= 0) {

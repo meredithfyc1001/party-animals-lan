@@ -47,6 +47,7 @@ export interface InterpolatedProp {
 export interface InterpolatedWorld {
   phase: MatchPhase;
   phaseTimer: number;
+  overtimeActive: boolean;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;
@@ -326,6 +327,7 @@ export class NetClient {
     return {
       phase: newer.packet.phase,
       phaseTimer: newer.packet.phaseTimer,
+      overtimeActive: Boolean(newer.packet.overtimeActive),
       mapId: newer.packet.mapId,
       mapState,
       spectatorCooldowns: newer.packet.spectatorCooldowns ?? {},
