@@ -9,6 +9,7 @@ import {
   PODIUM_STAGE_THICKNESS,
 } from '@shared/constants';
 import type { MapDynamicSnapshot, MapId } from '@shared/protocol';
+import { BlackHoleVisuals } from './BlackHoleVisuals';
 import { BrokenIceVisuals } from './BrokenIceVisuals';
 import { OfficeDeskVisuals } from './OfficeDeskVisuals';
 
@@ -123,9 +124,16 @@ export function buildTestArena(): ArenaSceneHandle {
   const arenaGroup = new THREE.Group();
   const brokenIceVisuals = new BrokenIceVisuals();
   const officeDeskVisuals = new OfficeDeskVisuals();
+  const blackHoleVisuals = new BlackHoleVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
-  root.add(arenaGroup, brokenIceVisuals.group, officeDeskVisuals.group, podiumGroup);
+  root.add(
+    arenaGroup,
+    brokenIceVisuals.group,
+    officeDeskVisuals.group,
+    blackHoleVisuals.group,
+    podiumGroup
+  );
 
   const size = ARENA_HALF_SIZE * 2;
   const cliffsideTexture = createCliffsideFloorTexture();
@@ -401,7 +409,12 @@ export function buildTestArena(): ArenaSceneHandle {
     arenaGroup.visible = isArena && activeMap === 'cliffside';
     brokenIceVisuals.group.visible = isArena && activeMap === 'broken_ice';
     officeDeskVisuals.group.visible = isArena && activeMap === 'office_desk';
+    blackHoleVisuals.group.visible = isArena && activeMap === 'black_hole';
     sea.visible = !isArena || activeMap === 'cliffside';
+    const showClouds = !isArena || activeMap !== 'black_hole';
+    for (const cg of clouds) {
+      cg.visible = showClouds;
+    }
   };
   applyVisibility();
 
@@ -430,6 +443,8 @@ export function buildTestArena(): ArenaSceneHandle {
           brokenIceVisuals.update(mapState?.brokenIce, time, dt);
         } else if (activeMap === 'office_desk') {
           officeDeskVisuals.update(mapState?.officeDesk, time, dt);
+        } else if (activeMap === 'black_hole') {
+          blackHoleVisuals.update(mapState?.blackHole, time, dt);
         }
       }
       if (podiumGroup.visible) {

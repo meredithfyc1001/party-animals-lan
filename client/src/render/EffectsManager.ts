@@ -60,6 +60,11 @@ export class EffectsManager {
     transparent: true,
     opacity: 0.9,
   });
+  private puffMatVoid = new THREE.MeshBasicMaterial({
+    color: '#C084FC',
+    transparent: true,
+    opacity: 0.92,
+  });
 
   public shakeAmount = 0;
   public shakeOffset = new THREE.Vector3();
@@ -138,7 +143,9 @@ export class EffectsManager {
       evt.kind === 'pan_clang' ||
       evt.kind === 'taser_zap' ||
       evt.kind === 'tomato_smash' ||
-      evt.kind === 'ice_split';
+      evt.kind === 'ice_split' ||
+      evt.kind === 'black_hole_swallow' ||
+      evt.kind === 'black_hole_collapse';
     const involvesLocal = evt.attackerId === localPlayerId || evt.targetId === localPlayerId;
 
     // Specialized VFX per weapon & hazard
@@ -160,6 +167,14 @@ export class EffectsManager {
       this.spawnPaperConfetti(pos, 20);
     } else if (evt.kind === 'airdrop_open' || evt.kind === 'americano_drink') {
       this.spawnPuffs(pos, 14, this.puffMatGold, 1.45);
+    } else if (
+      evt.kind === 'black_hole_warning' ||
+      evt.kind === 'black_hole_pull' ||
+      evt.kind === 'black_hole_swallow' ||
+      evt.kind === 'black_hole_collapse'
+    ) {
+      this.spawnPuffs(pos, evt.kind === 'black_hole_swallow' ? 18 : 12, this.puffMatVoid, 1.65);
+      this.spawnPuffs(pos, 8, this.puffMatIce, 1.3);
     } else {
       const count = evt.kind === 'explosion' ? 20 : isHeavy ? 12 : 6;
       const mat =
@@ -171,7 +186,12 @@ export class EffectsManager {
 
     // Directional Camera Micro-Shake!
     const shakeScale =
-      involvesLocal || evt.kind === 'explosion' || evt.kind === 'ice_split' || evt.kind === 'tomato_smash'
+      involvesLocal ||
+      evt.kind === 'explosion' ||
+      evt.kind === 'ice_split' ||
+      evt.kind === 'tomato_smash' ||
+      evt.kind === 'black_hole_swallow' ||
+      evt.kind === 'black_hole_collapse'
         ? 1.0
         : 0.42;
     const kickMag = evt.intensity * 0.25 * shakeScale;
@@ -204,7 +224,8 @@ export class EffectsManager {
         evt.kind === 'explosion' ||
         evt.kind === 'shredder' ||
         evt.kind === 'freeze_death' ||
-        evt.kind === 'tomato_smash'
+        evt.kind === 'tomato_smash' ||
+        evt.kind === 'black_hole_swallow'
           ? 'bubble-ko'
           : evt.kind === 'crit' ||
               evt.kind === 'dropkick' ||

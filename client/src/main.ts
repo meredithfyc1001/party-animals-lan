@@ -304,6 +304,9 @@ async function startClient(): Promise<void> {
       } else if (worldState.mapId === 'office_desk') {
         (scene.background as THREE.Color).set('#E7E0D3');
         (scene.fog as THREE.Fog).color.set('#EFE8DC');
+      } else if (worldState.mapId === 'black_hole') {
+        (scene.background as THREE.Color).set('#12182E');
+        (scene.fog as THREE.Fog).color.set('#192140');
       } else {
         (scene.background as THREE.Color).set('#9BE0FF');
         (scene.fog as THREE.Fog).color.set('#BFEAFF');
@@ -454,7 +457,7 @@ async function startClient(): Promise<void> {
       camera.lookAt(camTarget);
 
       const { bossIds } = lobbyUi.getMatchPointBossInfo(net.roomState);
-      hud.updateSelfVitals(selfChar?.snap ?? null, currentScheme, phase);
+      hud.updateSelfVitals(selfChar?.snap ?? null, currentScheme, phase, worldState.mapState);
       hud.updateWorldTags(
         worldState.characters,
         net.playerId,
@@ -472,7 +475,9 @@ async function startClient(): Promise<void> {
         camera,
         window.innerWidth,
         window.innerHeight,
-        phase === 'lobby' || phase === 'podium_photo' || isSpectating
+        phase === 'lobby' || phase === 'podium_photo' || isSpectating,
+        worldState.mapId,
+        worldState.mapState
       );
       lobbyUi.updateLivePhaseHud(
         phase,
@@ -481,7 +486,9 @@ async function startClient(): Promise<void> {
         net.playerId,
         isSpectating,
         specCooldown,
-        worldState.overtimeActive
+        worldState.overtimeActive,
+        worldState.mapState,
+        worldState.activeMutator
       );
     }
 

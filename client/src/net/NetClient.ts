@@ -7,6 +7,7 @@ import type {
   MapDynamicSnapshot,
   MapId,
   MatchPhase,
+  MutatorId,
   PlayerInputPacket,
   PropKind,
   PropSnapshot,
@@ -48,6 +49,7 @@ export interface InterpolatedWorld {
   phase: MatchPhase;
   phaseTimer: number;
   overtimeActive: boolean;
+  activeMutator: MutatorId;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;
@@ -322,12 +324,26 @@ export class NetClient {
           tomato,
         },
       };
+    } else if (mapState?.blackHole && oldMs?.blackHole && mapState.blackHole.phase === oldMs.blackHole.phase) {
+      const ba = oldMs.blackHole;
+      const bb = mapState.blackHole;
+      mapState = {
+        ...mapState,
+        blackHole: {
+          ...bb,
+          phaseProgress: THREE.MathUtils.lerp(ba.phaseProgress, bb.phaseProgress, alpha),
+          pullStrength: THREE.MathUtils.lerp(ba.pullStrength, bb.pullStrength, alpha),
+          coreY: THREE.MathUtils.lerp(ba.coreY, bb.coreY, alpha),
+          coreRadius: THREE.MathUtils.lerp(ba.coreRadius, bb.coreRadius, alpha),
+        },
+      };
     }
 
     return {
       phase: newer.packet.phase,
       phaseTimer: newer.packet.phaseTimer,
       overtimeActive: Boolean(newer.packet.overtimeActive),
+      activeMutator: newer.packet.activeMutator ?? 'none',
       mapId: newer.packet.mapId,
       mapState,
       spectatorCooldowns: newer.packet.spectatorCooldowns ?? {},

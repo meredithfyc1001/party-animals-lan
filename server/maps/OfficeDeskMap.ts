@@ -537,13 +537,13 @@ export class OfficeDeskMap {
     return quatMultiply(roll, alignX);
   }
 
-  checkGrounded(pos: Vec3): { grounded: boolean; groundY: number } {
+  checkGrounded(pos: Vec3, standHeight = CHAR_STAND_HEIGHT): { grounded: boolean; groundY: number } {
     const pad = CHAR_TORSO_RADIUS * 0.72;
     if (
       Math.abs(pos.x) <= OFFICE_DESK_HALF_X + pad &&
       Math.abs(pos.z) <= OFFICE_DESK_HALF_Z + pad &&
       pos.y >= 0.18 &&
-      pos.y <= CHAR_STAND_HEIGHT + 0.25
+      pos.y <= standHeight + 0.26
     ) {
       return { grounded: true, groundY: 0 };
     }

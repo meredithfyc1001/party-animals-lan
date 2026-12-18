@@ -5,6 +5,7 @@ import {
   AIRDROP_INTERVAL,
   ALL_WEAPON_KINDS,
   BANANA_LIFETIME,
+  BOMB_PARTY_AIRDROP_INTERVAL,
   BOMB_WEAPON_FUSE,
   CHAR_TORSO_RADIUS,
   FREEZE_GUN_DURATION,
@@ -121,14 +122,27 @@ export class WeaponSystem {
   private airdropTimer = AIRDROP_FIRST_DELAY;
   private shuffleBag: WeaponKind[] = [];
   private overtimeActive = false;
+  private bombPartyActive = false;
 
   reset(): void {
     this.airdropTimer = AIRDROP_FIRST_DELAY;
     this.shuffleBag = [];
     this.overtimeActive = false;
+    this.bombPartyActive = false;
+  }
+
+  setBombPartyMode(enabled: boolean): void {
+    this.bombPartyActive = enabled;
+    if (enabled) {
+      this.airdropTimer = Math.min(this.airdropTimer, 1.8);
+    }
   }
 
   private drawNextWeaponKind(): WeaponKind {
+    // During 【💣 炸弹人狂欢】 mutator, heavily spawn timed round bombs + occasional salted fish!
+    if (this.bombPartyActive) {
+      return Math.random() < 0.8 ? 'bomb' : 'salted_fish';
+    }
     // During 60s Overtime Frenzy, heavily bias toward chaotic Bombs & Salted Fish!
     if (this.overtimeActive && Math.random() < 0.72) {
       return Math.random() < 0.5 ? 'bomb' : 'salted_fish';
@@ -186,11 +200,11 @@ export class WeaponSystem {
       label: '🎁 补给箱打开!',
     });
 
-    // Release 2 wacky weapons popping out in cute little arcs!
-    const count = 2;
+    // Release 2 wacky weapons popping out in cute little arcs (3 in Bomb Party mutator!)
+    const count = this.bombPartyActive ? 3 : 2;
     for (let i = 0; i < count; i++) {
       const kind = this.drawNextWeaponKind();
-      const angle = Math.random() * Math.PI * 2 + i * Math.PI;
+      const angle = Math.random() * Math.PI * 2 + (i * Math.PI * 2) / count;
       const w = this.spawnWeaponDirect(host, kind, {
         x: cp.x + Math.cos(angle) * 0.35,
         y: Math.max(0.75, cp.y + 0.35),
@@ -224,15 +238,23 @@ export class WeaponSystem {
     if (airdropsActive) {
       this.airdropTimer -= dt;
       if (this.airdropTimer <= 0) {
-        this.airdropTimer = overtimeActive ? OVERTIME_AIRDROP_INTERVAL : AIRDROP_INTERVAL;
+        this.airdropTimer = this.bombPartyActive
+          ? Math.min(BOMB_PARTY_AIRDROP_INTERVAL, overtimeActive ? OVERTIME_AIRDROP_INTERVAL : BOMB_PARTY_AIRDROP_INTERVAL)
+          : overtimeActive
+            ? OVERTIME_AIRDROP_INTERVAL
+            : AIRDROP_INTERVAL;
         let activeWeaponCount = 0;
         let activeCrateCount = 0;
         for (const p of host.props.values()) {
           if (isWeaponKind(p.kind)) activeWeaponCount++;
           if (p.kind === 'airdrop_crate') activeCrateCount++;
         }
-        const maxWeapons = overtimeActive ? MAX_ACTIVE_WEAPONS + 2 : MAX_ACTIVE_WEAPONS;
-        const maxCrates = overtimeActive ? 3 : 2;
+        const maxWeapons = this.bombPartyActive
+          ? MAX_ACTIVE_WEAPONS + 4
+          : overtimeActive
+            ? MAX_ACTIVE_WEAPONS + 2
+            : MAX_ACTIVE_WEAPONS;
+        const maxCrates = this.bombPartyActive || overtimeActive ? 3 : 2;
         if (activeWeaponCount < maxWeapons && activeCrateCount < maxCrates) {
           this.spawnAirdropCrate(host);
         }

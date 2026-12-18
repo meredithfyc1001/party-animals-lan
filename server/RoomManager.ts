@@ -1,4 +1,5 @@
 import {
+  ALL_MUTATOR_IDS,
   DEFAULT_CROWNS_TO_WIN,
   MAX_CROWNS_TO_WIN,
   MAX_ROOM_PLAYERS,
@@ -12,6 +13,7 @@ import {
   ROUND_INTRO_DURATION,
   SPECTATOR_THROW_COOLDOWN,
   TEAM_META,
+  type ActiveMutatorId,
 } from '../shared/constants.js';
 import {
   DEFAULT_CORGI_LOADOUT,
@@ -29,6 +31,7 @@ import type {
   MapSelection,
   MatchAward,
   MatchPhase,
+  MutatorId,
   RoomMemberInfo,
   RoomStateSnapshot,
   SpectatorItemKind,
@@ -117,8 +120,13 @@ export class RoomManager {
   private mode: GameMode = 'ffa';
   private mapSelection: MapSelection = 'broken_ice';
   private mapId: MapId = 'broken_ice';
-  private lastRandomMap: MapId = 'office_desk';
+  private randomMapBag: MapId[] = [];
+  private lastRandomMap: MapId | null = null;
   private crownsToWin = DEFAULT_CROWNS_TO_WIN;
+  private chaosEnabled = false;
+  private activeMutator: MutatorId = 'none';
+  private mutatorBag: ActiveMutatorId[] = [];
+  private lastMutator: ActiveMutatorId | null = null;
   private phase: MatchPhase = 'lobby';
   private roundNumber = 0;
   private phaseTimer = 0;
@@ -161,6 +169,50 @@ export class RoomManager {
 
   getMapId(): MapId {
     return this.mapId;
+  }
+
+  getActiveMutator(): MutatorId {
+    return this.activeMutator;
+  }
+
+  private drawNextRandomDynamicMap(): MapId {
+    const pool: MapId[] = ['broken_ice', 'office_desk', 'black_hole'];
+    if (this.randomMapBag.length === 0) {
+      this.randomMapBag = [...pool];
+      for (let i = this.randomMapBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.randomMapBag[i], this.randomMapBag[j]] = [this.randomMapBag[j], this.randomMapBag[i]];
+      }
+      // Guarantee no back-to-back repeat across bag refills!
+      if (this.lastRandomMap && this.randomMapBag[this.randomMapBag.length - 1] === this.lastRandomMap) {
+        const swapIdx = 0;
+        const lastIdx = this.randomMapBag.length - 1;
+        [this.randomMapBag[swapIdx], this.randomMapBag[lastIdx]] = [
+          this.randomMapBag[lastIdx],
+          this.randomMapBag[swapIdx],
+        ];
+      }
+    }
+    const next = this.randomMapBag.pop()!;
+    this.lastRandomMap = next;
+    return next;
+  }
+
+  private drawNextMutator(): ActiveMutatorId {
+    if (this.mutatorBag.length === 0) {
+      this.mutatorBag = [...ALL_MUTATOR_IDS];
+      for (let i = this.mutatorBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.mutatorBag[i], this.mutatorBag[j]] = [this.mutatorBag[j], this.mutatorBag[i]];
+      }
+      if (this.lastMutator && this.mutatorBag[this.mutatorBag.length - 1] === this.lastMutator) {
+        const lastIdx = this.mutatorBag.length - 1;
+        [this.mutatorBag[0], this.mutatorBag[lastIdx]] = [this.mutatorBag[lastIdx], this.mutatorBag[0]];
+      }
+    }
+    const next = this.mutatorBag.pop()!;
+    this.lastMutator = next;
+    return next;
   }
 
   getSpectatorCooldownMap(): Record<string, number> {
@@ -393,7 +445,13 @@ export class RoomManager {
 
   updateConfig(
     requesterId: string,
-    patch: { mode?: GameMode; mapId?: MapId; mapSelection?: MapSelection; crownsToWin?: number }
+    patch: {
+      mode?: GameMode;
+      mapId?: MapId;
+      mapSelection?: MapSelection;
+      crownsToWin?: number;
+      chaosEnabled?: boolean;
+    }
   ): void {
     if (requesterId !== this.hostId || this.phase !== 'lobby') return;
 
@@ -407,18 +465,15 @@ export class RoomManager {
     const nextSelection: MapSelection | undefined = patch.mapSelection ?? patch.mapId;
     if (
       nextSelection &&
-      ['cliffside', 'broken_ice', 'office_desk', 'random'].includes(nextSelection)
+      ['cliffside', 'broken_ice', 'office_desk', 'black_hole', 'random'].includes(nextSelection)
     ) {
       this.mapSelection = nextSelection;
       const targetMap: MapId =
-        nextSelection === 'random'
-          ? this.mapId === 'broken_ice'
-            ? 'office_desk'
-            : 'broken_ice'
-          : nextSelection;
+        nextSelection === 'random' ? this.drawNextRandomDynamicMap() : nextSelection;
       if (targetMap !== this.mapId) {
         this.mapId = targetMap;
         this.physics.hazardsActive = false;
+        this.physics.setActiveMutator('none');
         this.physics.setStageMode('arena', this.mapId);
       }
     }
@@ -427,6 +482,13 @@ export class RoomManager {
         MIN_CROWNS_TO_WIN,
         Math.min(MAX_CROWNS_TO_WIN, Math.round(patch.crownsToWin))
       );
+    }
+    if (typeof patch.chaosEnabled === 'boolean') {
+      this.chaosEnabled = patch.chaosEnabled;
+      if (!this.chaosEnabled) {
+        this.activeMutator = 'none';
+        this.physics.setActiveMutator('none');
+      }
     }
     this.notifyRoomState();
   }
@@ -510,6 +572,8 @@ export class RoomManager {
     this.physics.hazardsActive = false;
     this.physics.overtimeActive = false;
     this.overtimeTriggered = false;
+    this.activeMutator = 'none';
+    this.physics.setActiveMutator('none');
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
@@ -541,14 +605,15 @@ export class RoomManager {
   }
 
   private beginRound(): void {
-    // Rotate between 《浮冰派对》 and 《狂暴办公桌》 each round when mapSelection === 'random'!
+    // Rotate non-repeatingly across 《浮冰派对》《狂暴办公桌》《黑洞实验室》 when mapSelection === 'random'!
     if (this.mapSelection === 'random') {
-      const nextMap: MapId = this.lastRandomMap === 'broken_ice' ? 'office_desk' : 'broken_ice';
-      this.lastRandomMap = nextMap;
-      this.mapId = nextMap;
+      this.mapId = this.drawNextRandomDynamicMap();
     } else {
       this.mapId = this.mapSelection;
     }
+
+    // Draw non-repeating Chaos Round Mutator (or strictly reset to 'none' if disabled!)
+    this.activeMutator = this.chaosEnabled ? this.drawNextMutator() : 'none';
 
     this.phase = 'round_intro';
     this.phaseTimer = ROUND_INTRO_DURATION;
@@ -562,6 +627,7 @@ export class RoomManager {
     this.physics.inputLocked = true;
     this.physics.hazardsActive = false;
     this.physics.overtimeActive = false;
+    this.physics.setActiveMutator(this.activeMutator);
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
@@ -842,11 +908,13 @@ export class RoomManager {
       this.championText = `🏆 总冠军：${top.name}！`;
     }
 
-    // Switch Rapier3D physics to the 3-tier Podium Stage — CONTROLS REMAIN UNLOCKED!
+    // Switch Rapier3D physics to the 3-tier Podium Stage — strictly clear any Chaos Mutator!
+    this.activeMutator = 'none';
     this.physics.frozen = false;
     this.physics.inputLocked = false;
     this.physics.autoRespawn = false;
     this.physics.hazardsActive = false;
+    this.physics.setActiveMutator('none');
     this.physics.setStageMode('podium');
 
     // Teleport everyone onto the 3-tier podium & front red carpet facing the camera (+Z, yaw=0)
@@ -1111,6 +1179,8 @@ export class RoomManager {
       mapId: this.mapId,
       mapSelection: this.mapSelection,
       crownsToWin: this.crownsToWin,
+      chaosEnabled: this.chaosEnabled,
+      activeMutator: this.activeMutator,
       roundNumber: this.roundNumber,
       phaseTimer: Math.round(this.phaseTimer * 100) / 100,
       roundWinnerText: this.roundWinnerText,

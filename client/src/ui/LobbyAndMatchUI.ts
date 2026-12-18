@@ -2,6 +2,7 @@ import {
   MAP_CATALOG,
   MAX_ROOM_PLAYERS,
   MIN_ROOM_PLAYERS,
+  MUTATOR_BY_ID,
   SPECTATOR_THROW_COOLDOWN,
   TEAM_META,
 } from '@shared/constants';
@@ -22,9 +23,11 @@ import {
 import type {
   FacialExpression,
   GameMode,
+  MapDynamicSnapshot,
   MapId,
   MapSelection,
   MatchPhase,
+  MutatorId,
   RoomStateSnapshot,
   SpectatorItemKind,
 } from '@shared/protocol';
@@ -43,6 +46,7 @@ export interface LobbyAndMatchCallbacks {
     mapId?: MapId;
     mapSelection?: MapSelection;
     crownsToWin?: number;
+    chaosEnabled?: boolean;
   }) => void;
   onAddBot: () => void;
   onRemoveBot: (botId?: string) => void;
@@ -105,6 +109,7 @@ export class LobbyAndMatchUI {
   private hostTagMode = document.getElementById('host-tag-mode')!;
   private modeSelector = document.getElementById('mode-selector')!;
   private crownSelector = document.getElementById('crown-selector')!;
+  private btnChaosToggle = document.getElementById('btn-chaos-toggle') as HTMLButtonElement;
   private mapSelector = document.getElementById('map-selector')!;
   private btnLobbyPrimary = document.getElementById('btn-lobby-primary') as HTMLButtonElement;
   private lobbyHint = document.getElementById('lobby-hint')!;
@@ -113,6 +118,7 @@ export class LobbyAndMatchUI {
   private matchBanner = document.getElementById('match-banner')!;
   private matchBannerSub = document.getElementById('match-banner-sub')!;
   private matchBannerMain = document.getElementById('match-banner-main')!;
+  private matchBannerMutator = document.getElementById('match-banner-mutator')!;
 
   private spectatorHud = document.getElementById('spectator-hud')!;
   private specCdBadge = document.getElementById('spec-cd-badge')!;
@@ -617,6 +623,12 @@ export class LobbyAndMatchUI {
       this.cb.onUpdateConfig({ crownsToWin: Number(btn.dataset.crowns) });
     });
 
+    this.btnChaosToggle.addEventListener('click', () => {
+      if (this.btnChaosToggle.disabled || !this.currentRoom) return;
+      this.cb.onPlayUiSfx?.('click');
+      this.cb.onUpdateConfig({ chaosEnabled: !this.currentRoom.chaosEnabled });
+    });
+
     this.mapSelector.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-map]');
       if (!btn || btn.disabled) return;
@@ -749,6 +761,11 @@ export class LobbyAndMatchUI {
       btn.classList.toggle('active', Number(btn.dataset.crowns) === room.crownsToWin);
       btn.disabled = !isHost;
     }
+
+    const chaosOn = Boolean(room.chaosEnabled);
+    this.btnChaosToggle.classList.toggle('active', chaosOn);
+    this.btnChaosToggle.disabled = !isHost;
+    this.btnChaosToggle.textContent = chaosOn ? '🔥 已开启' : '关闭中';
 
     const activeSel = room.mapSelection ?? room.mapId;
     for (const btn of Array.from(this.mapSelector.querySelectorAll<HTMLButtonElement>('[data-map]'))) {
@@ -894,6 +911,13 @@ export class LobbyAndMatchUI {
       `<div class="score-round-pill ${isOvertime ? 'is-overtime' : ''}">R${room.roundNumber} · ${timeText} · 满${room.crownsToWin}冠胜</div>`,
     ];
 
+    const mut = room.activeMutator && room.activeMutator !== 'none' ? MUTATOR_BY_ID[room.activeMutator] : null;
+    if (mut && (room.phase === 'round_intro' || room.phase === 'fighting' || room.phase === 'round_end')) {
+      parts.push(
+        `<div class="score-mutator-pill" style="--mut-color:${mut.color}" title="${mut.bannerDesc}">${mut.emoji} ${mut.name}</div>`
+      );
+    }
+
     const renderCrowns = (count: number) =>
       '👑'.repeat(count) + '⚪'.repeat(Math.max(0, room.crownsToWin - count));
     const mpThreshold = room.crownsToWin >= 2 ? room.crownsToWin - 1 : -1;
@@ -936,19 +960,26 @@ export class LobbyAndMatchUI {
     localPlayerId: string | null,
     isSpectating: boolean,
     spectatorCooldown: number,
-    overtimeActive = false
+    overtimeActive = false,
+    mapState?: MapDynamicSnapshot,
+    liveMutator?: MutatorId
   ): void {
     if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
       this.renderScoreboard(room, localPlayerId, phaseTimer);
     }
 
+    const activeMutId: MutatorId = liveMutator ?? room?.activeMutator ?? 'none';
+    const activeMut = activeMutId !== 'none' ? MUTATOR_BY_ID[activeMutId] : null;
+
     const { bossNames } = this.getMatchPointBossInfo(room);
     let sub = '';
     let main = '';
+    let mutatorLine = '';
     let compact = false;
     let podiumMode = false;
     let bossAlert = false;
     let overtimeMode = false;
+    let blackHoleMode = false;
 
     if (phase === 'round_intro') {
       const sec = Math.ceil(phaseTimer);
@@ -959,6 +990,9 @@ export class LobbyAndMatchUI {
         sub = `第 ${room?.roundNumber ?? 1} 回合 · 生存淘汰赛`;
       }
       main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
+      if (activeMut) {
+        mutatorLine = `🎲 胡闹词条 ${activeMut.title} · ${activeMut.bannerDesc}`;
+      }
     } else if (phase === 'fighting' && phaseTimer > 88.8) {
       if (bossNames.length > 0) {
         bossAlert = true;
@@ -967,6 +1001,15 @@ export class LobbyAndMatchUI {
         sub = '全员开打！活到最后赢皇冠！';
       }
       main = 'FIGHT!';
+      if (activeMut) {
+        mutatorLine = `🎲 ${activeMut.title} · ${activeMut.shortDesc}`;
+      }
+    } else if (phase === 'fighting' && mapState?.blackHole?.phase === 'warning') {
+      blackHoleMode = true;
+      compact = true;
+      const remain = Math.max(0.1, (1 - mapState.blackHole.phaseProgress) * 3.2);
+      sub = `⚠️ 深空反应堆奇点启动 · ${remain.toFixed(1)}s 后爆发强引力！`;
+      main = '🌀 黑洞引力预警！快按住 [右键 / I] 抱紧四周铁链柱！';
     } else if (phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
       overtimeMode = true;
       compact = true;
@@ -988,8 +1031,16 @@ export class LobbyAndMatchUI {
       this.matchBanner.classList.toggle('compact', compact);
       this.matchBanner.classList.toggle('podium-mode', podiumMode);
       this.matchBanner.classList.toggle('overtime-mode', overtimeMode);
+      this.matchBanner.classList.toggle('blackhole-mode', blackHoleMode);
       this.matchBannerSub.classList.toggle('boss-alert', bossAlert);
       this.matchBannerSub.textContent = sub;
+      if (mutatorLine && activeMut) {
+        this.matchBannerMutator.classList.remove('hidden');
+        this.matchBannerMutator.textContent = mutatorLine;
+        this.matchBannerMutator.style.setProperty('--mut-color', activeMut.color);
+      } else {
+        this.matchBannerMutator.classList.add('hidden');
+      }
       if (this.lastBannerText !== main) {
         this.lastBannerText = main;
         this.matchBannerMain.textContent = main;
@@ -999,8 +1050,9 @@ export class LobbyAndMatchUI {
       }
     } else {
       this.matchBanner.classList.add('hidden');
-      this.matchBanner.classList.remove('overtime-mode');
+      this.matchBanner.classList.remove('overtime-mode', 'blackhole-mode');
       this.matchBannerSub.classList.remove('boss-alert');
+      this.matchBannerMutator.classList.add('hidden');
       this.lastBannerText = '';
     }
 

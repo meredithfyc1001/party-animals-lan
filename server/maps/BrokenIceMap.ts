@@ -211,7 +211,9 @@ export class BrokenIceMap {
     emitEvent: MapEventEmitter,
     onFreezeDeath: (c: CharacterEntity) => void,
     releaseGrab: (c: CharacterEntity) => void,
-    overtimeActive = false
+    overtimeActive = false,
+    gravityScaleRatio = 1.0,
+    infiniteStamina = false
   ): void {
     if (hazardsActive) {
       this.elapsed += dt;
@@ -419,15 +421,17 @@ export class BrokenIceMap {
         }
 
         // Rapid stamina drain & body chill buildup!
-        c.stamina = Math.max(0, c.stamina - ICE_WATER_STAMINA_DRAIN * dt);
-        c.staminaRegenDelay = 1.0;
+        if (!infiniteStamina) {
+          c.stamina = Math.max(0, c.stamina - ICE_WATER_STAMINA_DRAIN * dt);
+          c.staminaRegenDelay = 1.0;
+        }
         c.chillRatio = clamp(c.chillRatio + ICE_WATER_CHILL_RATE * dt, 0, 1);
 
         const lv = c.body.linvel();
         if (c.stamina > 1 && c.chillRatio < 0.98 && c.frozenTimer <= 0) {
-          // Struggling buoyancy in freezing sea (scales with CHAR_MASS so player can swim & grab a floe!)
+          // Struggling buoyancy in freezing sea (scales with CHAR_MASS & gravity so player can swim & grab a floe!)
           const depth = clamp(ICE_WATER_Y - cp.y, -0.3, 1.5);
-          const buoy = (19.0 + depth * 12.0) * CHAR_MASS - lv.y * (CHAR_MASS * 2.8);
+          const buoy = (19.0 * gravityScaleRatio + depth * 12.0) * CHAR_MASS - lv.y * (CHAR_MASS * 2.8);
           c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.45 * dt, y: buoy * dt, z: -lv.z * CHAR_MASS * 0.45 * dt }, true);
         } else {
           // Frozen solid & exhausted -> stiff ice block sinks rapidly to elimination!
@@ -469,7 +473,7 @@ export class BrokenIceMap {
     return false;
   }
 
-  checkGrounded(pos: Vec3): { grounded: boolean; groundY: number } {
+  checkGrounded(pos: Vec3, standHeight = CHAR_STAND_HEIGHT): { grounded: boolean; groundY: number } {
     const pad = CHAR_TORSO_RADIUS * 0.65;
     for (const f of this.floes) {
       if (f.state === 'sunk') continue;
@@ -479,7 +483,7 @@ export class BrokenIceMap {
         // Account for floe pitch & roll height offset at (lx, lz)
         const tiltOffsetY = -lz * Math.sin(f.pitch) + lx * Math.sin(f.roll);
         const surfY = f.pos.y + ICE_FLOE_THICKNESS * 0.5 + tiltOffsetY;
-        if (pos.y >= surfY + 0.14 && pos.y <= surfY + CHAR_STAND_HEIGHT + 0.28) {
+        if (pos.y >= surfY + 0.14 && pos.y <= surfY + standHeight + 0.28) {
           return { grounded: true, groundY: surfY };
         }
       }

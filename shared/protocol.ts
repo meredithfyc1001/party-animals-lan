@@ -23,13 +23,21 @@ export type ActionState =
   | 'ko'
   | 'dead';
 
-export type GrabKind = 'none' | 'character' | 'ledge' | 'prop' | 'weapon';
+export type GrabKind = 'none' | 'character' | 'ledge' | 'prop' | 'weapon' | 'anchor';
 
 export type GameMode = 'ffa' | 'team_2v2' | 'team_2v2v2' | 'team_4v4';
 
-export type MapId = 'cliffside' | 'broken_ice' | 'office_desk';
+export type MapId = 'cliffside' | 'broken_ice' | 'office_desk' | 'black_hole';
 
 export type MapSelection = MapId | 'random';
+
+export type MutatorId =
+  | 'none'
+  | 'big_head'
+  | 'low_gravity'
+  | 'bomb_party'
+  | 'infinite_espresso'
+  | 'giant_sumo';
 
 export type MatchPhase =
   | 'lobby'
@@ -122,6 +130,7 @@ export interface UpdateRoomConfigPacket {
   mapId?: MapId;
   mapSelection?: MapSelection;
   crownsToWin?: number;
+  chaosEnabled?: boolean;
 }
 
 export interface AddBotPacket {
@@ -239,6 +248,7 @@ export interface CharacterSnapshot {
   chillRatio: number;
   hulkTimer: number;
   bodyScale: number;
+  headScale: number;
   plungerVictimId: string | null;
 }
 
@@ -306,6 +316,17 @@ export interface DeskFanSnapshot {
   strength: number;
 }
 
+export type BlackHolePhase = 'idle' | 'warning' | 'pulling' | 'collapse';
+
+export interface BlackHoleSnapshot {
+  phase: BlackHolePhase;
+  phaseProgress: number;
+  pullStrength: number;
+  coreY: number;
+  coreRadius: number;
+  countdown: number;
+}
+
 export interface MapDynamicSnapshot {
   elapsed: number;
   brokenIce?: {
@@ -319,6 +340,7 @@ export interface MapDynamicSnapshot {
     coffeePuddles: CoffeePuddleSnapshot[];
     tomato: TomatoTimerSnapshot;
   };
+  blackHole?: BlackHoleSnapshot;
 }
 
 export type CombatEventKind =
@@ -366,7 +388,11 @@ export type CombatEventKind =
   | 'ice_shatter'
   | 'americano_drink'
   | 'overtime'
-  | 'emote';
+  | 'emote'
+  | 'black_hole_warning'
+  | 'black_hole_pull'
+  | 'black_hole_swallow'
+  | 'black_hole_collapse';
 
 export interface CombatEvent {
   id: number;
@@ -431,6 +457,8 @@ export interface RoomStateSnapshot {
   mapId: MapId;
   mapSelection: MapSelection;
   crownsToWin: number;
+  chaosEnabled: boolean;
+  activeMutator: MutatorId;
   roundNumber: number;
   phaseTimer: number;
   roundWinnerText: string | null;
@@ -465,6 +493,7 @@ export interface SnapshotPacket {
   phase: MatchPhase;
   phaseTimer: number;
   overtimeActive?: boolean;
+  activeMutator?: MutatorId;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;

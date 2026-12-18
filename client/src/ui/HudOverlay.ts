@@ -1,6 +1,18 @@
 import * as THREE from 'three';
-import { TEAM_META, WEAPON_SPECS } from '@shared/constants';
-import type { CharacterSnapshot, ControlScheme, MatchPhase, WeaponKind } from '@shared/protocol';
+import {
+  BLACK_HOLE_ANCHOR_HEIGHT,
+  BLACK_HOLE_ANCHOR_POSITIONS,
+  TEAM_META,
+  WEAPON_SPECS,
+} from '@shared/constants';
+import type {
+  CharacterSnapshot,
+  ControlScheme,
+  MapDynamicSnapshot,
+  MapId,
+  MatchPhase,
+  WeaponKind,
+} from '@shared/protocol';
 import type { InterpolatedCharacter, InterpolatedProp } from '../net/NetClient';
 
 function isWeaponPropKind(kind: string): kind is WeaponKind {
@@ -97,6 +109,7 @@ export class HudOverlay {
   private tags = new Map<string, TagElements>();
   private weaponPromptEl: HTMLDivElement;
   private koPromptEl: HTMLDivElement;
+  private anchorPromptEl: HTMLDivElement;
   private projVec = new THREE.Vector3();
 
   private controlsBarCollapsed = false;
@@ -120,6 +133,11 @@ export class HudOverlay {
     this.koPromptEl.className = 'proximity-prompt proximity-prompt--ko';
     this.koPromptEl.style.display = 'none';
     this.worldOverlay.appendChild(this.koPromptEl);
+
+    this.anchorPromptEl = document.createElement('div');
+    this.anchorPromptEl.className = 'proximity-prompt proximity-prompt--anchor';
+    this.anchorPromptEl.style.display = 'none';
+    this.worldOverlay.appendChild(this.anchorPromptEl);
 
     this.renderGuide('mouse-keyboard');
     this.renderMuteState(Boolean(callbacks.initialMuted));
@@ -226,7 +244,8 @@ export class HudOverlay {
   updateSelfVitals(
     self: CharacterSnapshot | null,
     scheme: ControlScheme,
-    phase: MatchPhase
+    phase: MatchPhase,
+    mapState?: MapDynamicSnapshot
   ): void {
     if (phase !== this.lastTrackedPhase) {
       if (phase === 'fighting') {
@@ -281,6 +300,16 @@ export class HudOverlay {
     } else if (self.grabKind === 'ledge') {
       const pct = Math.round(self.climbProgress * 100);
       prompt = `🧗 悬崖抓边求生 (${pct}%)！连按 Space 翻身上岸！`;
+    } else if (self.grabKind === 'anchor') {
+      prompt = '⛓️ 已死死抱紧铁链柱！小心对手头槌/飞踢撞松手！';
+    } else if (
+      mapState?.blackHole &&
+      (mapState.blackHole.phase === 'warning' || mapState.blackHole.phase === 'pulling')
+    ) {
+      prompt =
+        mapState.blackHole.phase === 'pulling'
+          ? '🌀 黑洞引力风暴中！快按住 [右键 / I] 抱紧四周铁链柱或抱住队友！'
+          : '🌀 黑洞引力预警！快冲向四周铁链柱按住 [右键 / I] 抱紧！';
     } else if (self.action === 'lift' && self.heldWeaponKind) {
       const spec = WEAPON_SPECS[self.heldWeaponKind];
       const pct = Math.round(self.throwCharge * 100);
@@ -332,15 +361,59 @@ export class HudOverlay {
     camera: THREE.Camera,
     vw: number,
     vh: number,
-    hideAll = false
+    hideAll = false,
+    mapId?: MapId,
+    mapState?: MapDynamicSnapshot
   ): void {
-    const canInteract =
+    const aliveAwake =
       !hideAll &&
       Boolean(selfChar) &&
       selfChar!.snap.action !== 'dead' &&
       selfChar!.snap.action !== 'ko' &&
       selfChar!.snap.action !== 'frozen' &&
-      selfChar!.snap.action !== 'tased' &&
+      selfChar!.snap.action !== 'tased';
+
+    // 0. Black Hole Anchor Pillar 3D Proximity Bubble during warning & pulling!
+    const bhPhase = mapState?.blackHole?.phase;
+    const showAnchorHint =
+      aliveAwake &&
+      mapId === 'black_hole' &&
+      (bhPhase === 'warning' || bhPhase === 'pulling') &&
+      selfChar!.snap.grabKind !== 'anchor';
+
+    if (showAnchorHint && selfChar) {
+      let bestAnchor: { x: number; z: number } | null = null;
+      let bestDist = 5.4;
+      for (const a of BLACK_HOLE_ANCHOR_POSITIONS) {
+        const d = Math.hypot(a.x - selfChar.pos.x, a.z - selfChar.pos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestAnchor = a;
+        }
+      }
+      if (bestAnchor) {
+        this.projVec
+          .set(bestAnchor.x, BLACK_HOLE_ANCHOR_HEIGHT + 0.52, bestAnchor.z)
+          .project(camera);
+        if (this.projVec.z <= 1) {
+          const sx = (this.projVec.x * 0.5 + 0.5) * vw;
+          const sy = (-this.projVec.y * 0.5 + 0.5) * vh;
+          this.anchorPromptEl.style.display = 'flex';
+          this.anchorPromptEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+          this.anchorPromptEl.classList.toggle('in-range', bestDist <= 1.9);
+          this.anchorPromptEl.innerHTML = '⛓️ 按住 <kbd>右键 / I</kbd> 抱紧铁链柱！';
+        } else {
+          this.anchorPromptEl.style.display = 'none';
+        }
+      } else {
+        this.anchorPromptEl.style.display = 'none';
+      }
+    } else {
+      this.anchorPromptEl.style.display = 'none';
+    }
+
+    const canInteract =
+      aliveAwake &&
       !selfChar!.snap.heldWeaponKind &&
       selfChar!.snap.grabKind === 'none';
 
@@ -490,6 +563,9 @@ export class HudOverlay {
       } else if (ch.snap.grabKind === 'ledge') {
         tag.chip.style.display = 'block';
         tag.chip.textContent = '🧗 抓边中';
+      } else if (ch.snap.grabKind === 'anchor') {
+        tag.chip.style.display = 'block';
+        tag.chip.textContent = '⛓️ 抱柱求生';
       } else if (ch.snap.heldWeaponKind) {
         const spec = WEAPON_SPECS[ch.snap.heldWeaponKind];
         tag.chip.style.display = 'block';

@@ -1,4 +1,8 @@
-import { PODIUM_BLOCKS, WEAPON_SPECS } from '../shared/constants.js';
+import {
+  BLACK_HOLE_ANCHOR_POSITIONS,
+  PODIUM_BLOCKS,
+  WEAPON_SPECS,
+} from '../shared/constants.js';
 import { InputFlags, type MatchPhase } from '../shared/protocol.js';
 import type { CharacterEntity, PhysicsWorld, PropEntity } from './PhysicsWorld.js';
 import { isWeaponKind } from './WeaponSystem.js';
@@ -200,6 +204,88 @@ export class BotController {
       }
 
       // 5. Dynamic Map Hazard & Edge Safety Auto-Retreat!
+      // 5a. Black Hole Lab Survival AI: rush to nearest Iron Chain Anchor Pillar & hold GRAB!
+      if (!isPodium && mapId === 'black_hole' && world.blackHoleMap.isDangerActive()) {
+        const bhPhase = world.blackHoleMap.getPhase();
+        // Find nearest anchor pillar
+        let bestAnchor = BLACK_HOLE_ANCHOR_POSITIONS[0];
+        let bestDist = Infinity;
+        for (const a of BLACK_HOLE_ANCHOR_POSITIONS) {
+          const d = Math.hypot(a.x - pos.x, a.z - pos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestAnchor = a;
+          }
+        }
+
+        // Check if an enemy is crowding right beside our anchor pillar!
+        let crowdingEnemy: CharacterEntity | null = null;
+        let crowdingDist = 1.45;
+        for (const other of all) {
+          if (!this.isEnemy(bot, other, true)) continue;
+          const op = other.body.translation();
+          const dToAnchor = Math.hypot(op.x - bestAnchor.x, op.z - bestAnchor.z);
+          const dToMe = Math.hypot(op.x - pos.x, op.z - pos.z);
+          if (dToAnchor < 1.85 && dToMe < crowdingDist) {
+            crowdingDist = dToMe;
+            crowdingEnemy = other;
+          }
+        }
+
+        if (bot.grabKind === 'anchor') {
+          // Hold tight onto the pillar! Occasionally headbutt a rival crowding the same pillar
+          // when we have plenty of stamina & safe timing so they get sucked into the black hole!
+          if (
+            crowdingEnemy &&
+            brain.attackCooldown <= 0 &&
+            bot.stamina > 55 &&
+            (bhPhase === 'warning' || world.blackHoleMap.getPhaseRemaining() < 2.2) &&
+            Math.random() < 0.08
+          ) {
+            const ep = crowdingEnemy.body.translation();
+            aimYaw = Math.atan2(ep.x - pos.x, ep.z - pos.z);
+            useAimYaw = true;
+            flags |= InputFlags.HEADBUTT;
+            brain.attackCooldown = 1.6;
+          } else {
+            flags |= InputFlags.GRAB;
+          }
+          world.setInput(bot.id, { moveX: 0, moveZ: 0, aimYaw, useAimYaw, flags });
+          continue;
+        }
+
+        // Not yet holding an anchor -> sprint straight to the nearest iron chain pillar!
+        const dx = bestAnchor.x - pos.x;
+        const dz = bestAnchor.z - pos.z;
+        const d = Math.max(0.01, Math.hypot(dx, dz));
+        moveX = dx / d;
+        moveZ = dz / d;
+        aimYaw = Math.atan2(moveX, moveZ);
+        useAimYaw = true;
+
+        if (d <= 1.62) {
+          // Right beside the pillar: if an enemy is hogging it, cheeky headbutt/punch ambush ~22% of the time, else GRAB immediately!
+          if (
+            crowdingEnemy &&
+            brain.attackCooldown <= 0 &&
+            bot.stamina > 45 &&
+            Math.random() < 0.22
+          ) {
+            const ep = crowdingEnemy.body.translation();
+            aimYaw = Math.atan2(ep.x - pos.x, ep.z - pos.z);
+            flags |= Math.random() < 0.65 ? InputFlags.HEADBUTT : InputFlags.PUNCH;
+            brain.attackCooldown = 1.5;
+          } else {
+            flags |= InputFlags.GRAB;
+          }
+        } else if (d > 1.75 && bot.stamina > 30) {
+          flags |= InputFlags.SPRINT;
+        }
+
+        world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+        continue;
+      }
+
       if (!isPodium && mapId === 'broken_ice' && world.brokenIceMap.isPositionDangerous(pos.x, pos.z)) {
         const safe = world.brokenIceMap.getSafeReturnTarget();
         const dx = safe.x - pos.x;

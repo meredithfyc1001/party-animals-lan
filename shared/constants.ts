@@ -179,7 +179,7 @@ export const TEAM_META: TeamMeta[] = [
 ];
 
 export interface MapMeta {
-  id: 'broken_ice' | 'office_desk' | 'random' | 'cliffside';
+  id: 'broken_ice' | 'office_desk' | 'black_hole' | 'random' | 'cliffside';
   name: string;
   tag: string;
   description: string;
@@ -202,10 +202,17 @@ export const MAP_CATALOG: MapMeta[] = [
     friction: 0.68,
   },
   {
+    id: 'black_hole',
+    name: '🌀 黑洞实验室',
+    tag: '引力风暴 · 抱柱求生',
+    description: '深空反应堆甲板！周期性开启黑洞吸力风暴，快抱紧4根救命铁链柱或队友！',
+    friction: 0.74,
+  },
+  {
     id: 'random',
     name: '🎲 随机轮换',
-    tag: '双图交替',
-    description: '每回合在《浮冰派对》与《狂暴办公桌》之间随机轮换开战！',
+    tag: '三图交替',
+    description: '每回合在《浮冰派对》《狂暴办公桌》《黑洞实验室》三张动态地图间不重复轮换！',
     friction: 0.5,
   },
   {
@@ -261,6 +268,117 @@ export const TOMATO_RADIUS = 0.74;
 export const TOMATO_LENGTH = 1.75;
 export const TOMATO_SPEED = 11.2;
 export const TOMATO_KNOCKBACK = 145;
+
+// Map 3: Black Hole Lab (黑洞实验室)
+export const BLACK_HOLE_HALF_SIZE = 7.5;
+export const BLACK_HOLE_THICKNESS = 1.6;
+export const BLACK_HOLE_ABYSS_Y = -6.8;
+export const BLACK_HOLE_ANCHOR_RADIUS = 0.36;
+export const BLACK_HOLE_ANCHOR_HEIGHT = 1.95;
+export const BLACK_HOLE_ANCHOR_GRAB_RANGE = 1.65;
+export const BLACK_HOLE_ANCHOR_STAMINA_COST = 3.2; // Gentle drain during pulling so full stamina holds easily
+export const BLACK_HOLE_ANCHOR_IDLE_STAMINA_COST = 5.0;
+
+// 4 symmetric anchor pillars ~4.30m from center (diagonal placement keeps central singularity clear from camera!)
+export const BLACK_HOLE_ANCHOR_POSITIONS: ReadonlyArray<{ id: string; x: number; z: number }> = [
+  { id: 'anchor_nw', x: -3.04, z: -3.04 },
+  { id: 'anchor_ne', x: 3.04, z: -3.04 },
+  { id: 'anchor_sw', x: -3.04, z: 3.04 },
+  { id: 'anchor_se', x: 3.04, z: 3.04 },
+];
+
+export const BLACK_HOLE_FIRST_DELAY = 14.0;
+export const BLACK_HOLE_INTERVAL = 18.0;
+export const BLACK_HOLE_OVERTIME_INTERVAL = 9.0;
+export const BLACK_HOLE_WARNING_DUR = 3.2;
+export const BLACK_HOLE_PULL_DUR = 5.5;
+export const BLACK_HOLE_COLLAPSE_DUR = 0.9;
+export const BLACK_HOLE_CORE_Y = 2.7;
+export const BLACK_HOLE_SWALLOW_RADIUS = 1.15;
+
+// =========================================================================
+// Chaos Round Mutators (胡闹回合词条)
+// =========================================================================
+export const DEFAULT_GRAVITY_Y = -22.0;
+export const LOW_GRAVITY_Y = -10.5;
+export const LOW_GRAVITY_AIR_CONTROL = 0.72;
+export const BIG_HEAD_SCALE = 1.85;
+export const BIG_HEAD_HEADBUTT_MULT = 1.45;
+export const BIG_HEAD_CRIT_CHANCE = 0.75;
+export const BOMB_PARTY_AIRDROP_INTERVAL = 3.8;
+export const INFINITE_ESPRESSO_SPEED_MULT = 1.15;
+export const GIANT_SUMO_SCALE = 1.32;
+
+export type ActiveMutatorId =
+  | 'big_head'
+  | 'low_gravity'
+  | 'bomb_party'
+  | 'infinite_espresso'
+  | 'giant_sumo';
+
+export interface MutatorMeta {
+  id: ActiveMutatorId;
+  name: string;
+  emoji: string;
+  title: string;
+  shortDesc: string;
+  bannerDesc: string;
+  color: string;
+}
+
+export const MUTATOR_CATALOG: MutatorMeta[] = [
+  {
+    id: 'big_head',
+    name: '大头娃娃局',
+    emoji: '🤯',
+    title: '【🤯 大头娃娃局】',
+    shortDesc: '头部1.85x · 头槌+45% · 爆头率75%',
+    bannerDesc: '全员头部放大 1.85 倍！头槌范围与威力 +45%，挥拳爆头暴击率飙升至 75%！',
+    color: '#FF5964',
+  },
+  {
+    id: 'low_gravity',
+    name: '月球失重局',
+    emoji: '🌙',
+    title: '【🌙 月球失重局】',
+    shortDesc: '低重力 -10.5 · 空中超强变向',
+    bannerDesc: '月球低重力场开启！滞空滑翔与空中控制大幅提升，武侠慢动作超级飞踢！',
+    color: '#6366F1',
+  },
+  {
+    id: 'bomb_party',
+    name: '炸弹人狂欢',
+    emoji: '💣',
+    title: '【💣 炸弹人狂欢】',
+    shortDesc: '3.8s极速空投 · 满场定时炸弹',
+    bannerDesc: '空投间隔缩短至 3.8 秒！高密度爆出定时圆球炸弹与咸鱼，满场互扔烫手山芋！',
+    color: '#F97316',
+  },
+  {
+    id: 'infinite_espresso',
+    name: '冰美式无限续杯',
+    emoji: '☕',
+    title: '【☕ 冰美式无限续杯】',
+    shortDesc: '体力锁定满值 · 移速 +15%',
+    bannerDesc: '全员无限体力零消耗！无限冲刺、飞踢、爬墙、举人，基础移速提升 15%！',
+    color: '#10B981',
+  },
+  {
+    id: 'giant_sumo',
+    name: '巨兽相扑局',
+    emoji: '🦖',
+    title: '【🦖 巨兽相扑局】',
+    shortDesc: '全员体型与碰撞 1.32x',
+    bannerDesc: '全员体型与碰撞体积放大 1.32 倍！肉弹相扑正面碰撞与飞踢压迫感拉满！',
+    color: '#EC4899',
+  },
+];
+
+export const MUTATOR_BY_ID: Record<ActiveMutatorId, MutatorMeta> = Object.fromEntries(
+  MUTATOR_CATALOG.map((m) => [m.id, m])
+) as Record<ActiveMutatorId, MutatorMeta>;
+
+export const ALL_MUTATOR_IDS: ActiveMutatorId[] = MUTATOR_CATALOG.map((m) => m.id);
 
 // Airdrop & 9 Weapons System
 export const AIRDROP_FIRST_DELAY = 3.0;

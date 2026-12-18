@@ -190,6 +190,7 @@ async function bootstrap(): Promise<void> {
               mapId: msg.mapId,
               mapSelection: msg.mapSelection,
               crownsToWin: msg.crownsToWin,
+              chaosEnabled: msg.chaosEnabled,
             });
             break;
           case 'add_bot':
@@ -268,6 +269,7 @@ async function bootstrap(): Promise<void> {
           phase: room.getPhase(),
           phaseTimer: Math.round(room.getPhaseTimer() * 100) / 100,
           overtimeActive: physics.overtimeActive,
+          activeMutator: room.getActiveMutator(),
           mapId: room.getMapId(),
           mapState: physics.buildMapDynamicSnapshot(),
           spectatorCooldowns: room.getSpectatorCooldownMap(),

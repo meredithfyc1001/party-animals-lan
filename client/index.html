@@ -52,10 +52,11 @@
         </div>
       </div>
 
-      <!-- Big Center Match Announcement (3-2-1-FIGHT!, Round Winner, Podium 5s Brawl Countdown) -->
+      <!-- Big Center Match Announcement (3-2-1-FIGHT!, Round Winner, Podium 5s Brawl Countdown, Black Hole Alert) -->
       <div class="match-banner hidden" id="match-banner">
         <div class="match-banner-sub" id="match-banner-sub"></div>
         <div class="match-banner-main" id="match-banner-main"></div>
+        <div class="match-banner-mutator hidden" id="match-banner-mutator"></div>
       </div>
 
       <!-- Bottom-Center Responsive HUD Stack (zero overlap at any viewport width!) -->
@@ -211,6 +212,16 @@
                   <button class="cfg-pill active" data-crowns="3">👑 3 颗</button>
                   <button class="cfg-pill" data-crowns="4">👑 4 颗</button>
                   <button class="cfg-pill" data-crowns="5">👑 5 颗</button>
+                </div>
+              </div>
+
+              <div class="config-section chaos-config-section">
+                <div class="chaos-toggle-row">
+                  <div>
+                    <div class="config-label" style="margin-bottom: 2px">🎲 胡闹回合词条 <span class="chaos-badge-new">NEW</span></div>
+                    <div class="chaos-sub-desc">每回合随机抽取 1 个趣味规则：🤯大头 · 🌙失重 · 💣炸弹 · ☕无限体力 · 🦖相扑</div>
+                  </div>
+                  <button class="chaos-toggle-btn" id="btn-chaos-toggle" type="button">关闭中</button>
                 </div>
               </div>
 

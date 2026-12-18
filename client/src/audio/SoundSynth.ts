@@ -304,6 +304,31 @@ export class SoundSynth {
         this.playPop(now + 0.1, 440, 660, 0.11, 'triangle', 0.22);
         this.playPop(now + 0.2, 660, 1046, 0.24, 'triangle', 0.28);
         break;
+      case 'black_hole_warning':
+        // Sci-fi reactor klaxon siren pulses!
+        for (let i = 0; i < 4; i++) {
+          this.playPop(now + i * 0.22, 880, 540, 0.17, 'sawtooth', 0.16);
+          this.playPop(now + i * 0.22 + 0.06, 440, 660, 0.12, 'triangle', 0.14);
+        }
+        break;
+      case 'black_hole_pull':
+        // Deep gravitational sub-bass rumble + eerie vacuum warp sweep!
+        this.playPop(now, 140, 42, 0.95, 'sawtooth', 0.28);
+        this.playPop(now + 0.05, 62, 195, 0.85, 'sine', 0.24);
+        this.playWhoosh(now, 0.85, 920, 160, 0.22);
+        break;
+      case 'black_hole_swallow':
+        // Dramatic pitch-implosion gulp + sub thump!
+        this.playPop(now, 960, 52, 0.42, 'sine', 0.3);
+        this.playPop(now + 0.08, 420, 38, 0.36, 'sawtooth', 0.24);
+        this.playBandNoise(now, 0.26, 1400, 1.8, 0.2);
+        break;
+      case 'black_hole_collapse':
+        // Resonant shockwave release whoosh + clean sci-fi chime!
+        this.playWhoosh(now, 0.42, 220, 1650, 0.24);
+        this.playPop(now, 180, 64, 0.32, 'triangle', 0.26);
+        this.playPop(now + 0.08, 523, 784, 0.22, 'sine', 0.16);
+        break;
     }
   }
 

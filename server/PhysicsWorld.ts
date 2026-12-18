@@ -7,6 +7,15 @@ import {
   ARENA_TOP_Y,
   BANANA_LIFETIME,
   BANANA_SLIP_STUN,
+  BIG_HEAD_CRIT_CHANCE,
+  BIG_HEAD_HEADBUTT_MULT,
+  BIG_HEAD_SCALE,
+  BLACK_HOLE_ABYSS_Y,
+  BLACK_HOLE_ANCHOR_GRAB_RANGE,
+  BLACK_HOLE_ANCHOR_IDLE_STAMINA_COST,
+  BLACK_HOLE_ANCHOR_RADIUS,
+  BLACK_HOLE_ANCHOR_STAMINA_COST,
+  BLACK_HOLE_HALF_SIZE,
   BOMB_BLAST_DAMAGE,
   BOMB_BLAST_DIZZY,
   BOMB_BLAST_IMPULSE,
@@ -23,6 +32,7 @@ import {
   CHAR_TORSO_RADIUS,
   CLIMB_LEDGE_STAMINA_COST,
   CLIMB_MASH_REQUIRED,
+  DEFAULT_GRAVITY_Y,
   DIZZY_DECAY_DELAY,
   DIZZY_DECAY_RATE,
   DROPKICK_ACTIVE,
@@ -40,6 +50,7 @@ import {
   FIXED_DT,
   FREEZE_IMMUNE_DURATION,
   FREEZE_MASH_REDUCTION,
+  GIANT_SUMO_SCALE,
   GRAB_PLAYER_STAMINA_COST,
   GRAB_RANGE,
   GROUND_KICK_COOLDOWN,
@@ -63,6 +74,7 @@ import {
   HULK_IMPULSE_MULT,
   HULK_SCALE,
   ICE_WATER_Y,
+  INFINITE_ESPRESSO_SPEED_MULT,
   JUMP_COOLDOWN,
   JUMP_SPEED,
   KO_BASE_DURATION,
@@ -75,6 +87,8 @@ import {
   LEDGE_GRAB_MAX_Y,
   LEDGE_GRAB_MIN_Y,
   LIFT_STAMINA_COST,
+  LOW_GRAVITY_AIR_CONTROL,
+  LOW_GRAVITY_Y,
   MANTLE_DURATION,
   MAP_CATALOG,
   MAX_DIZZY,
@@ -143,6 +157,7 @@ import {
   type GrabKind,
   type MapDynamicSnapshot,
   type MapId,
+  type MutatorId,
   type PropKind,
   type PropSnapshot,
   type Quat,
@@ -150,6 +165,7 @@ import {
   type Vec3,
   type WeaponKind,
 } from '../shared/protocol.js';
+import { BlackHoleMap } from './maps/BlackHoleMap.js';
 import { BrokenIceMap } from './maps/BrokenIceMap.js';
 import { OfficeDeskMap } from './maps/OfficeDeskMap.js';
 import { WeaponSystem, isWeaponKind, type WeaponHostBridge } from './WeaponSystem.js';
@@ -253,6 +269,9 @@ export interface CharacterEntity {
   ledgeLocalPoint: Vec3 | null;
   ledgePoint: Vec3 | null;
   ledgeNormal: Vec3 | null;
+  anchorPos: Vec3 | null;
+  colliderScale: number;
+  colliderHeadScale: number;
   climbProgress: number;
   throwCharge: number;
   struggleMeter: number;
@@ -391,9 +410,11 @@ export class PhysicsWorld {
 
   public brokenIceMap = new BrokenIceMap();
   public officeDeskMap = new OfficeDeskMap();
+  public blackHoleMap = new BlackHoleMap();
   public weaponSystem = new WeaponSystem();
   public hazardsActive = false;
   public overtimeActive = false;
+  public activeMutator: MutatorId = 'none';
 
   public autoRespawn = true;
   public inputLocked = false;
@@ -402,11 +423,91 @@ export class PhysicsWorld {
 
   async init(): Promise<void> {
     await RAPIER.init();
-    this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+    this.world = new RAPIER.World({ x: 0, y: DEFAULT_GRAVITY_Y, z: 0 });
     this.world.timestep = FIXED_DT;
     const arenaDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0, 0);
     this.arenaBody = this.world.createRigidBody(arenaDesc);
     this.setStageMode('arena', this.mapId);
+  }
+
+  getCurrentGravityY(): number {
+    return this.activeMutator === 'low_gravity' ? LOW_GRAVITY_Y : DEFAULT_GRAVITY_Y;
+  }
+
+  getMutatorBodyScale(): number {
+    return this.activeMutator === 'giant_sumo' ? GIANT_SUMO_SCALE : 1.0;
+  }
+
+  getMutatorHeadScale(): number {
+    return this.activeMutator === 'big_head' ? BIG_HEAD_SCALE : 1.0;
+  }
+
+  getStandHeight(): number {
+    return CHAR_STAND_HEIGHT * this.getMutatorBodyScale();
+  }
+
+  /** Applies or resets Chaos Round Mutators cleanly with zero state leakage! */
+  setActiveMutator(mutator: MutatorId): void {
+    this.activeMutator = mutator;
+    if (this.world) {
+      this.world.gravity = { x: 0, y: this.getCurrentGravityY(), z: 0 };
+    }
+    this.weaponSystem.setBombPartyMode(mutator === 'bomb_party');
+
+    for (const c of this.characters.values()) {
+      this.syncCharacterCollidersForMutator(c);
+      if (mutator === 'infinite_espresso') {
+        c.stamina = MAX_STAMINA;
+        c.exhaustTimer = 0;
+        c.staminaRegenDelay = 0;
+      }
+    }
+  }
+
+  private syncCharacterCollidersForMutator(c: CharacterEntity): void {
+    if (!this.world) return;
+    const bodyScale = this.getMutatorBodyScale();
+    const headMult = this.activeMutator === 'big_head' ? 1.25 : 1.0;
+    if (c.colliderScale === bodyScale && c.colliderHeadScale === headMult) return;
+
+    const groups = c.torsoCollider.collisionGroups();
+    const torsoFriction = c.torsoCollider.friction();
+    const headFriction = c.headCollider.friction();
+
+    try {
+      this.world.removeCollider(c.torsoCollider, false);
+    } catch {
+      // ignore
+    }
+    try {
+      this.world.removeCollider(c.headCollider, false);
+    } catch {
+      // ignore
+    }
+
+    c.torsoCollider = this.world.createCollider(
+      RAPIER.ColliderDesc.capsule(CHAR_TORSO_HALF_HEIGHT * bodyScale, CHAR_TORSO_RADIUS * bodyScale)
+        .setMass(CHAR_MASS * 0.72)
+        .setFriction(torsoFriction)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(groups),
+      c.body
+    );
+
+    c.headCollider = this.world.createCollider(
+      RAPIER.ColliderDesc.ball(CHAR_HEAD_RADIUS * bodyScale * headMult)
+        .setTranslation(0, CHAR_HEAD_OFFSET_Y * bodyScale, 0)
+        .setMass(CHAR_MASS * 0.28)
+        .setFriction(headFriction)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(groups),
+      c.body
+    );
+
+    c.colliderScale = bodyScale;
+    c.colliderHeadScale = headMult;
   }
 
   getStageMode(): 'arena' | 'podium' {
@@ -423,6 +524,9 @@ export class PhysicsWorld {
     }
     if (this.mapId === 'office_desk') {
       return { hx: OFFICE_DESK_HALF_X, hz: OFFICE_DESK_HALF_Z };
+    }
+    if (this.mapId === 'black_hole') {
+      return { hx: BLACK_HOLE_HALF_SIZE, hz: BLACK_HOLE_HALF_SIZE };
     }
     return { hx: ARENA_HALF_SIZE, hz: ARENA_HALF_SIZE };
   }
@@ -445,6 +549,7 @@ export class PhysicsWorld {
       pickSafeAirdropSpot: () => {
         if (this.mapId === 'broken_ice') return this.brokenIceMap.pickSafeAirdropSpot();
         if (this.mapId === 'office_desk') return this.officeDeskMap.pickSafeAirdropSpot();
+        if (this.mapId === 'black_hole') return this.blackHoleMap.pickSafeAirdropSpot();
         return {
           x: (Math.random() * 2 - 1) * (ARENA_HALF_SIZE - 2.0),
           y: 11.5,
@@ -511,6 +616,7 @@ export class PhysicsWorld {
 
     this.brokenIceMap.dispose(this.world);
     this.officeDeskMap.dispose(this.world);
+    this.blackHoleMap.dispose(this.world);
 
     for (const col of this.stageColliders) {
       try {
@@ -524,14 +630,18 @@ export class PhysicsWorld {
     this.overtimeActive = false;
 
     if (mode === 'podium') {
+      this.setActiveMutator('none');
       this.buildPodiumColliders();
       this.clearAllProps();
     } else {
       this.clearAllProps();
+      this.weaponSystem.setBombPartyMode(this.activeMutator === 'bomb_party');
       if (this.mapId === 'broken_ice') {
         this.brokenIceMap.init(this.world);
       } else if (this.mapId === 'office_desk') {
         this.officeDeskMap.init(this.world);
+      } else if (this.mapId === 'black_hole') {
+        this.blackHoleMap.init(this.world);
       } else {
         this.buildArenaColliders(this.mapId);
       }
@@ -661,6 +771,11 @@ export class PhysicsWorld {
       const bridge = this.createWeaponBridge();
       this.weaponSystem.spawnWeaponDirect(bridge, 'keyboard', { x: -2.4, y: 0.9, z: 0.6 });
       this.weaponSystem.spawnWeaponDirect(bridge, 'americano', { x: 2.4, y: 0.9, z: -0.6 });
+    } else if (this.mapId === 'black_hole') {
+      // Spawn 2 fun pillar-disruptor starter weapons in the sci-fi lab!
+      const bridge = this.createWeaponBridge();
+      this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -2.2, y: 0.9, z: 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 2.2, y: 0.9, z: 0 });
     }
   }
 
@@ -835,7 +950,7 @@ export class PhysicsWorld {
     };
 
     const flightTime = item === 'salted_fish' ? 0.56 : 0.72;
-    const g = 22.0;
+    const g = Math.abs(this.getCurrentGravityY());
     const targetY = item === 'salted_fish' ? 0.7 : 0.25;
     const vx = (tx - startPos.x) / flightTime;
     const vz = (tz - startPos.z) / flightTime;
@@ -1006,6 +1121,9 @@ export class PhysicsWorld {
       ledgeLocalPoint: null,
       ledgePoint: null,
       ledgeNormal: null,
+      anchorPos: null,
+      colliderScale: 1.0,
+      colliderHeadScale: 1.0,
       climbProgress: 0,
       throwCharge: 0,
       struggleMeter: 0,
@@ -1032,6 +1150,7 @@ export class PhysicsWorld {
     };
 
     this.characters.set(id, entity);
+    this.syncCharacterCollidersForMutator(entity);
     return entity;
   }
 
@@ -1230,8 +1349,9 @@ export class PhysicsWorld {
     }
     const dt = FIXED_DT;
 
-    // 1. Dynamic Map Hazards (Broken Ice / Office Desk)
+    // 1. Dynamic Map Hazards (Broken Ice / Office Desk / Black Hole Lab)
     if (this.stageMode === 'arena') {
+      const gravityRatio = Math.abs(this.getCurrentGravityY()) / Math.abs(DEFAULT_GRAVITY_Y);
       if (this.mapId === 'broken_ice') {
         this.brokenIceMap.step(
           dt,
@@ -1240,7 +1360,9 @@ export class PhysicsWorld {
           (k, p, i, ex) => this.emitEvent(k, p, i, ex),
           (victim) => this.eliminateCharacter(victim, 'freeze_death', '🥶 冻僵淘汰!'),
           (c) => this.releaseGrab(c),
-          this.overtimeActive
+          this.overtimeActive,
+          gravityRatio,
+          this.activeMutator === 'infinite_espresso'
         );
       } else if (this.mapId === 'office_desk') {
         this.officeDeskMap.step(
@@ -1257,6 +1379,18 @@ export class PhysicsWorld {
             this.applyHit(null, target, { damage, dizzy, impulse, kind, label });
           },
           this.overtimeActive
+        );
+      } else if (this.mapId === 'black_hole') {
+        this.blackHoleMap.step(
+          dt,
+          this.hazardsActive,
+          this.characters.values(),
+          this.props.values(),
+          (k, p, i, ex) => this.emitEvent(k, p, i, ex),
+          (victim) => this.eliminateCharacter(victim, 'black_hole_swallow', '🌀 被黑洞吞噬!'),
+          (id) => this.removeProp(id),
+          this.overtimeActive,
+          gravityRatio
         );
       }
     }
@@ -1675,6 +1809,12 @@ export class PhysicsWorld {
   }
 
   private consumeStamina(c: CharacterEntity, amount: number): boolean {
+    if (this.activeMutator === 'infinite_espresso') {
+      c.stamina = MAX_STAMINA;
+      c.exhaustTimer = 0;
+      c.staminaRegenDelay = 0;
+      return true;
+    }
     if (c.exhaustTimer > 0) return false;
     c.stamina = Math.max(0, c.stamina - amount);
     c.staminaRegenDelay = STAMINA_REGEN_DELAY;
@@ -1688,7 +1828,8 @@ export class PhysicsWorld {
 
   private checkGrounded(c: CharacterEntity): { grounded: boolean; groundY: number } {
     const pos = c.body.translation();
-    const pad = CHAR_TORSO_RADIUS * 0.72;
+    const standHeight = this.getStandHeight();
+    const pad = CHAR_TORSO_RADIUS * this.getMutatorBodyScale() * 0.72;
 
     if (this.stageMode === 'podium') {
       // Check standing on top of any of the 3 stepped podium blocks first!
@@ -1697,7 +1838,7 @@ export class PhysicsWorld {
           Math.abs(pos.x - b.x) <= b.halfX + pad &&
           Math.abs(pos.z - b.z) <= b.halfZ + pad &&
           pos.y >= b.height + 0.18 &&
-          pos.y <= b.height + CHAR_STAND_HEIGHT + 0.26
+          pos.y <= b.height + standHeight + 0.26
         ) {
           return { grounded: true, groundY: b.height };
         }
@@ -1707,23 +1848,26 @@ export class PhysicsWorld {
         Math.abs(pos.x) <= PODIUM_STAGE_HALF_X + pad &&
         Math.abs(pos.z) <= PODIUM_STAGE_HALF_Z + pad &&
         pos.y >= 0.2 &&
-        pos.y <= CHAR_STAND_HEIGHT + 0.24
+        pos.y <= standHeight + 0.24
       ) {
         return { grounded: true, groundY: 0 };
       }
     } else if (this.mapId === 'broken_ice') {
-      const iceGround = this.brokenIceMap.checkGrounded(pos);
+      const iceGround = this.brokenIceMap.checkGrounded(pos, standHeight);
       if (iceGround.grounded) return iceGround;
     } else if (this.mapId === 'office_desk') {
-      const deskGround = this.officeDeskMap.checkGrounded(pos);
+      const deskGround = this.officeDeskMap.checkGrounded(pos, standHeight);
       if (deskGround.grounded) return deskGround;
+    } else if (this.mapId === 'black_hole') {
+      const bhGround = this.blackHoleMap.checkGrounded(pos, standHeight);
+      if (bhGround.grounded) return bhGround;
     } else {
       // Simple & ultra-reliable geometric check against cliffside arena
       const onDeckXZ =
         Math.abs(pos.x) <= ARENA_HALF_SIZE + pad &&
         Math.abs(pos.z) <= ARENA_HALF_SIZE + pad;
 
-      if (onDeckXZ && pos.y >= ARENA_TOP_Y + 0.2 && pos.y <= ARENA_TOP_Y + CHAR_STAND_HEIGHT + 0.24) {
+      if (onDeckXZ && pos.y >= ARENA_TOP_Y + 0.2 && pos.y <= ARENA_TOP_Y + standHeight + 0.24) {
         return { grounded: true, groundY: ARENA_TOP_Y };
       }
     }
@@ -1733,7 +1877,7 @@ export class PhysicsWorld {
       { x: pos.x, y: pos.y - 0.1, z: pos.z },
       { x: 0, y: -1, z: 0 }
     );
-    const maxToi = CHAR_STAND_HEIGHT + 0.16;
+    const maxToi = standHeight + 0.16;
     const hit = this.world.castRay(
       ray,
       maxToi,
@@ -1796,9 +1940,13 @@ export class PhysicsWorld {
 
     const pos = c.body.translation();
 
-    // Abyss / Shredder / ring-out check
+    // Abyss / Shredder / Reactor Abyss / ring-out check
     if (this.stageMode === 'arena' && this.mapId === 'office_desk' && pos.y < OFFICE_SHREDDER_Y) {
       this.eliminateCharacter(c, 'shredder', '📄 碎纸机粉碎!');
+      return;
+    }
+    if (this.stageMode === 'arena' && this.mapId === 'black_hole' && pos.y < BLACK_HOLE_ABYSS_Y) {
+      this.eliminateCharacter(c, 'ringout', '🌌 坠入反应堆深渊!');
       return;
     }
     if (pos.y < ABYSS_Y || c.hp <= 0) {
@@ -1818,8 +1966,12 @@ export class PhysicsWorld {
       return;
     }
 
-    // Stamina regen
-    if (c.staminaRegenDelay > 0) {
+    // Stamina regen (or Infinite Espresso lock at 100%)
+    if (this.activeMutator === 'infinite_espresso') {
+      c.stamina = MAX_STAMINA;
+      c.exhaustTimer = 0;
+      c.staminaRegenDelay = 0;
+    } else if (c.staminaRegenDelay > 0) {
       c.staminaRegenDelay = Math.max(0, c.staminaRegenDelay - dt);
     } else if (c.stamina < MAX_STAMINA) {
       c.stamina = Math.min(MAX_STAMINA, c.stamina + STAMINA_REGEN_RATE * dt);
@@ -2084,6 +2236,21 @@ export class PhysicsWorld {
       return;
     }
 
+    // If hugging an iron chain anchor pillar, hold steady (allow Headbutt tap to break off & knock rivals!)
+    if (c.grabKind === 'anchor') {
+      if (
+        this.justPressed(c, InputFlags.HEADBUTT) &&
+        c.headbuttCooldown <= 0 &&
+        c.stamina >= 6 &&
+        c.exhaustTimer <= 0
+      ) {
+        this.handleActionInputs(c);
+      } else {
+        this.applyUprightPD(c, dt, 0.14, 0);
+        return;
+      }
+    }
+
     // Handle active timed actions (punch, weapon_swing, kick, dropkick, headbutt, roll)
     this.updateActiveCombatAction(c, dt);
 
@@ -2279,13 +2446,14 @@ export class PhysicsWorld {
         });
         if (hit) c.actionHitApplied = true;
       } else if (c.action === 'headbutt' && elapsed >= 0.05) {
+        const bhMult = this.activeMutator === 'big_head' ? BIG_HEAD_HEADBUTT_MULT : 1.0;
         const hit = this.performMeleeHitCheck(c, {
-          range: HEADBUTT_RANGE,
+          range: HEADBUTT_RANGE * bhMult,
           coneCos: 0.15,
-          damage: HEADBUTT_DAMAGE,
-          dizzy: HEADBUTT_DIZZY,
-          impulseMag: HEADBUTT_IMPULSE,
-          upImpulse: 32,
+          damage: HEADBUTT_DAMAGE * bhMult,
+          dizzy: HEADBUTT_DIZZY * bhMult,
+          impulseMag: HEADBUTT_IMPULSE * bhMult,
+          upImpulse: 32 * (this.activeMutator === 'big_head' ? 1.25 : 1.0),
           canHeadshotCrit: false,
           breaksGrab: true,
           eventKind: 'headbutt',
@@ -2353,6 +2521,8 @@ export class PhysicsWorld {
     let hitSomething = false;
 
     // Check characters
+    const sumoReachBonus = (this.getMutatorBodyScale() - 1) * 0.42;
+    const sumoImpulseMult = this.activeMutator === 'giant_sumo' ? 1.12 : 1.0;
     for (const target of this.characters.values()) {
       if (target.id === attacker.id || target.action === 'dead') continue;
       const tp = target.body.translation();
@@ -2361,7 +2531,7 @@ export class PhysicsWorld {
       const dz = tp.z - ap.z;
       const distXZ = Math.hypot(dx, dz);
       const dist3D = Math.hypot(dx, dy, dz);
-      if (dist3D > cfg.range + CHAR_TORSO_RADIUS) continue;
+      if (dist3D > cfg.range + CHAR_TORSO_RADIUS + sumoReachBonus) continue;
 
       const dirX = distXZ > 0.001 ? dx / distXZ : fwd.x;
       const dirZ = distXZ > 0.001 ? dz / distXZ : fwd.z;
@@ -2375,13 +2545,18 @@ export class PhysicsWorld {
 
       let isCrit = false;
       if (cfg.canHeadshotCrit) {
-        // Higher chance if attacker is slightly elevated or random headshot roll
-        const chance = ap.y >= tp.y - 0.15 ? PUNCH_HEADSHOT_CRIT_CHANCE : 0.2;
+        // Higher chance if attacker is slightly elevated, or 75% in 【🤯 大头娃娃局】!
+        const chance =
+          this.activeMutator === 'big_head'
+            ? BIG_HEAD_CRIT_CHANCE
+            : ap.y >= tp.y - 0.15
+              ? PUNCH_HEADSHOT_CRIT_CHANCE
+              : 0.2;
         isCrit = Math.random() < chance;
       }
 
       const mult = isCrit ? PUNCH_HEADSHOT_MULT : 1.0;
-      const impMult = isCrit ? 1.35 : 1.0;
+      const impMult = (isCrit ? 1.35 : 1.0) * sumoImpulseMult;
 
       const hulkMult = attacker.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
 
@@ -2652,6 +2827,7 @@ export class PhysicsWorld {
     c.ledgeLocalPoint = null;
     c.ledgePoint = null;
     c.ledgeNormal = null;
+    c.anchorPos = null;
     c.climbProgress = 0;
     c.throwCharge = 0;
     if (c.action === 'grab' || c.action === 'lift' || c.action === 'climb') {
@@ -2668,6 +2844,9 @@ export class PhysicsWorld {
       }
       if (this.mapId === 'office_desk') {
         return this.officeDeskMap.findNearestLedge(pos);
+      }
+      if (this.mapId === 'black_hole') {
+        return this.blackHoleMap.findNearestLedge(pos);
       }
     }
 
@@ -2717,6 +2896,51 @@ export class PhysicsWorld {
     };
   }
 
+  /** Returns true if character is hugging an anchor pillar or chained via grab to one */
+  private isCharacterAnchoredToPillar(c: CharacterEntity): boolean {
+    if (c.grabKind === 'anchor') return true;
+    const visited = new Set<string>([c.id]);
+    let cur: CharacterEntity | undefined = c;
+    for (let depth = 0; depth < 6; depth++) {
+      if (!cur || cur.grabKind !== 'character' || !cur.grabTargetId) break;
+      if (visited.has(cur.grabTargetId)) break;
+      visited.add(cur.grabTargetId);
+      const next = this.characters.get(cur.grabTargetId);
+      if (!next || next.action === 'dead') break;
+      if (next.grabKind === 'anchor') return true;
+      cur = next;
+    }
+    return false;
+  }
+
+  private acquireAnchorGrab(
+    c: CharacterEntity,
+    anchor: { id: string; x: number; z: number; body: RAPIER.RigidBody },
+    pos: Vec3
+  ): void {
+    const anchorY = clamp(pos.y, 0.58, 1.35);
+    c.grabKind = 'anchor';
+    c.grabTargetId = anchor.id;
+    c.anchorPos = { x: anchor.x, y: anchorY, z: anchor.z };
+    c.action = 'grab';
+    c.throwCharge = 0;
+
+    // High-stiffness Rapier Spring joint firmly locks player onto the Iron Chain Anchor Pillar!
+    const restLen = (BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * this.getMutatorBodyScale()) * 0.92;
+    const jointParams = RAPIER.JointData.spring(
+      restLen,
+      720.0,
+      62.0,
+      { x: 0, y: 0.14, z: 0.28 },
+      { x: anchor.x, y: anchorY, z: anchor.z }
+    );
+    c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, anchor.body, true);
+    this.emitEvent('grab', { x: anchor.x, y: anchorY + 0.35, z: anchor.z }, 0.85, {
+      attackerId: c.id,
+      label: '⛓️ 抱紧铁链柱!',
+    });
+  }
+
   private updateGrabSystem(c: CharacterEntity, dt: number): void {
     const holdingGrab = this.isPressed(c, InputFlags.GRAB);
     if (this.justPressed(c, InputFlags.GRAB)) {
@@ -2735,9 +2959,26 @@ export class PhysicsWorld {
     }
 
     // Phase 3: Equipped weapon handling (quick-tap GRAB to drop, hold GRAB + PUNCH to charge-throw,
-    // or auto-drop to grab a ledge if falling off the edge!)
+    // or auto-drop to grab a ledge or emergency anchor pillar during Black Hole danger!)
     if (c.heldWeaponId) {
       const pos = curPos;
+      // Emergency anchor-pillar save during Black Hole warning/pulling overrides held weapon!
+      if (
+        holdingGrab &&
+        this.stageMode === 'arena' &&
+        this.mapId === 'black_hole' &&
+        this.blackHoleMap.isDangerActive()
+      ) {
+        const anchor = this.blackHoleMap.findNearestAnchor(pos, BLACK_HOLE_ANCHOR_GRAB_RANGE);
+        if (anchor) {
+          this.weaponSystem.dropWeapon(this.createWeaponBridge(), c);
+          c.justEquippedOnThisGrab = false;
+          c.weaponGrabHoldTimer = 0;
+          this.acquireAnchorGrab(c, anchor, pos);
+          return;
+        }
+      }
+
       // Emergency ledge-save overrides held weapon!
       if (wantsLedgeGrab && (!c.grounded || pos.y < 0.35)) {
         const ledge = this.findNearestLedge(pos) ?? this.getCoyoteLedge(c, pos);
@@ -2874,7 +3115,7 @@ export class PhysicsWorld {
           c.mantleStart = startPos;
           c.mantleEnd = {
             x: lp.x - ln.x * 0.72,
-            y: lp.y + CHAR_STAND_HEIGHT + 0.12,
+            y: lp.y + this.getStandHeight() + 0.12,
             z: lp.z - ln.z * 0.72,
           };
           c.mantleNormal = ln;
@@ -2886,6 +3127,51 @@ export class PhysicsWorld {
           this.onStatEvent?.({ type: 'climb_up', playerId: c.id });
         }
       }
+      return;
+    }
+
+    // Holding an Iron Chain Anchor Pillar (Black Hole Lab)!
+    if (c.grabKind === 'anchor' && c.anchorPos) {
+      c.action = 'grab';
+      c.throwCharge = 0;
+      const isPulling = this.mapId === 'black_hole' && this.blackHoleMap.isPulling();
+      const stamCost = isPulling ? BLACK_HOLE_ANCHOR_STAMINA_COST : BLACK_HOLE_ANCHOR_IDLE_STAMINA_COST;
+      const hasStam = this.consumeStamina(c, stamCost * dt);
+      if (!hasStam) {
+        this.releaseGrab(c);
+        return;
+      }
+
+      const pos = c.body.translation();
+      const dx = c.anchorPos.x - pos.x;
+      const dz = c.anchorPos.z - pos.z;
+      const distXZ = Math.hypot(dx, dz);
+      if (distXZ > 2.35 || pos.y < -0.6) {
+        this.releaseGrab(c);
+        return;
+      }
+
+      // Face toward the iron chain pillar
+      if (distXZ > 0.05) {
+        const faceYaw = Math.atan2(dx, dz);
+        c.yaw = lerpAngle(c.yaw, faceYaw, 0.25);
+      }
+
+      // Stabilizing anchor hug tether keeps body planted tightly against the pillar during full suction
+      const bodyScale = this.getMutatorBodyScale();
+      const hugRadius = BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * bodyScale + 0.08;
+      const dirX = distXZ > 0.02 ? -dx / distXZ : 0;
+      const dirZ = distXZ > 0.02 ? -dz / distXZ : 1;
+      const targetPos: Vec3 = {
+        x: c.anchorPos.x + dirX * hugRadius,
+        y: Math.max(this.getStandHeight(), Math.min(1.25, c.anchorPos.y)),
+        z: c.anchorPos.z + dirZ * hugRadius,
+      };
+      const lv = c.body.linvel();
+      const fx = (targetPos.x - pos.x) * 320 - lv.x * 38;
+      const fy = (targetPos.y - pos.y) * 280 - lv.y * 34;
+      const fz = (targetPos.z - pos.z) * 320 - lv.z * 38;
+      c.body.applyImpulse({ x: fx * dt, y: fy * dt, z: fz * dt }, true);
       return;
     }
 
@@ -2915,34 +3201,60 @@ export class PhysicsWorld {
       } else {
         c.action = 'grab';
         c.throwCharge = Math.max(0, c.throwCharge - dt * 2.5);
-        const hasStam = this.consumeStamina(c, GRAB_PLAYER_STAMINA_COST * dt);
+        const targetAnchored = this.isCharacterAnchoredToPillar(target);
+        const bhPulling = this.mapId === 'black_hole' && this.blackHoleMap.isPulling();
+        const grabCost = targetAnchored && bhPulling ? 4.2 : GRAB_PLAYER_STAMINA_COST;
+        const hasStam = this.consumeStamina(c, grabCost * dt);
         if (!hasStam) {
           this.releaseGrab(c);
           return;
         }
-        // Pull grabbed target gently in front of grabber
         const gp = c.body.translation();
         const tp = target.body.translation();
-        const fwd = forwardFromYaw(c.yaw);
-        const desired = {
-          x: gp.x + fwd.x * 0.95,
-          y: gp.y + (canLift ? 0.25 : 0.05),
-          z: gp.z + fwd.z * 0.95,
-        };
         const dist = Math.hypot(tp.x - gp.x, tp.y - gp.y, tp.z - gp.z);
-        if (dist > 2.6) {
+        const maxDist = targetAnchored && bhPulling ? 3.55 : 2.6;
+        if (dist > maxDist) {
           this.releaseGrab(c);
           return;
         }
-        const tlv = target.body.linvel();
-        target.body.applyImpulse(
-          {
-            x: ((desired.x - tp.x) * 85 - tlv.x * 9) * dt,
-            y: ((desired.y - tp.y) * 76 - tlv.y * 9) * dt,
-            z: ((desired.z - tp.z) * 85 - tlv.z * 9) * dt,
-          },
-          true
-        );
+
+        if (targetAnchored && bhPulling) {
+          // Human Kite Chain! Pull the grabber toward the anchored colleague instead of yanking them off the pillar!
+          const glv = c.body.linvel();
+          const dirX = dist > 0.05 ? (gp.x - tp.x) / dist : 0;
+          const dirZ = dist > 0.05 ? (gp.z - tp.z) / dist : 1;
+          const desiredSelf = {
+            x: tp.x + dirX * 1.12,
+            y: Math.max(tp.y + 0.12, gp.y),
+            z: tp.z + dirZ * 1.12,
+          };
+          c.body.applyImpulse(
+            {
+              x: ((desiredSelf.x - gp.x) * 210 - glv.x * 24) * dt,
+              y: ((desiredSelf.y - gp.y) * 145 - glv.y * 18) * dt,
+              z: ((desiredSelf.z - gp.z) * 210 - glv.z * 24) * dt,
+            },
+            true
+          );
+          c.yaw = lerpAngle(c.yaw, Math.atan2(tp.x - gp.x, tp.z - gp.z), 0.22);
+        } else {
+          // Pull grabbed target gently in front of grabber
+          const fwd = forwardFromYaw(c.yaw);
+          const desired = {
+            x: gp.x + fwd.x * 0.95,
+            y: gp.y + (canLift ? 0.25 : 0.05),
+            z: gp.z + fwd.z * 0.95,
+          };
+          const tlv = target.body.linvel();
+          target.body.applyImpulse(
+            {
+              x: ((desired.x - tp.x) * 85 - tlv.x * 9) * dt,
+              y: ((desired.y - tp.y) * 76 - tlv.y * 9) * dt,
+              z: ((desired.z - tp.z) * 85 - tlv.z * 9) * dt,
+            },
+            true
+          );
+        }
       }
       return;
     }
@@ -3021,6 +3333,16 @@ export class PhysicsWorld {
     }
 
     if (!holdingGrab) return;
+
+    // Priority 1.5: Black Hole Lab Iron Chain Anchor Pillar (HIGHEST priority during warning/pulling!)
+    const nearAnchor =
+      this.stageMode === 'arena' && this.mapId === 'black_hole'
+        ? this.blackHoleMap.findNearestAnchor(pos, BLACK_HOLE_ANCHOR_GRAB_RANGE)
+        : null;
+    if (nearAnchor && this.blackHoleMap.isDangerActive()) {
+      this.acquireAnchorGrab(c, nearAnchor, pos);
+      return;
+    }
 
     // Priority 2: Equip nearby wacky weapon (unless a KO'd enemy is right under our nose!)
     const fwd = forwardFromYaw(c.yaw);
@@ -3122,6 +3444,12 @@ export class PhysicsWorld {
       );
       c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, bestProp.body, true);
       this.emitEvent('grab', bestProp.body.translation(), 0.6, { attackerId: c.id });
+      return;
+    }
+
+    // Priority 4: Grab Anchor Pillar anytime when idle in Black Hole Lab (practice / pre-anchor!)
+    if (nearAnchor) {
+      this.acquireAnchorGrab(c, nearAnchor, pos);
     }
   }
 
@@ -3142,10 +3470,11 @@ export class PhysicsWorld {
     const tlv = targetBody.linvel();
     const kp = 460 * massScale;
     const kd = 50 * massScale;
+    const gravMag = Math.abs(this.getCurrentGravityY());
     targetBody.applyImpulse(
       {
         x: ((desired.x - tp.x) * kp - tlv.x * kd) * dt,
-        y: ((desired.y - tp.y) * kp - tlv.y * kd + 22.0 * CHAR_MASS * massScale) * dt,
+        y: ((desired.y - tp.y) * kp - tlv.y * kd + gravMag * CHAR_MASS * massScale) * dt,
         z: ((desired.z - tp.z) * kp - tlv.z * kd) * dt,
       },
       true
@@ -3230,11 +3559,14 @@ export class PhysicsWorld {
     const weaponSpeedMult =
       heldProp && isWeaponKind(heldProp.kind) ? WEAPON_SPECS[heldProp.kind].speedMult : 1.0;
     const hulkSpeedMult = c.hulkTimer > 0 ? 1.18 : 1.0;
+    const espressoSpeedMult =
+      this.activeMutator === 'infinite_espresso' ? INFINITE_ESPRESSO_SPEED_MULT : 1.0;
 
     const carrySlowdown =
       (c.action === 'lift' ? 0.62 : c.grabKind === 'character' ? 0.72 : 1.0) * weaponSpeedMult;
 
-    const maxSpeed = (wantsSprint ? SPRINT_SPEED : WALK_SPEED) * carrySlowdown * hulkSpeedMult;
+    const maxSpeed =
+      (wantsSprint ? SPRINT_SPEED : WALK_SPEED) * carrySlowdown * hulkSpeedMult * espressoSpeedMult;
 
     // Facing yaw steering
     if (c.action !== 'dropkick' && c.action !== 'roll') {
@@ -3249,6 +3581,7 @@ export class PhysicsWorld {
     // Horizontal velocity steering (skip during dropkick/roll/headbutt lunge; icy low traction on Broken Ice!)
     const lv = c.body.linvel();
     const onIce = this.stageMode === 'arena' && this.mapId === 'broken_ice' && c.grounded;
+    const airControl = this.activeMutator === 'low_gravity' ? LOW_GRAVITY_AIR_CONTROL : AIR_CONTROL;
     if (c.action !== 'dropkick' && c.action !== 'roll' && c.action !== 'headbutt') {
       const targetVx = c.input.moveX * maxSpeed;
       const targetVz = c.input.moveZ * maxSpeed;
@@ -3256,7 +3589,7 @@ export class PhysicsWorld {
         ? onIce
           ? MOVE_ACCEL * 0.42
           : MOVE_ACCEL
-        : MOVE_ACCEL * AIR_CONTROL;
+        : MOVE_ACCEL * airControl;
       const accel = baseAccel * CHAR_MASS;
       const maxDelta = accel * dt;
 
@@ -3294,7 +3627,7 @@ export class PhysicsWorld {
       const pos = c.body.translation();
       const bounceOffset =
         horizSpeed > 0.4 ? Math.abs(Math.sin(c.walkPhase)) * 0.065 : 0;
-      const desiredY = groundInfo.groundY + CHAR_STAND_HEIGHT + bounceOffset;
+      const desiredY = groundInfo.groundY + this.getStandHeight() + bounceOffset;
       const errY = desiredY - pos.y;
       if (errY > -0.12 && errY < 0.25) {
         const springF = clamp(errY * 580 - lv.y * 44, -75, 470);
@@ -3435,7 +3768,28 @@ export class PhysicsWorld {
     let worldTargetL: Vec3;
     let worldTargetR: Vec3;
 
-    if (c.grabKind === 'ledge' && c.ledgePoint && c.ledgeNormal) {
+    if (c.grabKind === 'anchor' && c.anchorPos) {
+      // Wrap both plush arms around the Iron Chain Anchor Pillar!
+      const dx = c.anchorPos.x - pos.x;
+      const dz = c.anchorPos.z - pos.z;
+      const d = Math.max(0.05, Math.hypot(dx, dz));
+      const nx = dx / d;
+      const nz = dz / d;
+      const tx = -nz;
+      const tz = nx;
+      const r = BLACK_HOLE_ANCHOR_RADIUS + 0.04;
+      worldTargetL = {
+        x: c.anchorPos.x - nx * (r * 0.35) + tx * r,
+        y: pos.y + 0.16,
+        z: c.anchorPos.z - nz * (r * 0.35) + tz * r,
+      };
+      worldTargetR = {
+        x: c.anchorPos.x - nx * (r * 0.35) - tx * r,
+        y: pos.y + 0.16,
+        z: c.anchorPos.z - nz * (r * 0.35) - tz * r,
+      };
+      stiffness = 145;
+    } else if (c.grabKind === 'ledge' && c.ledgePoint && c.ledgeNormal) {
       // Tangent vector along ledge edge
       const tx = -c.ledgeNormal.z;
       const tz = c.ledgeNormal.x;
@@ -3591,7 +3945,8 @@ export class PhysicsWorld {
         frozenTimer: round3(c.frozenTimer),
         chillRatio: round3(c.chillRatio),
         hulkTimer: round3(c.hulkTimer),
-        bodyScale: c.hulkTimer > 0 ? HULK_SCALE : 1.0,
+        bodyScale: round3((c.hulkTimer > 0 ? HULK_SCALE : 1.0) * this.getMutatorBodyScale()),
+        headScale: this.getMutatorHeadScale(),
         plungerVictimId: c.plungerVictimId,
       });
     }
@@ -3648,6 +4003,12 @@ export class PhysicsWorld {
       return {
         elapsed: round3(this.tickCount * FIXED_DT),
         officeDesk: this.officeDeskMap.getSnapshot(),
+      };
+    }
+    if (this.mapId === 'black_hole') {
+      return {
+        elapsed: round3(this.blackHoleMap.getElapsed()),
+        blackHole: this.blackHoleMap.getSnapshot(),
       };
     }
     return undefined;

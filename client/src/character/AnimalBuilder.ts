@@ -1093,9 +1093,14 @@ export function createProceduralAnimal(
     shoulderLocal: THREE.Vector3,
     handWorld: THREE.Vector3,
     armGroup: THREE.Group,
-    handBall: THREE.Mesh
+    handBall: THREE.Mesh,
+    bodyScale = 1.0
   ) => {
-    tmpVecA.copy(shoulderLocal).applyQuaternion(bodyGroup.quaternion).add(bodyGroup.position);
+    tmpVecA
+      .copy(shoulderLocal)
+      .multiplyScalar(bodyScale)
+      .applyQuaternion(bodyGroup.quaternion)
+      .add(bodyGroup.position);
     tmpVecB.copy(handWorld);
     tmpVecC.subVectors(tmpVecB, tmpVecA);
     const len = Math.max(0.08, tmpVecC.length());
@@ -1103,9 +1108,10 @@ export function createProceduralAnimal(
     armGroup.position.copy(tmpVecA).addScaledVector(tmpVecC, 0.5);
     tmpQuat.setFromUnitVectors(upVec, tmpVecC.normalize());
     armGroup.quaternion.copy(tmpQuat);
-    armGroup.scale.set(1, Math.min(1.8, Math.max(0.45, len / 0.42)), 1);
+    armGroup.scale.set(bodyScale, Math.min(2.2, Math.max(0.45, len / 0.42)), bodyScale);
 
     handBall.position.copy(tmpVecB);
+    handBall.scale.setScalar(bodyScale);
   };
 
   const leftShoulderLocal = new THREE.Vector3(0.32, 0.14, 0.04);
@@ -1148,13 +1154,18 @@ export function createProceduralAnimal(
       bodyGroup.position.x += Math.sin(time * 48) * shiv;
     }
 
-    // Squash & stretch on impact + Iced Americano +15% Hulk Body Scale!
+    // Squash & stretch on impact + Iced Americano +15% Hulk + Giant Sumo 1.32x Body Scale!
     const baseScale = snap.bodyScale || 1.0;
     const squash = snap.hitSquash;
     const sx = (1 + squash * 0.28) * baseScale;
     const sy = (1 - squash * 0.25) * baseScale;
     const sz = (1 + squash * 0.26) * baseScale;
     bodyGroup.scale.set(sx, sy, sz);
+
+    // Big Head Mutator (1.85x bobblehead) — strictly resets to 1.0 when inactive!
+    const headScale = snap.headScale || 1.0;
+    headPivot.scale.setScalar(headScale);
+    headPivot.position.set(0, 0.52 + (headScale - 1.0) * 0.22, 0.02);
 
     // Phase 3 Status Visuals
     iceBlock.visible = snap.frozenTimer > 0 || snap.chillRatio > 0.88;
@@ -1238,8 +1249,8 @@ export function createProceduralAnimal(
       koStarsGroup.position.y = 0.54 + Math.sin(time * 6) * 0.04;
     }
 
-    alignArm(leftShoulderLocal, leftHandWorld, leftArmVis.armGroup, leftArmVis.handBall);
-    alignArm(rightShoulderLocal, rightHandWorld, rightArmVis.armGroup, rightArmVis.handBall);
+    alignArm(leftShoulderLocal, leftHandWorld, leftArmVis.armGroup, leftArmVis.handBall, baseScale);
+    alignArm(rightShoulderLocal, rightHandWorld, rightArmVis.armGroup, rightArmVis.handBall, baseScale);
 
     if (snap.action === 'lift' && snap.throwCharge > 0.01) {
       chargeRing.visible = true;
@@ -1278,6 +1289,8 @@ export function createProceduralAnimal(
     bodyGroup.position.set(0, 0.65 + bounceY, 0);
     bodyGroup.rotation.set(running ? 0.14 : 0, 0, wobbleZ);
     bodyGroup.scale.setScalar(1.0);
+    headPivot.scale.setScalar(1.0);
+    headPivot.position.set(0, 0.52, 0.02);
 
     // Legs waddle in preview!
     if (running) {
