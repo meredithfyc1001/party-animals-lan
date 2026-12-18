@@ -73,6 +73,9 @@ import {
   MAP_CATALOG,
   MAX_DIZZY,
   MAX_HP,
+  MAX_KNOCKBACK_HORIZ_HEAVY,
+  MAX_KNOCKBACK_HORIZ_NORMAL,
+  MAX_KNOCKBACK_VERT,
   MAX_STAMINA,
   MOVE_ACCEL,
   OFFICE_DESK_HALF_X,
@@ -647,8 +650,8 @@ export class PhysicsWorld {
   ): PropEntity {
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
-      .setLinearDamping(kind === 'banana' ? 1.8 : kind === 'airdrop_crate' ? 1.8 : 0.45)
-      .setAngularDamping(kind === 'banana' ? 2.5 : 0.65)
+      .setLinearDamping(kind === 'banana' ? 2.2 : kind === 'airdrop_crate' ? 2.0 : 1.0)
+      .setAngularDamping(kind === 'banana' ? 2.8 : 1.2)
       .setCanSleep(false)
       .setCcdEnabled(kind === 'salted_fish' || kind === 'bomb' || isWeaponKind(kind));
     const body = this.world.createRigidBody(rbDesc);
@@ -659,44 +662,52 @@ export class PhysicsWorld {
     );
 
     const spec = isWeaponKind(kind) ? WEAPON_SPECS[kind] : null;
-    const baseDensity = spec ? clamp(spec.mass * 0.42, 0.8, 3.2) : 1.6;
+    // Keep ground weapons & airdrop props ultra-light (0.3~0.7kg) with low restitution (0.1~0.2)
+    // so 18kg characters kick them aside instead of getting tripped or launched!
+    const propMass = spec ? clamp(spec.mass, 0.3, 0.7) : kind === 'ball' ? 0.55 : 0.7;
 
     let colDesc: RAPIER.ColliderDesc;
     if (kind === 'ball' || kind === 'bomb') {
       colDesc = RAPIER.ColliderDesc.ball(radius)
-        .setDensity(kind === 'bomb' ? 1.8 : 1.4)
-        .setFriction(0.55)
-        .setRestitution(kind === 'bomb' ? 0.56 : 0.68)
+        .setMass(propMass)
+        .setFriction(0.6)
+        .setRestitution(kind === 'bomb' ? 0.18 : 0.2)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'banana') {
       colDesc = RAPIER.ColliderDesc.cylinder(0.11, radius)
-        .setDensity(1.0)
-        .setFriction(0.9)
-        .setRestitution(0.15)
+        .setMass(0.3)
+        .setFriction(0.92)
+        .setRestitution(0.1)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'salted_fish') {
       colDesc = RAPIER.ColliderDesc.capsule(0.32, 0.22)
-        .setDensity(1.4)
-        .setFriction(0.42)
-        .setRestitution(0.76)
+        .setMass(propMass)
+        .setFriction(0.55)
+        .setRestitution(0.18)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'keyboard') {
       colDesc = RAPIER.ColliderDesc.cuboid(0.52, 0.1, 0.24)
-        .setDensity(baseDensity)
-        .setFriction(0.62)
-        .setRestitution(0.28)
+        .setMass(propMass)
+        .setFriction(0.68)
+        .setRestitution(0.12)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'frying_pan') {
       colDesc = RAPIER.ColliderDesc.cylinder(0.12, 0.34)
-        .setDensity(baseDensity)
-        .setFriction(0.58)
-        .setRestitution(0.35)
+        .setMass(propMass)
+        .setFriction(0.65)
+        .setRestitution(0.15)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'plunger') {
       colDesc = RAPIER.ColliderDesc.capsule(0.32, 0.16)
-        .setDensity(baseDensity)
-        .setFriction(0.65)
-        .setRestitution(0.38)
+        .setMass(propMass)
+        .setFriction(0.7)
+        .setRestitution(0.15)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'taser' || kind === 'freeze_gun') {
       colDesc = RAPIER.ColliderDesc.cuboid(
@@ -704,27 +715,31 @@ export class PhysicsWorld {
         kind === 'freeze_gun' ? 0.2 : 0.14,
         kind === 'freeze_gun' ? 0.44 : 0.28
       )
-        .setDensity(baseDensity)
-        .setFriction(0.55)
-        .setRestitution(0.26)
+        .setMass(propMass)
+        .setFriction(0.6)
+        .setRestitution(0.12)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'americano') {
       colDesc = RAPIER.ColliderDesc.cylinder(0.22, 0.15)
-        .setDensity(1.2)
-        .setFriction(0.5)
-        .setRestitution(0.35)
+        .setMass(propMass)
+        .setFriction(0.58)
+        .setRestitution(0.12)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else if (kind === 'airdrop_crate') {
       colDesc = RAPIER.ColliderDesc.cuboid(0.46, 0.46, 0.46)
-        .setDensity(1.3)
-        .setFriction(0.75)
-        .setRestitution(0.2)
+        .setMass(0.7)
+        .setFriction(0.8)
+        .setRestitution(0.1)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     } else {
       colDesc = RAPIER.ColliderDesc.cuboid(radius, radius, radius)
-        .setDensity(1.8)
-        .setFriction(0.7)
-        .setRestitution(0.32)
+        .setMass(propMass)
+        .setFriction(0.72)
+        .setRestitution(0.16)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
     }
     this.world.createCollider(colDesc, body);
@@ -847,8 +862,8 @@ export class PhysicsWorld {
 
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(spawnPos.x, spawnPos.y, spawnPos.z)
-      .setLinearDamping(1.3)
-      .setAngularDamping(2.6)
+      .setLinearDamping(2.35)
+      .setAngularDamping(3.0)
       .setCanSleep(false)
       .setCcdEnabled(true);
     const body = this.world.createRigidBody(bodyDesc);
@@ -861,8 +876,9 @@ export class PhysicsWorld {
     const torsoCollider = this.world.createCollider(
       RAPIER.ColliderDesc.capsule(CHAR_TORSO_HALF_HEIGHT, CHAR_TORSO_RADIUS)
         .setMass(CHAR_MASS * 0.72)
-        .setFriction(0.75)
-        .setRestitution(0.18)
+        .setFriction(0.78)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(bodyGroups),
       body
     );
@@ -873,7 +889,8 @@ export class PhysicsWorld {
         .setTranslation(0, CHAR_HEAD_OFFSET_Y, 0)
         .setMass(CHAR_MASS * 0.28)
         .setFriction(0.45)
-        .setRestitution(0.25)
+        .setRestitution(0.05)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(bodyGroups),
       body
     );
@@ -1044,8 +1061,8 @@ export class PhysicsWorld {
     c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     c.body.setGravityScale(1.0, true);
-    c.body.setLinearDamping(1.3);
-    c.body.setAngularDamping(2.6);
+    c.body.setLinearDamping(2.35);
+    c.body.setAngularDamping(3.0);
 
     const bodyGroups = makeCollisionGroups(
       GROUP_CHAR_BODY,
@@ -1288,11 +1305,11 @@ export class PhysicsWorld {
     this.releaseGrab(target);
     target.frozenTimer = Math.max(target.frozenTimer, duration);
     target.action = 'frozen';
-    target.torsoCollider.setFriction(0.02);
+    target.torsoCollider.setFriction(0.03);
     target.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-    target.headCollider.setFriction(0.02);
+    target.headCollider.setFriction(0.03);
     target.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
-    target.body.setLinearDamping(0.12);
+    target.body.setLinearDamping(0.22);
     target.body.setAngularDamping(1.8);
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
@@ -1420,11 +1437,17 @@ export class PhysicsWorld {
             const spd = Math.max(2.5, Math.hypot(tlv.x, tlv.z));
             const sx = Math.hypot(tlv.x, tlv.z) > 0.2 ? tlv.x / spd : Math.sin(target.yaw);
             const sz = Math.hypot(tlv.x, tlv.z) > 0.2 ? tlv.z / spd : Math.cos(target.yaw);
-            target.body.applyImpulse({ x: sx * 95, y: 62, z: sz * 95 }, true);
+            target.body.applyImpulse({ x: sx * 76, y: 46, z: sz * 76 }, true);
             target.body.applyTorqueImpulse(
-              { x: -sz * 22 + (Math.random() - 0.5) * 12, y: 12, z: sx * 22 + (Math.random() - 0.5) * 12 },
+              { x: -sz * 28 + (Math.random() - 0.5) * 12, y: 12, z: sx * 28 + (Math.random() - 0.5) * 12 },
               true
             );
+            const slipV = target.body.linvel();
+            const slipH = Math.hypot(slipV.x, slipV.z);
+            if (slipH > 6.5 || slipV.y > 4.5) {
+              const s = slipH > 6.5 ? 6.5 / slipH : 1;
+              target.body.setLinvel({ x: slipV.x * s, y: Math.min(slipV.y, 4.5), z: slipV.z * s }, true);
+            }
             this.emitEvent('slip', { x: tp.x, y: tp.y + 0.5, z: tp.z }, 1.15, {
               attackerId: prop.ownerId ?? undefined,
               targetId: target.id,
@@ -1464,14 +1487,25 @@ export class PhysicsWorld {
                 );
               } else {
                 const dirLen = Math.max(0.01, Math.hypot(lv.x, lv.z));
+                const dirX = lv.x / dirLen;
+                const dirZ = lv.z / dirLen;
                 const attacker = prop.thrownById ? this.characters.get(prop.thrownById) ?? null : null;
+                // Dampen prop & residual rigidbody push to prevent double-impulse stacking
+                prop.body.setLinvel({ x: -lv.x * 0.18, y: 2.2, z: -lv.z * 0.18 }, true);
+                prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+                const tv = target.body.linvel();
+                const along = tv.x * dirX + tv.z * dirZ;
+                if (along > 2.0) {
+                  const trim = along - 2.0;
+                  target.body.setLinvel({ x: tv.x - dirX * trim, y: Math.min(tv.y, 1.5), z: tv.z - dirZ * trim }, true);
+                }
                 this.applyHit(attacker, target, {
                   damage: 8,
                   dizzy: 38,
                   impulse: {
-                    x: (lv.x / dirLen) * 115,
-                    y: 42,
-                    z: (lv.z / dirLen) * 115,
+                    x: dirX * 82,
+                    y: 30,
+                    z: dirZ * 82,
                   },
                   kind: 'punch',
                   label: 'BONK!',
@@ -1682,20 +1716,20 @@ export class PhysicsWorld {
     if (c.frozenTimer > 0) {
       c.frozenTimer = Math.max(0, c.frozenTimer - dt);
       c.action = 'frozen';
-      c.torsoCollider.setFriction(0.02);
-      c.headCollider.setFriction(0.02);
-      c.body.setLinearDamping(0.12);
-      c.body.setAngularDamping(1.6);
+      c.torsoCollider.setFriction(0.03);
+      c.headCollider.setFriction(0.03);
+      c.body.setLinearDamping(0.22);
+      c.body.setAngularDamping(1.8);
       // Keep ice cube upright so it glides across ice/desk like an actual frozen block!
       this.applyUprightPD(c, dt, 0, 0);
       if (c.frozenTimer <= 0) {
         c.action = 'idle';
-        c.torsoCollider.setFriction(0.75);
+        c.torsoCollider.setFriction(0.78);
         c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
         c.headCollider.setFriction(0.45);
         c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
-        c.body.setLinearDamping(1.3);
-        c.body.setAngularDamping(2.6);
+        c.body.setLinearDamping(2.35);
+        c.body.setAngularDamping(3.0);
         this.emitEvent('wake', pos, 0.85, { targetId: c.id, label: '🧊 解冻!' });
       }
       return;
@@ -1705,33 +1739,33 @@ export class PhysicsWorld {
     if (c.tasedTimer > 0) {
       c.tasedTimer = Math.max(0, c.tasedTimer - dt);
       c.action = 'tased';
-      c.body.setLinearDamping(1.6);
-      c.body.setAngularDamping(1.2);
+      c.body.setLinearDamping(2.2);
+      c.body.setAngularDamping(1.6);
       // Hilarious high-frequency electrical spasm jitter!
-      const spasm = Math.sin(this.tickCount * 1.9) * 18;
+      const spasm = Math.sin(this.tickCount * 1.9) * 28;
       c.body.applyTorqueImpulse(
         {
-          x: (Math.random() - 0.5) * 26 + spasm * 0.4,
-          y: (Math.random() - 0.5) * 18,
-          z: (Math.random() - 0.5) * 26 - spasm * 0.4,
+          x: (Math.random() - 0.5) * 38 + spasm * 0.4,
+          y: (Math.random() - 0.5) * 24,
+          z: (Math.random() - 0.5) * 38 - spasm * 0.4,
         },
         true
       );
       if (this.tickCount % 6 === 0 && c.grounded) {
-        c.body.applyImpulse({ x: (Math.random() - 0.5) * 8, y: 16, z: (Math.random() - 0.5) * 8 }, true);
+        c.body.applyImpulse({ x: (Math.random() - 0.5) * 12, y: 24, z: (Math.random() - 0.5) * 12 }, true);
       }
       if (c.tasedTimer <= 0) {
         c.action = 'idle';
-        c.body.setLinearDamping(1.3);
-        c.body.setAngularDamping(2.6);
+        c.body.setLinearDamping(2.35);
+        c.body.setAngularDamping(3.0);
       }
       return;
     }
 
     if (c.action === 'ko') {
-      // 100% limp ragdoll! No upright torque!
-      c.body.setLinearDamping(0.35);
-      c.body.setAngularDamping(0.75);
+      // 100% limp ragdoll! No upright torque; weighty damping so KO'd bodies settle on the arena!
+      c.body.setLinearDamping(1.1);
+      c.body.setAngularDamping(1.2);
       c.koTimer -= dt;
 
       if (mashPressed && c.mashCooldown <= 0) {
@@ -1741,13 +1775,13 @@ export class PhysicsWorld {
         // Hilarious squirm wiggle impulse!
         c.body.applyTorqueImpulse(
           {
-            x: (Math.random() - 0.5) * 4.5,
-            y: (Math.random() - 0.5) * 4.5,
-            z: (Math.random() - 0.5) * 4.5,
+            x: (Math.random() - 0.5) * 8.0,
+            y: (Math.random() - 0.5) * 8.0,
+            z: (Math.random() - 0.5) * 8.0,
           },
           true
         );
-        c.body.applyImpulse({ x: 0, y: 12, z: 0 }, true);
+        c.body.applyImpulse({ x: 0, y: 20, z: 0 }, true);
       }
 
       if (c.koTimer <= 0) {
@@ -1756,14 +1790,14 @@ export class PhysicsWorld {
         c.dizzy = 0;
         c.koTimer = 0;
         c.immuneTimer = KO_WAKE_IMMUNITY;
-        c.body.setLinearDamping(1.3);
-        c.body.setAngularDamping(2.6);
+        c.body.setLinearDamping(2.35);
+        c.body.setAngularDamping(3.0);
         // If someone is carrying us when we wake up, break free with a pop!
         if (grabber) {
           this.releaseGrab(grabber);
-          grabber.body.applyImpulse({ x: 0, y: 24, z: 0 }, true);
+          grabber.body.applyImpulse({ x: 0, y: 36, z: 0 }, true);
         }
-        c.body.applyImpulse({ x: 0, y: 38, z: 0 }, true);
+        c.body.applyImpulse({ x: 0, y: 58, z: 0 }, true);
         this.emitEvent('wake', pos, 0.9, { targetId: c.id, label: '醒了!' });
       }
       return;
@@ -1781,8 +1815,8 @@ export class PhysicsWorld {
         const dx = pos.x - gp.x;
         const dz = pos.z - gp.z;
         const d = Math.max(0.01, Math.hypot(dx, dz));
-        c.body.applyImpulse({ x: (dx / d) * 45, y: 26, z: (dz / d) * 45 }, true);
-        grabber.body.applyImpulse({ x: (-dx / d) * 35, y: 12, z: (-dz / d) * 35 }, true);
+        c.body.applyImpulse({ x: (dx / d) * 72, y: 40, z: (dz / d) * 72 }, true);
+        grabber.body.applyImpulse({ x: (-dx / d) * 52, y: 20, z: (-dz / d) * 52 }, true);
       }
     } else if (!grabber) {
       c.struggleMeter = Math.max(0, c.struggleMeter - dt * 0.6);
@@ -1790,22 +1824,22 @@ export class PhysicsWorld {
 
     // Whiff stun (missed dropkick self-flop!)
     if (c.action === 'whiff_stun') {
-      c.body.setLinearDamping(0.45);
-      c.body.setAngularDamping(0.85);
+      c.body.setLinearDamping(1.05);
+      c.body.setAngularDamping(1.2);
       c.actionTimer -= dt;
       if (c.actionTimer <= 0) {
         c.action = 'idle';
-        c.body.setLinearDamping(1.3);
-        c.body.setAngularDamping(2.6);
-        c.body.applyImpulse({ x: 0, y: 26, z: 0 }, true);
+        c.body.setLinearDamping(2.35);
+        c.body.setAngularDamping(3.0);
+        c.body.applyImpulse({ x: 0, y: 42, z: 0 }, true);
       }
       return;
     }
 
-    // Ensure upright damping when awake (ultra-slippery low damping on Broken Ice!)
+    // Ensure hefty grounded grip when awake (slippery yet controllable on Broken Ice!)
     const onIce = this.stageMode === 'arena' && this.mapId === 'broken_ice' && c.grounded;
-    c.body.setLinearDamping(onIce ? 0.16 : c.grounded ? 1.35 : 0.45);
-    c.body.setAngularDamping(2.6);
+    c.body.setLinearDamping(onIce ? 0.38 : c.grounded ? 2.35 : 0.85);
+    c.body.setAngularDamping(3.0);
 
     // Handle active grab / weapon throw-charge / ledge climb / lift-and-throw
     this.updateGrabSystem(c, dt);
@@ -1929,7 +1963,7 @@ export class PhysicsWorld {
         c.kickCooldown = GROUND_KICK_COOLDOWN;
         c.actionHitApplied = false;
         const fwd = forwardFromYaw(c.yaw);
-        c.body.applyImpulse({ x: fwd.x * 26, y: 8, z: fwd.z * 26 }, true);
+        c.body.applyImpulse({ x: fwd.x * 40, y: 12, z: fwd.z * 40 }, true);
         return;
       }
     }
@@ -1958,7 +1992,7 @@ export class PhysicsWorld {
 
       // Subtle forward momentum step on punch + airy whoosh SFX
       const fwd = forwardFromYaw(c.yaw);
-      c.body.applyImpulse({ x: fwd.x * 16, y: 0, z: fwd.z * 16 }, true);
+      c.body.applyImpulse({ x: fwd.x * 24, y: 0, z: fwd.z * 24 }, true);
       this.emitEvent('swing', c.body.translation(), 0.35, { attackerId: c.id });
     }
   }
@@ -1991,7 +2025,7 @@ export class PhysicsWorld {
           damage: PUNCH_DAMAGE,
           dizzy: PUNCH_DIZZY,
           impulseMag: PUNCH_IMPULSE,
-          upImpulse: 22,
+          upImpulse: 20,
           canHeadshotCrit: true,
           breaksGrab: false,
           eventKind: 'punch',
@@ -2004,7 +2038,7 @@ export class PhysicsWorld {
           damage: GROUND_KICK_DAMAGE,
           dizzy: GROUND_KICK_DIZZY,
           impulseMag: GROUND_KICK_IMPULSE,
-          upImpulse: 34,
+          upImpulse: 28,
           canHeadshotCrit: false,
           breaksGrab: false,
           eventKind: 'kick',
@@ -2017,7 +2051,7 @@ export class PhysicsWorld {
           damage: HEADBUTT_DAMAGE,
           dizzy: HEADBUTT_DIZZY,
           impulseMag: HEADBUTT_IMPULSE,
-          upImpulse: 38,
+          upImpulse: 32,
           canHeadshotCrit: false,
           breaksGrab: true,
           eventKind: 'headbutt',
@@ -2030,7 +2064,7 @@ export class PhysicsWorld {
           damage: DROPKICK_DAMAGE,
           dizzy: DROPKICK_DIZZY,
           impulseMag: DROPKICK_HIT_IMPULSE,
-          upImpulse: 68,
+          upImpulse: 50,
           canHeadshotCrit: false,
           breaksGrab: true,
           eventKind: 'dropkick',
@@ -2113,6 +2147,7 @@ export class PhysicsWorld {
       }
 
       const mult = isCrit ? PUNCH_HEADSHOT_MULT : 1.0;
+      const impMult = isCrit ? 1.35 : 1.0;
 
       const hulkMult = attacker.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
 
@@ -2145,9 +2180,9 @@ export class PhysicsWorld {
         damage: cfg.damage * mult,
         dizzy: cfg.dizzy * mult,
         impulse: {
-          x: dirX * cfg.impulseMag * mult * hulkMult,
-          y: cfg.upImpulse * (isCrit ? 1.25 : 1.0) * Math.min(1.45, hulkMult),
-          z: dirZ * cfg.impulseMag * mult * hulkMult,
+          x: dirX * cfg.impulseMag * impMult * hulkMult,
+          y: cfg.upImpulse * (isCrit ? 1.15 : 1.0) * Math.min(1.25, hulkMult),
+          z: dirZ * cfg.impulseMag * impMult * hulkMult,
         },
         kind: isCrit ? 'crit' : cfg.eventKind,
         label,
@@ -2176,9 +2211,9 @@ export class PhysicsWorld {
 
       prop.body.applyImpulse(
         {
-          x: (dx / distXZ) * cfg.impulseMag * 0.45,
-          y: cfg.upImpulse * 0.45,
-          z: (dz / distXZ) * cfg.impulseMag * 0.45,
+          x: (dx / distXZ) * Math.min(4.8, cfg.impulseMag * 0.045),
+          y: Math.min(2.4, cfg.upImpulse * 0.05),
+          z: (dz / distXZ) * Math.min(4.8, cfg.impulseMag * 0.045),
         },
         true
       );
@@ -2220,7 +2255,7 @@ export class PhysicsWorld {
     const isFriendly = attacker ? this.isFriendlyPair(attacker.id, target) : false;
 
     // Apply physical knockback + comical tip-over torque! (Hulk buff grants knockback resistance!)
-    const resist = target.hulkTimer > 0 ? 0.65 : target.frozenTimer > 0 ? 1.35 : 1.0;
+    const resist = target.hulkTimer > 0 ? 0.72 : target.frozenTimer > 0 ? 1.25 : 1.0;
     const scaledImp = {
       x: hit.impulse.x * resist,
       y: hit.impulse.y * resist,
@@ -2229,12 +2264,38 @@ export class PhysicsWorld {
     target.body.applyImpulse(scaledImp, true);
     target.body.applyTorqueImpulse(
       {
-        x: (scaledImp.z * 0.045) + (Math.random() - 0.5) * 3.0,
+        x: (scaledImp.z * 0.032) + (Math.random() - 0.5) * 3.0,
         y: (Math.random() - 0.5) * 3.0,
-        z: (-scaledImp.x * 0.045) + (Math.random() - 0.5) * 3.0,
+        z: (-scaledImp.x * 0.032) + (Math.random() - 0.5) * 3.0,
       },
       true
     );
+
+    // Knockback Velocity Hard Clamp: keep fights on-arena so players KO first, then lift & throw off!
+    const isHeavyKnockback =
+      hit.kind === 'explosion' ||
+      hit.kind === 'tomato_smash' ||
+      hit.kind === 'fish_slap' ||
+      hit.kind === 'dropkick';
+    const hulkBonus = attacker && attacker.hulkTimer > 0 ? 0.5 : 0;
+    const frozenBonus = target.frozenTimer > 0 ? 0.65 : 0;
+    const maxHoriz =
+      (isHeavyKnockback ? MAX_KNOCKBACK_HORIZ_HEAVY : MAX_KNOCKBACK_HORIZ_NORMAL) +
+      hulkBonus +
+      frozenBonus;
+    const vAfter = target.body.linvel();
+    const horizMag = Math.hypot(vAfter.x, vAfter.z);
+    let clampedX = vAfter.x;
+    let clampedY = Math.min(vAfter.y, MAX_KNOCKBACK_VERT);
+    let clampedZ = vAfter.z;
+    if (horizMag > maxHoriz) {
+      const s = maxHoriz / horizMag;
+      clampedX *= s;
+      clampedZ *= s;
+    }
+    if (clampedX !== vAfter.x || clampedY !== vAfter.y || clampedZ !== vAfter.z) {
+      target.body.setLinvel({ x: clampedX, y: clampedY, z: clampedZ }, true);
+    }
 
     // Interrupt target grab on heavy impacts
     if (
@@ -2308,8 +2369,8 @@ export class PhysicsWorld {
     target.koDuration = duration;
     target.koTimer = duration;
     target.dizzy = MAX_DIZZY;
-    target.body.setLinearDamping(0.35);
-    target.body.setAngularDamping(0.75);
+    target.body.setLinearDamping(1.1);
+    target.body.setAngularDamping(1.2);
 
     const tp = target.body.translation();
     this.emitEvent('ko', { x: tp.x, y: tp.y + 0.75, z: tp.z }, 1.5, {
@@ -2499,16 +2560,16 @@ export class PhysicsWorld {
         z: c.ledgePoint.z + c.ledgeNormal.z * 0.48,
       };
       const lv = c.body.linvel();
-      const fx = (targetPos.x - pos.x) * 140 - lv.x * 16;
-      const fy = (targetPos.y - pos.y) * 170 - lv.y * 18;
-      const fz = (targetPos.z - pos.z) * 140 - lv.z * 16;
+      const fx = (targetPos.x - pos.x) * 240 - lv.x * 28;
+      const fy = (targetPos.y - pos.y) * 300 - lv.y * 32;
+      const fz = (targetPos.z - pos.z) * 240 - lv.z * 28;
       c.body.applyImpulse({ x: fx * dt, y: fy * dt, z: fz * dt }, true);
 
       // Mash Space to climb over the cliff edge!
       if (this.justPressed(c, InputFlags.JUMP)) {
         c.climbProgress += 1 / CLIMB_MASH_REQUIRED;
         c.mashPulse++;
-        c.body.applyImpulse({ x: 0, y: 36, z: 0 }, true);
+        c.body.applyImpulse({ x: 0, y: 65, z: 0 }, true);
 
         if (c.climbProgress >= 0.99) {
           const lp = { ...c.ledgePoint };
@@ -2583,9 +2644,9 @@ export class PhysicsWorld {
         const tlv = target.body.linvel();
         target.body.applyImpulse(
           {
-            x: ((desired.x - tp.x) * 48 - tlv.x * 5) * dt,
-            y: ((desired.y - tp.y) * 42 - tlv.y * 5) * dt,
-            z: ((desired.z - tp.z) * 48 - tlv.z * 5) * dt,
+            x: ((desired.x - tp.x) * 85 - tlv.x * 9) * dt,
+            y: ((desired.y - tp.y) * 76 - tlv.y * 9) * dt,
+            z: ((desired.z - tp.z) * 85 - tlv.z * 9) * dt,
           },
           true
         );
@@ -2603,7 +2664,7 @@ export class PhysicsWorld {
       if (holdingPunch) {
         c.action = 'lift';
         c.throwCharge = Math.min(1, c.throwCharge + dt / THROW_CHARGE_MAX);
-        this.applyOverheadLiftForce(c, prop.body, dt, 0.45);
+        this.applyOverheadLiftForce(c, prop.body, dt, 0.06);
       } else if (c.action === 'lift' && this.justReleased(c, InputFlags.PUNCH)) {
         this.executeThrow(c);
         return;
@@ -2617,9 +2678,9 @@ export class PhysicsWorld {
         const plv = prop.body.linvel();
         prop.body.applyImpulse(
           {
-            x: ((desired.x - pp.x) * 35 - plv.x * 5) * dt,
-            y: ((desired.y - pp.y) * 35 - plv.y * 5) * dt,
-            z: ((desired.z - pp.z) * 35 - plv.z * 5) * dt,
+            x: ((desired.x - pp.x) * 12 - plv.x * 2.2) * dt,
+            y: ((desired.y - pp.y) * 12 - plv.y * 2.2) * dt,
+            z: ((desired.z - pp.z) * 12 - plv.z * 2.2) * dt,
           },
           true
         );
@@ -2654,8 +2715,8 @@ export class PhysicsWorld {
       c.ledgeLocalPoint = anchorLocal;
       const jointParams = RAPIER.JointData.spring(
         0.52,
-        140.0,
-        18.0,
+        240.0,
+        32.0,
         { x: 0, y: 0.32, z: 0.2 },
         anchorLocal
       );
@@ -2724,8 +2785,8 @@ export class PhysicsWorld {
 
       const jointParams = RAPIER.JointData.spring(
         0.92,
-        95.0,
-        12.0,
+        165.0,
+        22.0,
         { x: 0, y: 0.08, z: 0.35 },
         { x: 0, y: 0.05, z: 0 }
       );
@@ -2757,8 +2818,8 @@ export class PhysicsWorld {
       c.throwCharge = 0;
       const jointParams = RAPIER.JointData.spring(
         0.85,
-        75.0,
-        10.0,
+        18.0,
+        3.0,
         { x: 0, y: 0.1, z: 0.35 },
         { x: 0, y: 0, z: 0 }
       );
@@ -2782,8 +2843,8 @@ export class PhysicsWorld {
       z: gp.z + fwd.z * 0.22,
     };
     const tlv = targetBody.linvel();
-    const kp = 260 * massScale;
-    const kd = 28 * massScale;
+    const kp = 460 * massScale;
+    const kd = 50 * massScale;
     targetBody.applyImpulse(
       {
         x: ((desired.x - tp.x) * kp - tlv.x * kd) * dt,
@@ -2799,7 +2860,7 @@ export class PhysicsWorld {
     const fwd = forwardFromYaw(c.yaw);
     const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
     const impulseMag = lerp(THROW_IMPULSE_MIN, THROW_IMPULSE_MAX, charge) * hulkMult;
-    const upMag = lerp(65, 130, charge) * Math.min(1.4, hulkMult);
+    const upMag = lerp(68, 118, charge) * Math.min(1.25, hulkMult);
 
     if (c.grabKind === 'character' && c.grabTargetId) {
       const target = this.characters.get(c.grabTargetId);
@@ -2811,13 +2872,13 @@ export class PhysicsWorld {
           true
         );
         target.body.applyTorqueImpulse(
-          { x: fwd.z * 14, y: (Math.random() - 0.5) * 10, z: -fwd.x * 14 },
+          { x: fwd.z * 22, y: (Math.random() - 0.5) * 14, z: -fwd.x * 22 },
           true
         );
         target.lastHitById = c.id;
         target.lastHitTimer = 6.0;
         // Recoil on thrower
-        c.body.applyImpulse({ x: -fwd.x * 28, y: 8, z: -fwd.z * 28 }, true);
+        c.body.applyImpulse({ x: -fwd.x * 32, y: 10, z: -fwd.z * 32 }, true);
         this.emitEvent('throw', target.body.translation(), 1.25, {
           attackerId: c.id,
           targetId: target.id,
@@ -2832,11 +2893,15 @@ export class PhysicsWorld {
       const prop = this.props.get(c.grabTargetId);
       this.releaseGrab(c);
       if (prop) {
-        prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        prop.body.applyImpulse(
-          { x: fwd.x * impulseMag * 0.35, y: upMag * 0.32, z: fwd.z * impulseMag * 0.35 },
+        const cp = c.body.translation();
+        const safeDist = CHAR_TORSO_RADIUS + prop.radius + 0.35;
+        prop.body.setTranslation(
+          { x: cp.x + fwd.x * safeDist, y: cp.y + 0.72, z: cp.z + fwd.z * safeDist },
           true
         );
+        const speed = lerp(9.5, 16.5, charge) * hulkMult;
+        const up = lerp(3.2, 6.0, charge);
+        prop.body.setLinvel({ x: fwd.x * speed, y: up, z: fwd.z * speed }, true);
         prop.thrownById = c.id;
         prop.thrownTimer = 2.0;
         this.emitEvent('throw', prop.body.translation(), 0.9, {
@@ -2892,7 +2957,7 @@ export class PhysicsWorld {
       const targetVz = c.input.moveZ * maxSpeed;
       const baseAccel = c.grounded
         ? onIce
-          ? MOVE_ACCEL * 0.34
+          ? MOVE_ACCEL * 0.42
           : MOVE_ACCEL
         : MOVE_ACCEL * AIR_CONTROL;
       const accel = baseAccel * CHAR_MASS;
@@ -2904,8 +2969,8 @@ export class PhysicsWorld {
       if (moveMag > 0.05 || (c.grounded && !onIce)) {
         c.body.applyImpulse({ x: dvx, y: 0, z: dvz }, true);
       } else if (onIce) {
-        // Gentle ice skate drag when releasing movement keys so characters glide comically!
-        c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.32 * dt, y: 0, z: -lv.z * CHAR_MASS * 0.32 * dt }, true);
+        // Gentle ice skate drag when releasing movement keys so characters glide comically yet stay controllable!
+        c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.45 * dt, y: 0, z: -lv.z * CHAR_MASS * 0.45 * dt }, true);
       }
 
       if (c.action === 'idle' || c.action === 'move') {
@@ -2935,7 +3000,7 @@ export class PhysicsWorld {
       const desiredY = groundInfo.groundY + CHAR_STAND_HEIGHT + bounceOffset;
       const errY = desiredY - pos.y;
       if (errY > -0.12 && errY < 0.25) {
-        const springF = clamp(errY * 320 - lv.y * 24, -40, 260);
+        const springF = clamp(errY * 580 - lv.y * 44, -75, 470);
         c.body.applyImpulse({ x: 0, y: springF * dt, z: 0 }, true);
       }
     }
@@ -2968,7 +3033,7 @@ export class PhysicsWorld {
     } else if (c.action === 'roll') {
       // Forward somersault torque instead of upright PD!
       const left = leftFromYaw(c.yaw);
-      c.body.applyTorqueImpulse({ x: left.x * 12, y: 0, z: left.z * 12 }, true);
+      c.body.applyTorqueImpulse({ x: left.x * 22, y: 0, z: left.z * 22 }, true);
       return;
     }
 
@@ -3011,8 +3076,8 @@ export class PhysicsWorld {
     let ty = ry * kp * 0.72 - av.y * kd * 0.75;
     let tz = rz * kp - av.z * kd;
 
-    // Clamp max restoring torque so heavy impacts genuinely tilt & wobble the character!
-    const maxTorque = 155.0;
+    // Clamp max restoring torque (calibrated for 18kg inertia) so heavy impacts wobble without flopping weakly
+    const maxTorque = 280.0;
     const tMag = Math.hypot(tx, ty, tz);
     if (tMag > maxTorque) {
       const s = maxTorque / tMag;

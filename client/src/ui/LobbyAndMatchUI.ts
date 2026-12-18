@@ -62,6 +62,7 @@ export class LobbyAndMatchUI {
   private lobbyTabStudio = document.getElementById('lobby-tab-studio')!;
   private showcaseCanvas = document.getElementById('showcase-canvas') as HTMLCanvasElement;
   private showcaseBadge = document.getElementById('showcase-badge')!;
+  private btnShowcaseReset = document.getElementById('btn-showcase-reset') as HTMLButtonElement;
   private studioBiscuitsChip = document.getElementById('studio-biscuits-chip')!;
 
   private wardrobeStageControls = document.getElementById('wardrobe-stage-controls')!;
@@ -248,9 +249,13 @@ export class LobbyAndMatchUI {
 
     this.showcaseBadge.textContent = isGacha
       ? '🎰 点击 3D 扭蛋机或按钮摇出惊喜盲盒！'
-      : '🖱️ 拖动 360° 旋转查看萌宠 · 实时同步房间全员';
+      : '🖱️ 左右拖拽旋转 · 双击或点左上角回正';
+    this.btnShowcaseReset.classList.toggle('hidden', !isWardrobe);
 
     this.updateStageMode();
+    if (isWardrobe) {
+      this.stage3d.setTargetView(this.activeSlot === 'Back' ? 'back' : 'front');
+    }
   }
 
   private updateStageMode(): void {
@@ -464,16 +469,24 @@ export class LobbyAndMatchUI {
       if (!btn) return;
       const species = btn.dataset.species as SpeciesId;
       this.wardrobeStore.setSpecies(species);
+      this.stage3d.setTargetView('front');
       this.broadcastCosmetics();
       this.cb.onPlayUiSfx?.('click');
       this.showToast(`🐾 已切换萌宠为「${SPECIES_PALETTES[species].displayName}」`);
     });
 
-    // Cosmetic Slot Tabs
+    // Showcase Reset View Button
+    this.btnShowcaseReset.addEventListener('click', () => {
+      this.stage3d.resetView();
+      this.cb.onPlayUiSfx?.('click');
+    });
+
+    // Cosmetic Slot Tabs (smoothly turn to back view for Back accessories, front for others)
     this.slotTabsEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-slot]');
       if (!btn) return;
       this.activeSlot = btn.dataset.slot as CosmeticSlot;
+      this.stage3d.setTargetView(this.activeSlot === 'Back' ? 'back' : 'front');
       this.cb.onPlayUiSfx?.('click');
       this.syncWardrobeViews();
     });

@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
+  CHAR_MASS,
   CHAR_STAND_HEIGHT,
   CHAR_TORSO_RADIUS,
   GROUP_CHAR_BODY,
@@ -384,9 +385,9 @@ export class BrokenIceMap {
           ) {
             c.body.applyImpulse(
               {
-                x: f.driftX * 45 * dt,
+                x: f.driftX * 78 * dt,
                 y: 0,
-                z: f.driftZ * 45 * dt,
+                z: f.driftZ * 78 * dt,
               },
               true
             );
@@ -417,10 +418,10 @@ export class BrokenIceMap {
 
         const lv = c.body.linvel();
         if (c.stamina > 1 && c.chillRatio < 0.98 && c.frozenTimer <= 0) {
-          // Struggling buoyancy in freezing sea (slows fall so player can frantically swim & grab an ice floe!)
+          // Struggling buoyancy in freezing sea (scales with CHAR_MASS so player can swim & grab a floe!)
           const depth = clamp(ICE_WATER_Y - cp.y, -0.3, 1.5);
-          const buoy = (18.5 + depth * 12.0) * 10.0 - lv.y * 28.0;
-          c.body.applyImpulse({ x: -lv.x * 4.5 * dt, y: buoy * dt, z: -lv.z * 4.5 * dt }, true);
+          const buoy = (19.0 + depth * 12.0) * CHAR_MASS - lv.y * (CHAR_MASS * 2.8);
+          c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.45 * dt, y: buoy * dt, z: -lv.z * CHAR_MASS * 0.45 * dt }, true);
         } else {
           // Frozen solid & exhausted -> stiff ice block sinks rapidly to elimination!
           if (c.frozenTimer <= 0.1) {
@@ -433,7 +434,7 @@ export class BrokenIceMap {
             });
           }
           // Sink steadily beneath the waves!
-          c.body.applyImpulse({ x: -lv.x * 5 * dt, y: -38 * dt, z: -lv.z * 5 * dt }, true);
+          c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.5 * dt, y: -68 * dt, z: -lv.z * CHAR_MASS * 0.5 * dt }, true);
           if (cp.y < ICE_WATER_FREEZE_ABYSS_Y || c.chillRatio >= 1 && cp.y < ICE_WATER_Y - 1.65) {
             onFreezeDeath(c);
           }

@@ -387,10 +387,9 @@ async function startClient(): Promise<void> {
       // Dynamic Phase-Aware Camera Director!
       if (phase === 'lobby') {
         localPlayerPos = null;
-        // Gentle scenic orbit in lobby background
-        const orbitAngle = timeSec * 0.14;
-        desiredCamTarget.set(0, 0.5, 0);
-        desiredCamPos.set(Math.sin(orbitAngle) * 14.5, 11.2, Math.cos(orbitAngle) * 14.5);
+        // Comfortable stationary panoramic lobby camera (no auto-orbit)
+        desiredCamTarget.set(0, 0.45, 0);
+        desiredCamPos.set(0, 11.6, 15.2);
       } else if (phase === 'round_intro') {
         localPlayerPos = selfChar?.pos ?? null;
         // Dramatic 3-2-1-FIGHT! swooping zoom-in camera!
@@ -454,6 +453,16 @@ async function startClient(): Promise<void> {
         window.innerWidth,
         window.innerHeight,
         phase === 'lobby' || phase === 'podium_photo'
+      );
+      hud.updateProximityPrompts(
+        selfChar,
+        worldState.characters,
+        worldState.props,
+        currentScheme,
+        camera,
+        window.innerWidth,
+        window.innerHeight,
+        phase === 'lobby' || phase === 'podium_photo' || isSpectating
       );
       lobbyUi.updateLivePhaseHud(
         phase,

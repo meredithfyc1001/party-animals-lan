@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { TEAM_META, WEAPON_SPECS } from '@shared/constants';
-import type { CharacterSnapshot, ControlScheme, MatchPhase } from '@shared/protocol';
-import type { InterpolatedCharacter } from '../net/NetClient';
+import type { CharacterSnapshot, ControlScheme, MatchPhase, WeaponKind } from '@shared/protocol';
+import type { InterpolatedCharacter, InterpolatedProp } from '../net/NetClient';
+
+function isWeaponPropKind(kind: string): kind is WeaponKind {
+  return kind in WEAPON_SPECS;
+}
 
 interface TagElements {
   root: HTMLDivElement;
@@ -38,6 +42,30 @@ const PURE_KB_GUIDE: [string, string][] = [
   ['昏迷挣脱', '狂按 Space'],
 ];
 
+const MOUSE_KB_BAR: [string, string][] = [
+  ['WASD', '移动'],
+  ['Shift', '冲刺'],
+  ['Space', '跳跃/连按爬墙'],
+  ['左键', '挥拳/用道具'],
+  ['按住右键', '抓人/捡道具/扒悬崖'],
+  ['右键+长按左键', '举高蓄力扔'],
+  ['空中E', '飞踢'],
+  ['Q', '头槌'],
+  ['C', '翻滚'],
+];
+
+const PURE_KB_BAR: [string, string][] = [
+  ['WASD', '移动'],
+  ['Shift', '冲刺'],
+  ['Space', '跳跃/连按爬墙'],
+  ['J', '挥拳/用道具'],
+  ['按住I', '抓人/捡道具/扒悬崖'],
+  ['I+长按J', '举高蓄力扔'],
+  ['空中K', '飞踢'],
+  ['L', '头槌'],
+  ['U', '翻滚'],
+];
+
 export class HudOverlay {
   private netStatusEl = document.getElementById('net-status')!;
   private perfPillEl = document.getElementById('perf-pill')!;
@@ -48,6 +76,9 @@ export class HudOverlay {
   private helpPanel = document.getElementById('help-panel')!;
   private helpModeBadge = document.getElementById('help-mode-badge')!;
   private helpGrid = document.getElementById('help-grid')!;
+  private quickControlsBar = document.getElementById('quick-controls-bar')!;
+  private quickControlsList = document.getElementById('quick-controls-list')!;
+  private btnQuickControlsHide = document.getElementById('btn-quick-controls-hide') as HTMLButtonElement;
   private contextBanner = document.getElementById('context-banner')!;
   private hudBottom = document.getElementById('hud-bottom')!;
   private barHp = document.getElementById('bar-hp')!;
@@ -59,7 +90,14 @@ export class HudOverlay {
   private worldOverlay = document.getElementById('world-overlay')!;
 
   private tags = new Map<string, TagElements>();
+  private weaponPromptEl: HTMLDivElement;
+  private koPromptEl: HTMLDivElement;
   private projVec = new THREE.Vector3();
+
+  private controlsBarCollapsed = false;
+  private inMatchHudActive = false;
+  private lastTrackedPhase: MatchPhase = 'lobby';
+  private fightStartMs = 0;
 
   constructor(callbacks: {
     initialMuted?: boolean;
@@ -67,6 +105,17 @@ export class HudOverlay {
     onToggleMute: () => boolean;
     onReturnLobby: () => void;
   }) {
+    // Create pooled 3D proximity interaction prompt bubbles
+    this.weaponPromptEl = document.createElement('div');
+    this.weaponPromptEl.className = 'proximity-prompt proximity-prompt--weapon';
+    this.weaponPromptEl.style.display = 'none';
+    this.worldOverlay.appendChild(this.weaponPromptEl);
+
+    this.koPromptEl = document.createElement('div');
+    this.koPromptEl.className = 'proximity-prompt proximity-prompt--ko';
+    this.koPromptEl.style.display = 'none';
+    this.worldOverlay.appendChild(this.koPromptEl);
+
     this.renderGuide('mouse-keyboard');
     this.renderMuteState(Boolean(callbacks.initialMuted));
 
@@ -85,8 +134,44 @@ export class HudOverlay {
     });
 
     this.btnHelp.addEventListener('click', () => {
-      this.helpPanel.classList.toggle('collapsed');
+      if (this.inMatchHudActive) {
+        this.toggleQuickControlsBar();
+      } else {
+        this.helpPanel.classList.toggle('collapsed');
+      }
     });
+
+    this.btnQuickControlsHide.addEventListener('click', () => {
+      this.toggleQuickControlsBar();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'KeyH' && !e.repeat) {
+        if (this.inMatchHudActive) {
+          this.toggleQuickControlsBar();
+        } else {
+          this.helpPanel.classList.toggle('collapsed');
+        }
+      }
+    });
+  }
+
+  private toggleQuickControlsBar(): void {
+    this.controlsBarCollapsed = !this.controlsBarCollapsed;
+    this.syncQuickControlsVisibility();
+  }
+
+  private syncQuickControlsVisibility(): void {
+    const showBar = this.inMatchHudActive && !this.controlsBarCollapsed;
+    this.quickControlsBar.classList.toggle('hidden', !showBar);
+    this.hudBottom.classList.toggle('has-controls-bar', showBar);
+    this.contextBanner.classList.toggle('has-controls-bar', showBar);
+    if (this.inMatchHudActive) {
+      this.btnHelp.textContent = this.controlsBarCollapsed ? '⌨️ 展开键位 [H]' : '⌨️ 收起键位 [H]';
+    } else {
+      this.btnHelp.textContent = '⌨️ 键位栏 [H]';
+    }
   }
 
   private renderMuteState(muted: boolean): void {
@@ -103,6 +188,14 @@ export class HudOverlay {
       .map(
         ([label, key]) =>
           `<div class="help-item"><span>${label}</span><span class="k">${key}</span></div>`
+      )
+      .join('');
+
+    const barItems = isMouse ? MOUSE_KB_BAR : PURE_KB_BAR;
+    this.quickControlsList.innerHTML = barItems
+      .map(
+        ([key, label]) =>
+          `<div class="qc-chip"><kbd>${key}</kbd><span>${label}</span></div>`
       )
       .join('');
   }
@@ -130,15 +223,28 @@ export class HudOverlay {
     scheme: ControlScheme,
     phase: MatchPhase
   ): void {
+    if (phase !== this.lastTrackedPhase) {
+      if (phase === 'fighting') {
+        this.fightStartMs = performance.now();
+      }
+      if (phase === 'round_intro') {
+        this.helpPanel.classList.add('collapsed');
+      }
+      this.lastTrackedPhase = phase;
+    }
+
     const showVitals =
       Boolean(self) &&
       (phase === 'round_intro' || phase === 'fighting' || phase === 'podium_brawl') &&
       self?.action !== 'dead';
 
+    this.inMatchHudActive = showVitals;
     this.hudBottom.classList.toggle('hidden', !showVitals);
+    this.syncQuickControlsVisibility();
 
     if (!self || !showVitals) {
       this.contextBanner.classList.add('hidden');
+      this.contextBanner.classList.remove('is-gentle');
       return;
     }
 
@@ -150,8 +256,12 @@ export class HudOverlay {
     this.numStamina.textContent = String(self.stamina);
     this.numDizzy.textContent = String(self.dizzy);
 
+    const punchKey = scheme === 'mouse-keyboard' ? '左键' : 'J';
+    const grabKey = scheme === 'mouse-keyboard' ? '右键' : 'I';
+
     // Contextual action prompts (Phase 3 statuses & weapons included!)
     let prompt = '';
+    let isGentle = false;
     if (self.frozenTimer > 0) {
       prompt = `🧊 已被冻成冰块 (${self.frozenTimer.toFixed(1)}s)！小心被一推就滑下深渊！`;
     } else if (self.tasedTimer > 0) {
@@ -176,9 +286,9 @@ export class HudOverlay {
       const key = scheme === 'mouse-keyboard' ? '松开左键' : '松开 J';
       prompt = `💪 举过头顶蓄力 ${pct}%！${key} 扔下悬崖！`;
     } else if (self.plungerVictimId) {
-      prompt = '🪠 马桶搋子吸住对手啦！拽着木柄把人一路拖下悬崖！';
+      prompt = '🪠 马桶搋子吸住对手啦！拽着木柄把人平稳拖向悬崖！';
     } else if (self.hulkTimer > 0) {
-      prompt = `☕ 冰美式大力士 Buff (${self.hulkTimer.toFixed(1)}s)！体型+15% · 双倍击飞冲量！`;
+      prompt = `☕ 冰美式大力士 Buff (${self.hulkTimer.toFixed(1)}s)！体型+15% · 1.35x 强力击退！`;
     } else if (self.heldWeaponKind) {
       const spec = WEAPON_SPECS[self.heldWeaponKind];
       const useKey = scheme === 'mouse-keyboard' ? '左键使用' : 'J使用';
@@ -191,13 +301,114 @@ export class HudOverlay {
       prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
     } else if (self.immuneTimer > 0) {
       prompt = `🛡️ 苏醒免晕保护 (${self.immuneTimer.toFixed(1)}s)`;
+    } else if (phase === 'round_intro') {
+      isGentle = true;
+      prompt = `💡 新手贴士：先用 [${punchKey}] 打晕对手，再按住 [${grabKey}] 抓起 + 长按 [${punchKey}] 扔下悬崖！`;
+    } else if (phase === 'fighting' && performance.now() - this.fightStartMs < 9000) {
+      isGentle = true;
+      prompt = `💡 靠近地上道具按 [${grabKey}] 拾取，打晕对手后按住 [${grabKey}] 举起扔出场！（按 H 收起键位栏）`;
     }
 
     if (prompt) {
       this.contextBanner.textContent = prompt;
+      this.contextBanner.classList.toggle('is-gentle', isGentle);
       this.contextBanner.classList.remove('hidden');
     } else {
       this.contextBanner.classList.add('hidden');
+      this.contextBanner.classList.remove('is-gentle');
+    }
+  }
+
+  updateProximityPrompts(
+    selfChar: InterpolatedCharacter | null,
+    characters: InterpolatedCharacter[],
+    props: InterpolatedProp[],
+    scheme: ControlScheme,
+    camera: THREE.Camera,
+    vw: number,
+    vh: number,
+    hideAll = false
+  ): void {
+    const canInteract =
+      !hideAll &&
+      Boolean(selfChar) &&
+      selfChar!.snap.action !== 'dead' &&
+      selfChar!.snap.action !== 'ko' &&
+      selfChar!.snap.action !== 'frozen' &&
+      selfChar!.snap.action !== 'tased' &&
+      !selfChar!.snap.heldWeaponKind &&
+      selfChar!.snap.grabKind === 'none';
+
+    if (!canInteract || !selfChar) {
+      this.weaponPromptEl.style.display = 'none';
+      this.koPromptEl.style.display = 'none';
+      return;
+    }
+
+    const grabKey = scheme === 'mouse-keyboard' ? '右键' : 'I';
+    const punchKey = scheme === 'mouse-keyboard' ? '左键' : 'J';
+
+    // 1. Closest pickupable ground weapon
+    let bestWeapon: InterpolatedProp | null = null;
+    let bestWeaponDist = 2.65;
+    for (const prop of props) {
+      if (!isWeaponPropKind(prop.kind)) continue;
+      if (prop.heldById || prop.attachedToId === selfChar.id) continue;
+      const dy = Math.abs(prop.pos.y - selfChar.pos.y);
+      if (dy > 1.8) continue;
+      const d = Math.hypot(prop.pos.x - selfChar.pos.x, prop.pos.z - selfChar.pos.z);
+      if (d < bestWeaponDist) {
+        bestWeaponDist = d;
+        bestWeapon = prop;
+      }
+    }
+
+    if (bestWeapon && isWeaponPropKind(bestWeapon.kind)) {
+      this.projVec.set(bestWeapon.pos.x, bestWeapon.pos.y + 0.88, bestWeapon.pos.z).project(camera);
+      if (this.projVec.z <= 1) {
+        const sx = (this.projVec.x * 0.5 + 0.5) * vw;
+        const sy = (-this.projVec.y * 0.5 + 0.5) * vh;
+        const spec = WEAPON_SPECS[bestWeapon.kind];
+        this.weaponPromptEl.style.display = 'flex';
+        this.weaponPromptEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+        this.weaponPromptEl.classList.toggle('in-range', bestWeaponDist <= 1.85);
+        this.weaponPromptEl.innerHTML = `按 <kbd>${grabKey}</kbd> 拾取 <strong>${spec.emoji}${spec.name}</strong>`;
+      } else {
+        this.weaponPromptEl.style.display = 'none';
+      }
+    } else {
+      this.weaponPromptEl.style.display = 'none';
+    }
+
+    // 2. Closest KO'd / stunned opponent to grab & throw
+    let bestKo: InterpolatedCharacter | null = null;
+    let bestKoDist = 2.9;
+    for (const ch of characters) {
+      if (ch.id === selfChar.id || ch.snap.action === 'dead') continue;
+      if (ch.snap.action !== 'ko' && ch.snap.action !== 'whiff_stun') continue;
+      const dy = Math.abs(ch.pos.y - selfChar.pos.y);
+      if (dy > 2.0) continue;
+      const d = Math.hypot(ch.pos.x - selfChar.pos.x, ch.pos.z - selfChar.pos.z);
+      if (d < bestKoDist) {
+        bestKoDist = d;
+        bestKo = ch;
+      }
+    }
+
+    if (bestKo) {
+      this.projVec.set(bestKo.pos.x, bestKo.pos.y + 1.95, bestKo.pos.z).project(camera);
+      if (this.projVec.z <= 1) {
+        const sx = (this.projVec.x * 0.5 + 0.5) * vw;
+        const sy = (-this.projVec.y * 0.5 + 0.5) * vh;
+        this.koPromptEl.style.display = 'flex';
+        this.koPromptEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+        this.koPromptEl.classList.toggle('in-range', bestKoDist <= 1.65);
+        this.koPromptEl.innerHTML = `按住 <kbd>${grabKey}</kbd> 抓起 → 长按 <kbd>${punchKey}</kbd> 扔出场！`;
+      } else {
+        this.koPromptEl.style.display = 'none';
+      }
+    } else {
+      this.koPromptEl.style.display = 'none';
     }
   }
 

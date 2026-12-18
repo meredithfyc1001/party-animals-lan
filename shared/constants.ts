@@ -18,22 +18,22 @@ export const CHAR_HEAD_RADIUS = 0.34;
 export const CHAR_HEAD_OFFSET_Y = 0.54;
 export const CHAR_HAND_RADIUS = 0.15;
 export const CHAR_STAND_HEIGHT = 0.74; // Target torso COM Y when standing on y=0
-export const CHAR_MASS = 10.0;
+export const CHAR_MASS = 18.0;
 
-// Upright PD controller (Active Ragdoll spring balance)
-export const UPRIGHT_KP = 190.0;
-export const UPRIGHT_KD = 24.0;
-export const YAW_KP = 95.0;
-export const YAW_KD = 14.0;
+// Upright PD controller (Active Ragdoll spring balance, calibrated for 18kg hefty feel)
+export const UPRIGHT_KP = 345.0;
+export const UPRIGHT_KD = 44.0;
+export const YAW_KP = 170.0;
+export const YAW_KD = 25.0;
 export const WALK_WOBBLE_AMPLITUDE = 0.18; // Natural playful sway angle in radians
 export const WALK_WOBBLE_FREQ = 11.0;
 
 // Movement
 export const WALK_SPEED = 5.4;
 export const SPRINT_SPEED = 8.3;
-export const MOVE_ACCEL = 42.0;
-export const AIR_CONTROL = 0.38;
-export const JUMP_SPEED = 7.6;
+export const MOVE_ACCEL = 50.0;
+export const AIR_CONTROL = 0.42;
+export const JUMP_SPEED = 8.0;
 export const JUMP_COOLDOWN = 0.34;
 
 // Core stats
@@ -58,13 +58,13 @@ export const KO_MAX_DURATION = 6.0;
 export const KO_MASH_REDUCTION = 0.22;
 export const KO_WAKE_IMMUNITY = 2.0;
 
-// Combat moves
+// Combat moves (calibrated for 18kg hefty feel: KO first, then lift & throw off!)
 export const PUNCH_COOLDOWN = 0.30;
 export const PUNCH_WINDUP = 0.05;
 export const PUNCH_ACTIVE = 0.14;
 export const PUNCH_DAMAGE = 6;
 export const PUNCH_DIZZY = 24;
-export const PUNCH_IMPULSE = 78;
+export const PUNCH_IMPULSE = 62;
 export const PUNCH_RANGE = 1.28;
 export const PUNCH_HEADSHOT_CRIT_CHANCE = 0.45;
 export const PUNCH_HEADSHOT_MULT = 1.75;
@@ -73,7 +73,7 @@ export const GROUND_KICK_COOLDOWN = 0.48;
 export const GROUND_KICK_STAMINA = 10;
 export const GROUND_KICK_DAMAGE = 8;
 export const GROUND_KICK_DIZZY = 28;
-export const GROUND_KICK_IMPULSE = 105;
+export const GROUND_KICK_IMPULSE = 82;
 export const GROUND_KICK_RANGE = 1.42;
 
 export const DROPKICK_COOLDOWN = 0.95;
@@ -83,7 +83,7 @@ export const DROPKICK_LAUNCH_UP = 2.6;
 export const DROPKICK_ACTIVE = 0.42;
 export const DROPKICK_DAMAGE = 14;
 export const DROPKICK_DIZZY = 58;
-export const DROPKICK_HIT_IMPULSE = 195;
+export const DROPKICK_HIT_IMPULSE = 132;
 export const DROPKICK_WHIFF_STUN = 1.0; // Self flop ragdoll stun if dropkick misses
 
 export const HEADBUTT_COOLDOWN = 0.65;
@@ -92,7 +92,7 @@ export const HEADBUTT_LUNGE = 7.4;
 export const HEADBUTT_ACTIVE = 0.20;
 export const HEADBUTT_DAMAGE = 10;
 export const HEADBUTT_DIZZY = 42;
-export const HEADBUTT_IMPULSE = 125;
+export const HEADBUTT_IMPULSE = 95;
 export const HEADBUTT_RANGE = 1.32;
 
 export const ROLL_COOLDOWN = 0.75;
@@ -107,8 +107,13 @@ export const LEDGE_GRAB_MIN_Y = -2.2;
 export const LEDGE_GRAB_MAX_Y = 0.55;
 export const CLIMB_MASH_REQUIRED = 3; // 3 quick space presses to mantle over ledge
 export const THROW_CHARGE_MAX = 1.0;
-export const THROW_IMPULSE_MIN = 110;
-export const THROW_IMPULSE_MAX = 240;
+export const THROW_IMPULSE_MIN = 115;
+export const THROW_IMPULSE_MAX = 215;
+
+// Knockback velocity safety clamps (prevent single-hit cross-arena launches)
+export const MAX_KNOCKBACK_HORIZ_NORMAL = 7.0;
+export const MAX_KNOCKBACK_HORIZ_HEAVY = 9.8;
+export const MAX_KNOCKBACK_VERT = 5.8;
 
 // Collision groups (16-bit membership << 16 | 16-bit filter)
 export const GROUP_WORLD = 0x0001;
@@ -137,14 +142,14 @@ export const PODIUM_BRAWL_DURATION = 5.0; // 5s live brawl before shutter snaps!
 export const SPECTATOR_THROW_COOLDOWN = 5.0;
 export const BOMB_FUSE_TIME = 2.2;
 export const BOMB_BLAST_RADIUS = 3.4;
-export const BOMB_BLAST_IMPULSE = 235;
-export const BOMB_BLAST_UP_IMPULSE = 95;
+export const BOMB_BLAST_IMPULSE = 158;
+export const BOMB_BLAST_UP_IMPULSE = 72;
 export const BOMB_BLAST_DAMAGE = 18;
 export const BOMB_BLAST_DIZZY = 85;
 export const BANANA_LIFETIME = 16.0;
 export const BANANA_SLIP_STUN = 1.35;
 export const SALTED_FISH_LIFETIME = 7.5;
-export const SALTED_FISH_IMPULSE = 195;
+export const SALTED_FISH_IMPULSE = 138;
 
 export interface TeamMeta {
   id: number;
@@ -225,7 +230,7 @@ export const OFFICE_SHREDDER_Y = -4.8;
 export const DESK_FAN_IDLE_DUR = 5.5;
 export const DESK_FAN_WINDUP_DUR = 1.6;
 export const DESK_FAN_BLOW_DUR = 5.5;
-export const DESK_FAN_PUSH_FORCE = 165.0; // Strong wind acceleration across desk
+export const DESK_FAN_PUSH_FORCE = 265.0; // Strong wind acceleration across desk (calibrated for 18kg)
 export const DESK_FAN_MAX_OSC = 0.52; // ~30 deg oscillation
 
 export const COFFEE_FIRST_DELAY = 4.5;
@@ -235,7 +240,7 @@ export const COFFEE_ACTIVE_DUR = 13.0;
 export const COFFEE_RADIUS = 1.45;
 export const COFFEE_SCALD_DAMAGE = 10;
 export const COFFEE_SCALD_DIZZY = 18;
-export const COFFEE_SCALD_BOUNCE_Y = 105;
+export const COFFEE_SCALD_BOUNCE_Y = 88;
 
 export const TOMATO_FIRST_DELAY = 9.5;
 export const TOMATO_INTERVAL = 14.0;
@@ -243,7 +248,7 @@ export const TOMATO_WARNING_DUR = 2.1;
 export const TOMATO_RADIUS = 0.74;
 export const TOMATO_LENGTH = 1.75;
 export const TOMATO_SPEED = 11.2;
-export const TOMATO_KNOCKBACK = 225;
+export const TOMATO_KNOCKBACK = 145;
 
 // Airdrop & 9 Weapons System
 export const AIRDROP_FIRST_DELAY = 3.0;
@@ -255,7 +260,7 @@ export const TASER_DURATION = 2.5;
 export const FREEZE_GUN_DURATION = 3.0;
 export const HULK_BUFF_DURATION = 6.0;
 export const HULK_SCALE = 1.15;
-export const HULK_IMPULSE_MULT = 2.0;
+export const HULK_IMPULSE_MULT = 1.35;
 export const PLUNGER_ATTACH_DURATION = 4.6;
 export const BOMB_WEAPON_FUSE = 3.0;
 
@@ -294,17 +299,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '⌨️',
     category: 'melee',
     twoHanded: true,
-    mass: 5.5,
+    mass: 0.65,
     speedMult: 0.85,
     radius: 0.48,
     cooldown: 0.72,
     range: 1.85,
     damage: 14,
-    dizzy: 70,
-    impulse: 220,
-    upImpulse: 78,
+    dizzy: 72,
+    impulse: 112,
+    upImpulse: 44,
     maxAmmo: 6,
-    throwImpulseMult: 0.82,
+    throwImpulseMult: 0.85,
   },
   frying_pan: {
     kind: 'frying_pan',
@@ -312,15 +317,15 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '🍳',
     category: 'melee',
     twoHanded: false,
-    mass: 4.0,
+    mass: 0.55,
     speedMult: 0.93,
     radius: 0.4,
     cooldown: 0.56,
     range: 1.62,
     damage: 13,
-    dizzy: 62, // 72% crit rate bumps dizzy to 105 -> instant one-pan KO!
-    impulse: 155,
-    upImpulse: 52,
+    dizzy: 66, // 72% crit rate bumps dizzy to 105 -> instant one-pan KO!
+    impulse: 86,
+    upImpulse: 34,
     maxAmmo: 6,
     throwImpulseMult: 0.92,
   },
@@ -330,17 +335,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '🪠',
     category: 'melee',
     twoHanded: false,
-    mass: 2.2,
+    mass: 0.35,
     speedMult: 0.97,
     radius: 0.36,
     cooldown: 0.46,
     range: 1.72,
     damage: 4,
-    dizzy: 16,
-    impulse: 45,
-    upImpulse: 18,
+    dizzy: 18,
+    impulse: 42,
+    upImpulse: 12,
     maxAmmo: 5,
-    throwImpulseMult: 1.05,
+    throwImpulseMult: 1.02,
   },
   salted_fish: {
     kind: 'salted_fish',
@@ -348,17 +353,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '🐟',
     category: 'melee',
     twoHanded: false,
-    mass: 1.8,
+    mass: 0.40,
     speedMult: 1.0,
     radius: 0.42,
     cooldown: 0.28,
     range: 1.68,
     damage: 3,
-    dizzy: 26,
-    impulse: 245,
-    upImpulse: 88,
+    dizzy: 30,
+    impulse: 138,
+    upImpulse: 52,
     maxAmmo: 8,
-    throwImpulseMult: 1.12,
+    throwImpulseMult: 1.08,
   },
   taser: {
     kind: 'taser',
@@ -366,17 +371,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '⚡',
     category: 'ranged',
     twoHanded: false,
-    mass: 2.0,
+    mass: 0.35,
     speedMult: 0.97,
     radius: 0.32,
     cooldown: 0.85,
     range: 10.5,
     damage: 6,
     dizzy: 34,
-    impulse: 52,
-    upImpulse: 22,
+    impulse: 45,
+    upImpulse: 16,
     maxAmmo: 3,
-    throwImpulseMult: 1.05,
+    throwImpulseMult: 1.02,
   },
   freeze_gun: {
     kind: 'freeze_gun',
@@ -384,17 +389,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '🧊',
     category: 'ranged',
     twoHanded: true,
-    mass: 4.2,
+    mass: 0.55,
     speedMult: 0.9,
     radius: 0.44,
     cooldown: 0.95,
     range: 10.5,
     damage: 5,
     dizzy: 18,
-    impulse: 40,
-    upImpulse: 14,
+    impulse: 38,
+    upImpulse: 12,
     maxAmmo: 3,
-    throwImpulseMult: 0.88,
+    throwImpulseMult: 0.9,
   },
   banana: {
     kind: 'banana',
@@ -402,17 +407,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '🍌',
     category: 'trap',
     twoHanded: false,
-    mass: 1.0,
+    mass: 0.30,
     speedMult: 1.0,
     radius: 0.32,
     cooldown: 0.35,
     range: 1.0,
     damage: 0,
-    dizzy: 15,
-    impulse: 95,
-    upImpulse: 58,
+    dizzy: 18,
+    impulse: 65,
+    upImpulse: 36,
     maxAmmo: 1,
-    throwImpulseMult: 1.15,
+    throwImpulseMult: 1.1,
   },
   bomb: {
     kind: 'bomb',
@@ -420,17 +425,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '💣',
     category: 'bomb',
     twoHanded: false,
-    mass: 3.0,
+    mass: 0.60,
     speedMult: 0.95,
     radius: 0.36,
     cooldown: 0.35,
     range: 1.0,
     damage: 22,
     dizzy: 90,
-    impulse: 260,
-    upImpulse: 105,
+    impulse: 158,
+    upImpulse: 72,
     maxAmmo: 1,
-    throwImpulseMult: 1.08,
+    throwImpulseMult: 1.05,
   },
   americano: {
     kind: 'americano',
@@ -438,17 +443,17 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     emoji: '☕',
     category: 'consumable',
     twoHanded: false,
-    mass: 1.4,
+    mass: 0.32,
     speedMult: 1.0,
     radius: 0.28,
     cooldown: 0.4,
     range: 1.0,
     damage: 6,
     dizzy: 25,
-    impulse: 80,
-    upImpulse: 35,
+    impulse: 65,
+    upImpulse: 26,
     maxAmmo: 1,
-    throwImpulseMult: 1.15,
+    throwImpulseMult: 1.1,
   },
 };
 

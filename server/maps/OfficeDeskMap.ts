@@ -331,9 +331,9 @@ export class OfficeDeskMap {
         if (perp <= 1.85 + along * 0.34) {
           p.body.applyImpulse(
             {
-              x: windDirX * 36 * this.fanStrength * dt,
-              y: 2 * dt,
-              z: windDirZ * 36 * this.fanStrength * dt,
+              x: windDirX * 7.5 * this.fanStrength * dt,
+              y: 0.6 * dt,
+              z: windDirZ * 7.5 * this.fanStrength * dt,
             },
             true
           );
@@ -388,7 +388,7 @@ export class OfficeDeskMap {
               c,
               COFFEE_SCALD_DAMAGE,
               COFFEE_SCALD_DIZZY,
-              { x: nx * 68, y: COFFEE_SCALD_BOUNCE_Y, z: nz * 68 },
+              { x: nx * 58, y: COFFEE_SCALD_BOUNCE_Y, z: nz * 58 },
               'coffee_scald',
               '☕ 好烫！烫脚！',
               false
@@ -481,7 +481,7 @@ export class OfficeDeskMap {
             c,
             14,
             56,
-            { x: ix, y: 82, z: iz },
+            { x: ix, y: 66, z: iz },
             'tomato_smash',
             '🍅 番茄钟碾压!',
             true
@@ -496,7 +496,7 @@ export class OfficeDeskMap {
         const dist = Math.hypot(pp.x - this.tomatoPos.x, pp.z - this.tomatoPos.z);
         if (dist < TOMATO_LENGTH * 0.5 + p.radius + 0.3 && pp.y < 1.8) {
           p.body.applyImpulse(
-            { x: this.tomatoDirX * 26, y: 14, z: this.tomatoDirZ * 26 },
+            { x: this.tomatoDirX * 4.5, y: 2.2, z: this.tomatoDirZ * 4.5 },
             true
           );
         }

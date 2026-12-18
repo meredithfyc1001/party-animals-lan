@@ -37,7 +37,7 @@
         </button>
         <button class="toy-btn btn-mute-prominent" id="btn-mute" title="点击开关游戏音效">🔊 音效开</button>
         <button class="toy-btn hidden" id="btn-back-lobby-top" title="房主返回大厅">🏠 返回大厅</button>
-        <button class="toy-btn" id="btn-help" title="展开/收起操作指南">📖 招式表</button>
+        <button class="toy-btn" id="btn-help" title="展开/收起底部操作栏与招式表 (快捷键 H)">⌨️ 键位栏 [H]</button>
       </div>
 
       <!-- Collapsible Move Guide -->
@@ -60,6 +60,12 @@
 
       <!-- Center Context Action Banner -->
       <div class="context-banner hidden" id="context-banner"></div>
+
+      <!-- Always-Visible In-Match Visual Keycap Quick-Controls Bar (toggle with H or top-right button) -->
+      <div class="quick-controls-bar hidden" id="quick-controls-bar">
+        <div class="quick-controls-list" id="quick-controls-list"></div>
+        <button class="quick-controls-toggle" id="btn-quick-controls-hide" title="按 H 可随时收起/展开">收起 [H]</button>
+      </div>
 
       <!-- Bottom-Center Player Vitals Cluster (hidden in lobby / spectator / photo) -->
       <div class="hud-bottom hidden" id="hud-bottom">
@@ -215,6 +221,36 @@
                 <div class="lobby-hint" id="lobby-hint">支持 2~8 角色同场，随时添加 AI 猛兽开战！</div>
               </div>
             </div>
+
+            <!-- Onboarding 10-Second 3-Step Quickstart Strip -->
+            <div class="onboarding-steps-strip" id="onboarding-steps-strip">
+              <div class="onboarding-strip-badge">📖 新手 10 秒上手</div>
+              <div class="onboarding-steps-row">
+                <div class="onboarding-step-card">
+                  <span class="onboarding-step-num">①</span>
+                  <div class="onboarding-step-text">
+                    <div class="onboarding-step-title">🥊 挥拳/道具攒满眩晕打晕对手</div>
+                    <div class="onboarding-step-sub">左键连击或右键捡空投道具拍晕</div>
+                  </div>
+                </div>
+                <span class="onboarding-step-arrow">➜</span>
+                <div class="onboarding-step-card">
+                  <span class="onboarding-step-num">②</span>
+                  <div class="onboarding-step-text">
+                    <div class="onboarding-step-title">💪 按住右键抓住 + 长按左键举高扔下悬崖</div>
+                    <div class="onboarding-step-sub">蓄力松开左键，把晕倒对手丢出场外</div>
+                  </div>
+                </div>
+                <span class="onboarding-step-arrow">➜</span>
+                <div class="onboarding-step-card">
+                  <span class="onboarding-step-num">③</span>
+                  <div class="onboarding-step-text">
+                    <div class="onboarding-step-title">🧗 掉下边缘按住右键扒边 + 狂按空格爬回场内</div>
+                    <div class="onboarding-step-sub">悬崖边绝地求生，反杀逆转夺冠</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- TAB 2 & 3: Interactive 3D Wardrobe & 3D Gacha Studio -->
@@ -223,7 +259,8 @@
             <div class="studio-stage-col">
               <div class="showcase-frame">
                 <canvas id="showcase-canvas"></canvas>
-                <div class="showcase-badge" id="showcase-badge">🖱️ 拖动 360° 旋转查看萌宠</div>
+                <button class="showcase-reset-btn" id="btn-showcase-reset" title="回正正面视角 (也可双击画布)">↺ 回正</button>
+                <div class="showcase-badge" id="showcase-badge">🖱️ 左右拖拽旋转 · 双击或点左上角回正</div>
                 <div class="showcase-biscuits-chip" id="studio-biscuits-chip">🍪 300</div>
               </div>
 

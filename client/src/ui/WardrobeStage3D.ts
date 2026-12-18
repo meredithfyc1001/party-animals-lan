@@ -44,7 +44,8 @@ export class WardrobeStage3D {
   private accentColor = '#FF9F1C';
   private previewExpr: FacialExpression = 'normal';
   private previewRunning = false;
-  private turntableYaw = 0.25;
+  private turntableYaw = 0;
+  private targetTurntableYaw: number | null = null;
   private dragging = false;
   private lastPointerX = 0;
   private bounceImpulse = 0;
@@ -240,6 +241,7 @@ export class WardrobeStage3D {
         return;
       }
       this.dragging = true;
+      this.targetTurntableYaw = null;
       this.lastPointerX = e.clientX;
       this.canvas.setPointerCapture(e.pointerId);
     });
@@ -251,11 +253,26 @@ export class WardrobeStage3D {
       this.turntableYaw += dx * 0.013;
     });
 
+    this.canvas.addEventListener('dblclick', () => {
+      if (this.mode === 'wardrobe') {
+        this.resetView();
+      }
+    });
+
     const endDrag = () => {
       this.dragging = false;
     };
     this.canvas.addEventListener('pointerup', endDrag);
     this.canvas.addEventListener('pointercancel', endDrag);
+  }
+
+  /** Smoothly rotate pedestal to front (0) or back (PI) view — never auto-spins continuously */
+  setTargetView(view: 'front' | 'back'): void {
+    this.targetTurntableYaw = view === 'back' ? Math.PI : 0;
+  }
+
+  resetView(): void {
+    this.setTargetView('front');
   }
 
   setMode(mode: ShowcaseMode): void {
@@ -279,6 +296,8 @@ export class WardrobeStage3D {
       this.camera.position.set(0, 1.38, 3.85);
       this.camera.lookAt(0, 0.72, 0);
       this.ensureAnimalRig();
+      this.turntableYaw = 0;
+      this.targetTurntableYaw = null;
     } else if (mode === 'gacha') {
       this.camera.position.set(0, 1.55, 4.55);
       this.camera.lookAt(0, 1.28, 0);
@@ -299,6 +318,7 @@ export class WardrobeStage3D {
     if (this.mode === 'wardrobe') {
       if (speciesChanged) {
         this.rebuildAnimalRig();
+        this.setTargetView('front');
       } else {
         this.animalRig?.applyLoadout(this.currentLoadout);
       }
@@ -379,8 +399,16 @@ export class WardrobeStage3D {
     const t = nowMs / 1000;
 
     if (this.mode === 'wardrobe') {
-      if (!this.dragging) {
-        this.turntableYaw += dt * 0.48;
+      if (!this.dragging && this.targetTurntableYaw !== null) {
+        let diff = this.targetTurntableYaw - this.turntableYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) < 0.002) {
+          this.turntableYaw = this.targetTurntableYaw;
+          this.targetTurntableYaw = null;
+        } else {
+          this.turntableYaw += diff * (1 - Math.exp(-9.5 * dt));
+        }
       }
       this.turntablePivot.rotation.y = this.turntableYaw;
 

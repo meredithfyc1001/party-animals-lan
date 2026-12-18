@@ -305,33 +305,41 @@ export class WeaponSystem {
             // Overstretched -> pop off!
             this.detachPlunger(host, prop, true);
           } else {
-            // Strong funny tug force dragging victim right behind/in front of holder!
+            // Single smooth grounded horizontal tow (NO stacked Rapier spring joint, NO upward sky-lift!)
             const fwd = forwardFromYaw(holder.yaw);
-            const desiredVictim: Vec3 = {
-              x: hp.x + fwd.x * 1.15,
-              y: hp.y + 0.16,
-              z: hp.z + fwd.z * 1.15,
-            };
+            const desiredX = hp.x + fwd.x * 1.15;
+            const desiredZ = hp.z + fwd.z * 1.15;
             const vlv = victim.body.linvel();
-            const hulkMult = holder.hulkTimer > 0 ? 1.55 : 1.0;
+            const hulkMult = holder.hulkTimer > 0 ? 1.25 : 1.0;
+            const pullX = clamp(((desiredX - vp.x) * 165 - vlv.x * 22) * hulkMult, -220, 220);
+            const pullZ = clamp(((desiredZ - vp.z) * 165 - vlv.z * 22) * hulkMult, -220, 220);
             victim.body.applyImpulse(
               {
-                x: ((desiredVictim.x - vp.x) * 240 - vlv.x * 12) * hulkMult * dt,
-                y: ((desiredVictim.y - vp.y) * 70 - vlv.y * 6 + 24) * dt,
-                z: ((desiredVictim.z - vp.z) * 240 - vlv.z * 12) * hulkMult * dt,
+                x: pullX * dt,
+                y: 0,
+                z: pullZ * dt,
               },
               true
             );
+            // Clamp towed victim velocity to prevent any spring-like runaway launch
+            const afterV = victim.body.linvel();
+            const afterH = Math.hypot(afterV.x, afterV.z);
+            if (afterH > 6.4 || afterV.y > 2.8) {
+              const s = afterH > 6.4 ? 6.4 / afterH : 1;
+              victim.body.setLinvel(
+                { x: afterV.x * s, y: Math.min(afterV.y, 2.8), z: afterV.z * s },
+                true
+              );
+            }
             // Light equal-and-opposite pull resistance on holder
             holder.body.applyImpulse(
               {
-                x: (vp.x - desiredVictim.x) * 8 * dt,
+                x: clamp((vp.x - desiredX) * 18, -32, 32) * dt,
                 y: 0,
-                z: (vp.z - desiredVictim.z) * 8 * dt,
+                z: clamp((vp.z - desiredZ) * 18, -32, 32) * dt,
               },
               true
             );
-            // Keep pointer from unused lint warning
             void pp;
             void plv;
           }
@@ -460,7 +468,12 @@ export class WeaponSystem {
     return true;
   }
 
-  dropWeapon(host: WeaponHostBridge, c: CharacterEntity, tossVel?: Vec3): PropEntity | null {
+  dropWeapon(
+    host: WeaponHostBridge,
+    c: CharacterEntity,
+    tossVel?: Vec3,
+    customPos?: Vec3
+  ): PropEntity | null {
     if (!c.heldWeaponId) return null;
     const prop = host.props.get(c.heldWeaponId);
     c.heldWeaponId = null;
@@ -477,6 +490,19 @@ export class WeaponSystem {
     if (!prop) return null;
     prop.heldById = null;
 
+    // Position safely outside character torso/head collider BEFORE re-enabling collisions
+    // to completely prevent overlap-penetration explosion!
+    const fwd = forwardFromYaw(c.yaw);
+    const cp = c.body.translation();
+    const safeDist = CHAR_TORSO_RADIUS + Math.max(0.42, prop.radius) + 0.3;
+    const dropPos: Vec3 = customPos ?? {
+      x: cp.x + fwd.x * safeDist,
+      y: cp.y + 0.36,
+      z: cp.z + fwd.z * safeDist,
+    };
+    prop.body.setTranslation(dropPos, true);
+    prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+
     // Restore full physical world+character+prop collisions & gravity
     const groups = makeCollisionGroups(
       GROUP_PROP,
@@ -491,10 +517,7 @@ export class WeaponSystem {
     if (tossVel) {
       prop.body.setLinvel(tossVel, true);
     } else {
-      const fwd = forwardFromYaw(c.yaw);
-      const cp = c.body.translation();
-      prop.body.setTranslation({ x: cp.x + fwd.x * 0.72, y: cp.y + 0.3, z: cp.z + fwd.z * 0.72 }, true);
-      prop.body.setLinvel({ x: fwd.x * 2.2, y: 2.0, z: fwd.z * 2.2 }, true);
+      prop.body.setLinvel({ x: fwd.x * 2.0, y: 1.5, z: fwd.z * 2.0 }, true);
     }
     return prop;
   }
@@ -512,19 +535,29 @@ export class WeaponSystem {
     const spec = WEAPON_SPECS[prop.kind];
     const fwd = forwardFromYaw(c.yaw);
     const cp = c.body.translation();
-    const hulkMult = c.hulkTimer > 0 ? 1.45 : 1.0;
-    const speed = (10.5 + charge * 10.5) * spec.throwImpulseMult * hulkMult;
-    const up = (3.4 + charge * 3.8) * spec.throwImpulseMult;
+    const hulkMult = c.hulkTimer > 0 ? 1.2 : 1.0;
+    const speed = (9.5 + charge * 7.5) * spec.throwImpulseMult * hulkMult;
+    const up = (3.0 + charge * 3.0) * spec.throwImpulseMult;
+    const safeDist = CHAR_TORSO_RADIUS + Math.max(0.45, prop.radius) + 0.34;
+    const spawnPos: Vec3 = {
+      x: cp.x + fwd.x * safeDist,
+      y: cp.y + 0.72,
+      z: cp.z + fwd.z * safeDist,
+    };
 
-    const dropped = this.dropWeapon(host, c, {
-      x: fwd.x * speed,
-      y: up,
-      z: fwd.z * speed,
-    });
+    const dropped = this.dropWeapon(
+      host,
+      c,
+      {
+        x: fwd.x * speed,
+        y: up,
+        z: fwd.z * speed,
+      },
+      spawnPos
+    );
     if (!dropped) return;
 
-    dropped.body.setTranslation({ x: cp.x + fwd.x * 0.85, y: cp.y + 0.75, z: cp.z + fwd.z * 0.85 }, true);
-    dropped.body.setAngvel({ x: fwd.z * 11, y: 6, z: -fwd.x * 11 }, true);
+    dropped.body.setAngvel({ x: fwd.z * 10, y: 5, z: -fwd.x * 10 }, true);
     dropped.thrownById = c.id;
     dropped.ownerId = c.id;
     dropped.thrownTimer = 2.6;
@@ -541,7 +574,7 @@ export class WeaponSystem {
     }
 
     // Slight throw recoil
-    c.body.applyImpulse({ x: -fwd.x * 18, y: 4, z: -fwd.z * 18 }, true);
+    c.body.applyImpulse({ x: -fwd.x * 22, y: 4, z: -fwd.z * 22 }, true);
     host.emitEvent('throw', dropped.body.translation(), 0.9, {
       attackerId: c.id,
       label: charge > 0.65 ? `${spec.emoji} 重掷!` : `${spec.emoji} 丢!`,
@@ -573,7 +606,7 @@ export class WeaponSystem {
       host.emitEvent('americano_drink', c.body.translation(), 1.25, {
         attackerId: c.id,
         targetId: c.id,
-        label: '☕ 冰美式大力士! 2x冲量!',
+        label: '☕ 冰美式大力士! 1.35x强力冲量!',
       });
       return true;
     }
@@ -616,13 +649,19 @@ export class WeaponSystem {
     }
 
     // 5. Melee Weapons (Keyboard, Frying Pan, Plunger, Salted Fish)
-    // If plunger is already attached to a victim, tapping punch gives a big yank/pop!
+    // If plunger is already attached to a victim, tapping punch gives a grounded horizontal tug!
     if (prop.kind === 'plunger' && prop.attachedToId) {
       const victim = host.characters.get(prop.attachedToId);
       if (victim) {
         const fwd = forwardFromYaw(c.yaw);
         const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
-        victim.body.applyImpulse({ x: fwd.x * 95 * hulkMult, y: 42, z: fwd.z * 95 * hulkMult }, true);
+        victim.body.applyImpulse({ x: fwd.x * 78 * hulkMult, y: 18, z: fwd.z * 78 * hulkMult }, true);
+        const vv = victim.body.linvel();
+        const vh = Math.hypot(vv.x, vv.z);
+        if (vh > 6.8 || vv.y > 3.2) {
+          const s = vh > 6.8 ? 6.8 / vh : 1;
+          victim.body.setLinvel({ x: vv.x * s, y: Math.min(vv.y, 3.2), z: vv.z * s }, true);
+        }
         host.emitEvent('plunger_stick', victim.body.translation(), 0.9, {
           attackerId: c.id,
           targetId: victim.id,
@@ -642,7 +681,7 @@ export class WeaponSystem {
 
     // Physical weight forward swing momentum!
     const fwd = forwardFromYaw(c.yaw);
-    const lunge = prop.kind === 'keyboard' ? 28 : prop.kind === 'plunger' ? 22 : 18;
+    const lunge = prop.kind === 'keyboard' ? 38 : prop.kind === 'plunger' ? 30 : 24;
     c.body.applyImpulse({ x: fwd.x * lunge, y: 0, z: fwd.z * lunge }, true);
     return true;
   }
@@ -924,6 +963,8 @@ export class WeaponSystem {
     holder: CharacterEntity,
     victim: CharacterEntity
   ): void {
+    // Clean up any legacy Rapier spring joint; dragging is driven solely by the smooth grounded
+    // horizontal tow controller in step() so there is zero spring-joint + impulse resonance!
     if (holder.plungerJoint) {
       try {
         host.world.removeImpulseJoint(holder.plungerJoint, true);
@@ -932,14 +973,6 @@ export class WeaponSystem {
       }
       holder.plungerJoint = null;
     }
-    const jointParams = RAPIER.JointData.spring(
-      1.15,
-      110.0,
-      14.0,
-      { x: 0, y: 0.1, z: 0.42 },
-      { x: 0, y: 0.15, z: 0 }
-    );
-    holder.plungerJoint = host.world.createImpulseJoint(jointParams, holder.body, victim.body, true);
     holder.plungerVictimId = victim.id;
   }
 
@@ -1003,17 +1036,32 @@ export class WeaponSystem {
       return true;
     }
 
+    // Dampen prop & residual rigidbody collision push BEFORE applying controlled applyHit impulse
+    // to completely eliminate "rigidbody collision impulse + code applyHit impulse" double-stacking!
+    prop.thrownTimer = 0;
+    prop.thrownById = null;
+    prop.body.setLinvel({ x: -lv.x * 0.18, y: 2.2, z: -lv.z * 0.18 }, true);
+    prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+
+    const tv = target.body.linvel();
+    const along = tv.x * dirX + tv.z * dirZ;
+    if (along > 2.0) {
+      const trim = along - 2.0;
+      target.body.setLinvel(
+        { x: tv.x - dirX * trim, y: Math.min(tv.y, 1.5), z: tv.z - dirZ * trim },
+        true
+      );
+    }
+
     if (prop.kind === 'keyboard') {
       host.applyHit(attacker, target, {
         damage: 14,
-        dizzy: 64,
-        impulse: { x: dirX * 195, y: 68, z: dirZ * 195 },
+        dizzy: 66,
+        impulse: { x: dirX * 110, y: 42, z: dirZ * 110 },
         kind: 'keyboard_smash',
         label: '⌨️ 飞来键盘!',
         breaksGrab: true,
       });
-      prop.thrownTimer = 0;
-      prop.body.setLinvel({ x: -lv.x * 0.3, y: 4.0, z: -lv.z * 0.3 }, true);
       return true;
     }
 
@@ -1021,14 +1069,12 @@ export class WeaponSystem {
       const isCrit = Math.random() < 0.72;
       host.applyHit(attacker, target, {
         damage: 14,
-        dizzy: isCrit ? 105 : 62,
-        impulse: { x: dirX * 165, y: 55, z: dirZ * 165 },
+        dizzy: isCrit ? 105 : 64,
+        impulse: { x: dirX * 92, y: 36, z: dirZ * 92 },
         kind: 'pan_clang',
         label: isCrit ? '🍳 飞锅拍晕!' : '🍳 当!',
         breaksGrab: true,
       });
-      prop.thrownTimer = 0;
-      prop.body.setLinvel({ x: -lv.x * 0.35, y: 4.5, z: -lv.z * 0.35 }, true);
       return true;
     }
 
@@ -1036,13 +1082,11 @@ export class WeaponSystem {
       host.applyHit(attacker, target, {
         damage: 4,
         dizzy: 44,
-        impulse: { x: dirX * 225, y: 78, z: dirZ * 225 },
+        impulse: { x: dirX * 135, y: 50, z: dirZ * 135 },
         kind: 'fish_slap',
         label: '🐟 咸鱼飞击!',
         breaksGrab: true,
       });
-      prop.thrownTimer = 0;
-      prop.body.setLinvel({ x: -lv.x * 0.45, y: 5.2, z: -lv.z * 0.45 }, true);
       return true;
     }
 
@@ -1050,12 +1094,10 @@ export class WeaponSystem {
     host.applyHit(attacker, target, {
       damage: Math.max(6, spec.damage * 0.7),
       dizzy: 38,
-      impulse: { x: dirX * 125, y: 44, z: dirZ * 125 },
+      impulse: { x: dirX * 82, y: 30, z: dirZ * 82 },
       kind: 'punch',
       label: `${spec.emoji} BONK!`,
     });
-    prop.thrownTimer = 0;
-    prop.body.setLinvel({ x: -lv.x * 0.35, y: 3.5, z: -lv.z * 0.35 }, true);
     return true;
   }
 }
