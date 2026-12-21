@@ -3,6 +3,7 @@ import {
   COSMETIC_CATALOG,
   DEFAULT_CORGI_LOADOUT,
   DEFAULT_UNLOCKED_IDS,
+  DIRECT_BUY_COSTS,
   GACHA_DUPLICATE_REFUND,
   GACHA_MULTI_COST,
   GACHA_SINGLE_COST,
@@ -19,6 +20,8 @@ import {
 
 const STORAGE_WARDROBE_KEY = 'party_animals_wardrobe_v1';
 const STORAGE_BISCUITS_KEY = 'party_animals_biscuits';
+const STORAGE_V2_BONUS_KEY = 'party_animals_wardrobe_v2_bonus';
+export const WARDROBE_V2_BONUS_BISCUITS = 350;
 
 interface PersistedWardrobe {
   species: SpeciesId;
@@ -45,6 +48,7 @@ export class WardrobeStore {
   public loadout: CosmeticLoadout = { ...DEFAULT_CORGI_LOADOUT };
   public unlockedIds = new Set<string>(DEFAULT_UNLOCKED_IDS);
   public biscuits = STARTER_BISCUITS;
+  public v2BonusGranted = false;
 
   private listeners = new Set<() => void>();
 
@@ -73,24 +77,35 @@ export class WardrobeStore {
         this.species = sanitizeSpecies(parsed.species);
         this.loadout = sanitizeLoadout(parsed.loadout);
         const ids = Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [];
-        this.unlockedIds = new Set<string>([...DEFAULT_UNLOCKED_IDS, ...ids.filter((id) => Boolean(COSMETIC_BY_ID[id]))]);
+        this.unlockedIds = new Set<string>([
+          ...DEFAULT_UNLOCKED_IDS,
+          ...ids.filter((id) => Boolean(COSMETIC_BY_ID[id])),
+        ]);
         const b = Number(parsed.biscuits);
         this.biscuits = Number.isFinite(b) && b >= 0 ? Math.floor(b) : STARTER_BISCUITS;
+        // One-time +350 biscuits wardrobe expansion bonus for returning players
+        if (localStorage.getItem(STORAGE_V2_BONUS_KEY) !== '1') {
+          this.biscuits += WARDROBE_V2_BONUS_BISCUITS;
+          localStorage.setItem(STORAGE_V2_BONUS_KEY, '1');
+          this.v2BonusGranted = true;
+        }
         // Also ensure equipped items are unlocked
         if (!this.unlockedIds.has(this.loadout.BodyMaterial)) {
           this.loadout.BodyMaterial = 'plush_default';
         }
-        for (const slot of ['HeadTop', 'Eyes', 'Neck', 'Back'] as const) {
+        for (const slot of ['Outfit', 'HeadTop', 'Eyes', 'Neck', 'Back'] as const) {
           const id = this.loadout[slot];
           if (id && !this.unlockedIds.has(id)) this.loadout[slot] = null;
         }
+        this.save();
       } else {
-        // Brand-new player: grant starter biscuits (300) + any existing Phase 2/3 earnings!
+        // Brand-new player: grant starter biscuits (500) + any existing legacy earnings!
         const bonus = Number.isFinite(legacyBiscuits) && legacyBiscuits > 0 ? Math.floor(legacyBiscuits) : 0;
         this.biscuits = Math.max(STARTER_BISCUITS, STARTER_BISCUITS + bonus);
         this.unlockedIds = new Set<string>(DEFAULT_UNLOCKED_IDS);
         this.species = 'corgi';
         this.loadout = { ...DEFAULT_CORGI_LOADOUT };
+        localStorage.setItem(STORAGE_V2_BONUS_KEY, '1');
         this.save();
       }
     } catch {
@@ -127,6 +142,30 @@ export class WardrobeStore {
 
   isUnlocked(itemId: string): boolean {
     return this.unlockedIds.has(itemId);
+  }
+
+  getDirectBuyCost(itemId: string): number {
+    const spec = COSMETIC_BY_ID[itemId];
+    return spec ? DIRECT_BUY_COSTS[spec.rarity] : 9999;
+  }
+
+  canAffordDirectBuy(itemId: string): boolean {
+    const spec = COSMETIC_BY_ID[itemId];
+    if (!spec || this.unlockedIds.has(itemId)) return false;
+    return this.biscuits >= DIRECT_BUY_COSTS[spec.rarity];
+  }
+
+  buyAndEquipItem(itemId: string): { spec: CosmeticItemSpec; cost: number } | null {
+    const spec = COSMETIC_BY_ID[itemId];
+    if (!spec || this.unlockedIds.has(itemId)) return null;
+    const cost = DIRECT_BUY_COSTS[spec.rarity];
+    if (this.biscuits < cost) return null;
+
+    this.biscuits -= cost;
+    this.unlockedIds.add(itemId);
+    this.loadout = { ...this.loadout, [spec.slot]: itemId };
+    this.emit();
+    return { spec, cost };
   }
 
   equipItem(slot: CosmeticSlot, itemId: string | null): boolean {
@@ -176,6 +215,7 @@ export class WardrobeStore {
 
     this.loadout = {
       BodyMaterial: pickUnlocked('BodyMaterial') ?? 'plush_default',
+      Outfit: pickUnlocked('Outfit'),
       HeadTop: pickUnlocked('HeadTop'),
       Eyes: pickUnlocked('Eyes'),
       Neck: pickUnlocked('Neck'),

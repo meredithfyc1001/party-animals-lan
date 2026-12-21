@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  DEFAULT_CORGI_LOADOUT,
   RARITY_META,
   type CosmeticLoadout,
   type CosmeticRarity,
@@ -35,13 +36,7 @@ export class WardrobeStage3D {
   private turntablePivot = new THREE.Group();
   private animalRig: ProceduralAnimalRig | null = null;
   private currentSpecies: SpeciesId = 'corgi';
-  private currentLoadout: CosmeticLoadout = {
-    BodyMaterial: 'plush_default',
-    HeadTop: null,
-    Eyes: null,
-    Neck: null,
-    Back: null,
-  };
+  private currentLoadout: CosmeticLoadout = { ...DEFAULT_CORGI_LOADOUT };
   private accentColor = '#FF9F1C';
   private previewExpr: FacialExpression = 'normal';
   private previewRunning = false;
@@ -286,6 +281,7 @@ export class WardrobeStage3D {
   }
 
   setMode(mode: ShowcaseMode): void {
+    const modeChanged = mode !== this.mode;
     this.mode = mode;
     this.wardrobeGroup.visible = mode === 'wardrobe';
     this.gachaGroup.visible = mode === 'gacha';
@@ -295,6 +291,10 @@ export class WardrobeStage3D {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
+      return;
+    }
+
+    if (!modeChanged) {
       return;
     }
 

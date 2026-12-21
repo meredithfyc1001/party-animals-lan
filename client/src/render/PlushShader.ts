@@ -22,16 +22,16 @@ export interface PlushMaterialHandle {
 let globalMaxAnisotropy = 8;
 let cachedPlushBump: THREE.CanvasTexture | null = null;
 let cachedCowTexture: THREE.CanvasTexture | null = null;
+let cachedTigerTexture: THREE.CanvasTexture | null = null;
+let cachedSakuraTexture: THREE.CanvasTexture | null = null;
 
 export function setPlushTextureAnisotropy(maxAniso: number): void {
   globalMaxAnisotropy = Math.max(1, Math.min(16, maxAniso));
-  if (cachedPlushBump) {
-    cachedPlushBump.anisotropy = globalMaxAnisotropy;
-    cachedPlushBump.needsUpdate = true;
-  }
-  if (cachedCowTexture) {
-    cachedCowTexture.anisotropy = globalMaxAnisotropy;
-    cachedCowTexture.needsUpdate = true;
+  for (const tex of [cachedPlushBump, cachedCowTexture, cachedTigerTexture, cachedSakuraTexture]) {
+    if (tex) {
+      tex.anisotropy = globalMaxAnisotropy;
+      tex.needsUpdate = true;
+    }
   }
 }
 
@@ -146,6 +146,176 @@ export function getCowSpotsTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = globalMaxAnisotropy;
   cachedCowTexture = tex;
+  return tex;
+}
+
+/** 1024x1024 High-Definition Amber Tiger Stripes Texture */
+export function getTigerStripesTexture(): THREE.CanvasTexture {
+  if (cachedTigerTexture) return cachedTigerTexture;
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0, '#FFA62B');
+  bg.addColorStop(0.5, '#F47A1F');
+  bg.addColorStop(1, '#E86A14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle warm golden fur bands
+  for (let i = 0; i < 16; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 148, 0.08)' : 'rgba(130, 52, 8, 0.06)';
+    ctx.fillRect(0, i * (size / 16), size, size / 32);
+  }
+
+  // Tapered organic black tiger stripes (seamless horizontal bands)
+  const drawStripe = (cx: number, cy: number, len: number, thick: number, angle: number, curve: number) => {
+    for (const ox of [-size, 0, size]) {
+      ctx.save();
+      ctx.translate(cx + ox, cy);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.5, 0);
+      ctx.quadraticCurveTo(0, -thick + curve, len * 0.5, 0);
+      ctx.quadraticCurveTo(0, thick + curve, -len * 0.5, 0);
+      ctx.closePath();
+      ctx.fillStyle = '#1E1612';
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  let seed = 42071;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let row = 0; row < 9; row++) {
+    const baseY = (row + 0.5) * (size / 9);
+    const count = 4;
+    for (let col = 0; col < count; col++) {
+      const cx = (col + (row % 2) * 0.45) * (size / count) + (rand() - 0.5) * 60;
+      const cy = baseY + (rand() - 0.5) * 28;
+      const len = 170 + rand() * 145;
+      const thick = 22 + rand() * 20;
+      const angle = (rand() - 0.5) * 0.34;
+      const curve = (rand() - 0.5) * 32;
+      drawStripe(cx, cy, len, thick, angle, curve);
+    }
+  }
+
+  // Soft fleece micro-tufts
+  ctx.fillStyle = 'rgba(255, 244, 214, 0.05)';
+  for (let y = 0; y < size; y += 6) {
+    ctx.fillRect(0, y, size, 1.5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = globalMaxAnisotropy;
+  cachedTigerTexture = tex;
+  return tex;
+}
+
+/** 1024x1024 Soft Sakura Velvet Texture with subtle 5-petal blossom motif */
+export function getSakuraVelvetTexture(): THREE.CanvasTexture {
+  if (cachedSakuraTexture) return cachedSakuraTexture;
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, '#FFD6E7');
+  bg.addColorStop(0.5, '#FFC2DA');
+  bg.addColorStop(1, '#FFE8F1');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft cloud bokeh glows
+  for (const [bx, by, br] of [
+    [220, 260, 220],
+    [760, 180, 240],
+    [540, 620, 260],
+    [160, 820, 200],
+    [880, 780, 220],
+  ] as const) {
+    const rad = ctx.createRadialGradient(bx, by, 10, bx, by, br);
+    rad.addColorStop(0, 'rgba(255, 250, 253, 0.45)');
+    rad.addColorStop(1, 'rgba(255, 194, 218, 0)');
+    ctx.fillStyle = rad;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Delicate sakura 5-petal blossoms & floating petals
+  const drawBlossom = (cx: number, cy: number, r: number, rot: number, alpha: number) => {
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.save();
+        ctx.translate(cx + ox, cy + oy);
+        ctx.rotate(rot);
+        ctx.globalAlpha = alpha;
+        for (let p = 0; p < 5; p++) {
+          ctx.save();
+          ctx.rotate((p * Math.PI * 2) / 5);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(-r * 0.45, -r * 0.4, -r * 0.52, -r * 0.95, -r * 0.14, -r);
+          ctx.lineTo(0, -r * 0.78);
+          ctx.lineTo(r * 0.14, -r);
+          ctx.bezierCurveTo(r * 0.52, -r * 0.95, r * 0.45, -r * 0.4, 0, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#FFF5F9';
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = '#FF75A0';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  };
+
+  let seed = 88219;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 16; i++) {
+    drawBlossom(rand() * size, rand() * size, 32 + rand() * 34, rand() * Math.PI * 2, 0.55 + rand() * 0.35);
+  }
+  ctx.fillStyle = 'rgba(255, 117, 160, 0.35)';
+  for (let i = 0; i < 38; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const ang = rand() * Math.PI * 2;
+    const pr = 10 + rand() * 14;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, pr * 0.48, pr, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = globalMaxAnisotropy;
+  cachedSakuraTexture = tex;
   return tex;
 }
 
@@ -412,6 +582,103 @@ export function createBodyMaterialSet(
         styleMode: 'gummy',
         transparent: true,
         opacity: 0.84,
+      }),
+    };
+  }
+
+  if (bodyMaterialId === 'gummy_blueberry') {
+    return {
+      fur: createPlushMaterial({
+        color: '#3A5BFF',
+        rimColor: '#99B8FF',
+        styleMode: 'gummy',
+        transparent: true,
+        opacity: 0.78,
+      }),
+      belly: createPlushMaterial({
+        color: '#7BA2FF',
+        rimColor: '#D6E4FF',
+        styleMode: 'gummy',
+        transparent: true,
+        opacity: 0.82,
+      }),
+      earInner: createPlushMaterial({
+        color: '#2B3FD6',
+        rimColor: '#8CA8FF',
+        styleMode: 'gummy',
+        transparent: true,
+        opacity: 0.82,
+      }),
+      darkAccent: createPlushMaterial({
+        color: '#1B248A',
+        rimColor: '#6E88FF',
+        styleMode: 'gummy',
+        transparent: true,
+        opacity: 0.84,
+      }),
+    };
+  }
+
+  if (bodyMaterialId === 'tiger_stripes') {
+    const tigerTex = getTigerStripesTexture();
+    return {
+      fur: createPlushMaterial({
+        color: '#FFFFFF',
+        rimColor: '#FFD89E',
+        map: tigerTex,
+        rimPower: 2.3,
+        rimIntensity: 0.52,
+      }),
+      belly: createPlushMaterial({
+        color: '#FFF2DC',
+        rimColor: '#FFFFFF',
+        rimPower: 2.45,
+        rimIntensity: 0.45,
+      }),
+      earInner: createPlushMaterial({
+        color: '#3A2318',
+        rimColor: '#9E7358',
+        rimPower: 2.5,
+        rimIntensity: 0.38,
+      }),
+      darkAccent: createPlushMaterial({
+        color: '#1E1815',
+        rimColor: '#7A685C',
+        rimPower: 2.4,
+        rimIntensity: 0.4,
+      }),
+    };
+  }
+
+  if (bodyMaterialId === 'sakura_velvet') {
+    const sakuraTex = getSakuraVelvetTexture();
+    return {
+      fur: createPlushMaterial({
+        color: '#FFFFFF',
+        rimColor: '#FFF0F6',
+        map: sakuraTex,
+        rimPower: 2.0,
+        rimIntensity: 0.68,
+        roughness: 0.88,
+      }),
+      belly: createPlushMaterial({
+        color: '#FFF9FB',
+        rimColor: '#FFFFFF',
+        rimPower: 2.2,
+        rimIntensity: 0.56,
+        roughness: 0.9,
+      }),
+      earInner: createPlushMaterial({
+        color: '#FF8FAB',
+        rimColor: '#FFE5EC',
+        rimPower: 2.4,
+        rimIntensity: 0.46,
+      }),
+      darkAccent: createPlushMaterial({
+        color: '#703D57',
+        rimColor: '#D69FBE',
+        rimPower: 2.3,
+        rimIntensity: 0.48,
       }),
     };
   }

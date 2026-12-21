@@ -50,7 +50,7 @@ export class SoundSynth {
   }
 
   playUiSfx(
-    kind: 'click' | 'random' | 'gacha_crank' | 'gacha_reveal',
+    kind: 'click' | 'random' | 'purchase' | 'gacha_crank' | 'gacha_reveal',
     rarity: CosmeticRarity = 'common'
   ): void {
     this.unlock();
@@ -59,6 +59,16 @@ export class SoundSynth {
 
     if (kind === 'click') {
       this.playPop(now, 440, 680, 0.065, 'sine', 0.14);
+    } else if (kind === 'purchase') {
+      // Crisp cash-register coin ding + celebratory rarity triad!
+      this.playPop(now, 988, 1020, 0.12, 'sine', 0.2);
+      this.playPop(now + 0.065, 1318, 1340, 0.22, 'triangle', 0.22);
+      if (rarity === 'epic' || rarity === 'legendary') {
+        this.playPop(now + 0.14, 1568, 1600, 0.26, 'sine', 0.22);
+      }
+      if (rarity === 'legendary') {
+        this.playPop(now + 0.21, 2093, 2110, 0.3, 'triangle', 0.2);
+      }
     } else if (kind === 'random') {
       // Comical cartoon boing-boing shuffle!
       this.playPop(now, 260, 740, 0.1, 'triangle', 0.2);

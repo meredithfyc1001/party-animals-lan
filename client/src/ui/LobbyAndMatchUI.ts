@@ -34,7 +34,7 @@ import type {
   SpectatorItemKind,
 } from '@shared/protocol';
 import { WardrobeStage3D } from './WardrobeStage3D';
-import { WardrobeStore, type GachaPullResult } from './WardrobeStore';
+import { WARDROBE_V2_BONUS_BISCUITS, WardrobeStore, type GachaPullResult } from './WardrobeStore';
 
 const STORAGE_NICKNAME_KEY = 'party_animals_nickname';
 
@@ -58,7 +58,10 @@ export interface LobbyAndMatchCallbacks {
   onPlayAgain: () => void;
   onReturnLobby: () => void;
   onSelectSpectatorItem: (item: SpectatorItemKind) => void;
-  onPlayUiSfx?: (kind: 'click' | 'random' | 'gacha_crank' | 'gacha_reveal', rarity?: CosmeticRarity) => void;
+  onPlayUiSfx?: (
+    kind: 'click' | 'random' | 'purchase' | 'gacha_crank' | 'gacha_reveal',
+    rarity?: CosmeticRarity
+  ) => void;
 }
 
 export class LobbyAndMatchUI {
@@ -177,6 +180,14 @@ export class LobbyAndMatchUI {
       this.syncWardrobeViews();
     });
     this.syncWardrobeViews();
+
+    if (this.wardrobeStore.v2BonusGranted) {
+      window.setTimeout(() => {
+        this.showToast(
+          `🎁 衣橱大扩充福利已到账：+${WARDROBE_V2_BONUS_BISCUITS} 🍪 摸鱼小饼干！快去试穿 13 套立体衣服！`
+        );
+      }, 650);
+    }
   }
 
   getSavedNickname(): string {
@@ -296,10 +307,10 @@ export class LobbyAndMatchUI {
     // Room quick summary bar
     this.roomMyPetEmoji.textContent = sp.emoji;
     this.roomMyPetName.textContent = `${sp.displayName} · ${bodySpec?.name ?? '原生绒毛'}`;
-    const wornCount = (['HeadTop', 'Eyes', 'Neck', 'Back'] as const).filter(
+    const wornCount = (['Outfit', 'HeadTop', 'Eyes', 'Neck', 'Back'] as const).filter(
       (s) => Boolean(store.loadout[s])
     ).length;
-    this.roomMyPetSub.textContent = `已穿戴 ${wornCount} 件配饰 · 图鉴解锁 ${unlocked}/${total}`;
+    this.roomMyPetSub.textContent = `已穿戴 ${wornCount} 件穿搭 · 图鉴解锁 ${unlocked}/${total}`;
 
     // Species selection highlight
     for (const btn of Array.from(this.speciesGrid.querySelectorAll<HTMLButtonElement>('[data-species]'))) {
@@ -347,8 +358,22 @@ export class LobbyAndMatchUI {
           const isUnlocked = store.isUnlocked(item.id);
           const isEquipped = equippedId === item.id;
           const rMeta = RARITY_META[item.rarity];
+          const cost = store.getDirectBuyCost(item.id);
+          const canBuy = !isUnlocked && store.biscuits >= cost;
+          const badgeClass = isEquipped
+            ? 'is-equipped'
+            : isUnlocked
+              ? ''
+              : canBuy
+                ? 'can-buy'
+                : 'cannot-buy';
+          const badgeText = isEquipped
+            ? '✓ 穿戴中'
+            : isUnlocked
+              ? ''
+              : `🔒 ${cost}🍪 直购 / 扭蛋`;
           return `
-            <button class="cosmetic-card ${isEquipped ? 'equipped' : ''} ${!isUnlocked ? 'locked' : ''}" data-item="${item.id}">
+            <button class="cosmetic-card ${isEquipped ? 'equipped' : ''} ${!isUnlocked ? `locked ${canBuy ? 'can-buy' : 'cannot-buy'}` : ''}" data-item="${item.id}">
               <div class="cosmetic-card-top">
                 <div class="cosmetic-icon-wrap">
                   <span class="cosmetic-emoji">${item.emoji}</span>
@@ -358,7 +383,7 @@ export class LobbyAndMatchUI {
               </div>
               <div class="cosmetic-name">${item.name}</div>
               <div class="cosmetic-desc">${item.description}</div>
-              <span class="cosmetic-status-badge">${isEquipped ? '✓ 穿戴中' : isUnlocked ? '' : '🔒 扭蛋解锁'}</span>
+              <span class="cosmetic-status-badge ${badgeClass}">${badgeText}</span>
             </button>
           `;
         })
@@ -514,11 +539,23 @@ export class LobbyAndMatchUI {
       }
       if (!this.wardrobeStore.isUnlocked(itemId)) {
         const spec = COSMETIC_BY_ID[itemId];
-        this.showToast(`🔒 「${spec?.name ?? '该饰品'}」尚未解锁，去 🎰 3D 扭蛋机摇盲盒吧！`);
-        this.setLobbyTab('gacha');
+        if (!spec) return;
+        const cost = this.wardrobeStore.getDirectBuyCost(itemId);
+        const purchased = this.wardrobeStore.buyAndEquipItem(itemId);
+        if (purchased) {
+          this.broadcastCosmetics();
+          this.cb.onPlayUiSfx?.('purchase', spec.rarity);
+          this.showToast(`🛍️ 花费 ${purchased.cost} 🍪 直购解锁并穿戴【${spec.name}】！`);
+        } else {
+          this.cb.onPlayUiSfx?.('click');
+          this.showToast(`🍪 饼干不足！直购【${spec.name}】需要 ${cost} 🍪（或去 🎰 扭蛋机 50🍪 碰运气！）`);
+        }
         return;
       }
       this.wardrobeStore.equipItem(this.activeSlot, itemId);
+      if (this.activeSlot === 'Back') {
+        this.stage3d.setTargetView('back');
+      }
       this.broadcastCosmetics();
       this.cb.onPlayUiSfx?.('click');
     });

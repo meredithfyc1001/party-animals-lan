@@ -1851,24 +1851,40 @@ body,
   line-height: 1.25;
 }
 
-/* 5-Slot Tabs + Cosmetic Item Grid */
-.slot-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+/* 6-Slot Tabs + Cosmetic Item Grid */
+.slot-tabs,
+#cosmetic-slot-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
   margin-bottom: 9px;
+}
+
+@media (max-width: 720px) {
+  .slot-tabs,
+  #cosmetic-slot-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .slot-tab-btn {
   cursor: pointer;
-  padding: 5px 10px;
-  border-radius: 11px;
+  padding: 5px 4px;
+  border-radius: 10px;
   border: 2px solid #e6d8c3;
   background: #ffffff;
   color: #4d4060;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
+  white-space: nowrap;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: all 0.12s ease;
+}
+
+.slot-tab-btn:hover {
+  border-color: #ff9f1c;
 }
 
 .slot-tab-btn.active {
@@ -1912,9 +1928,24 @@ body,
 }
 
 .cosmetic-card.locked {
+  opacity: 0.9;
+  background: #faf7f2;
+  border-style: dashed;
+  border-color: #dccbb0;
+}
+
+.cosmetic-card.locked.can-buy:hover {
+  opacity: 1;
+  background: #fff9e6;
+  border-style: solid;
+  border-color: #ffb703;
+  box-shadow: 0 4px 12px rgba(255, 183, 3, 0.28);
+}
+
+.cosmetic-card.locked.cannot-buy {
   opacity: 0.72;
   background: #f5f3f7;
-  border-style: dashed;
+  border-color: #d6d0de;
 }
 
 .cosmetic-card-top {
@@ -1989,6 +2020,19 @@ body,
   font-size: 10px;
   font-weight: 900;
   color: #0e8a7e;
+  white-space: nowrap;
+}
+
+.cosmetic-status-badge.can-buy {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff1c2 0%, #ffe08a 100%);
+  color: #8c4d00;
+  border: 1px solid #f59e0b;
+}
+
+.cosmetic-status-badge.cannot-buy {
+  color: #7c728a;
 }
 
 /* Gacha Controls & Reveal Cards */

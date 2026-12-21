@@ -6,13 +6,14 @@ export type SpeciesId =
   | 'bunny'
   | 'panda';
 
-/** Standardized 5 cosmetic mounting slots per GDD v1.1 */
-export type CosmeticSlot = 'BodyMaterial' | 'HeadTop' | 'Eyes' | 'Neck' | 'Back';
+/** Standardized 6 cosmetic mounting slots */
+export type CosmeticSlot = 'BodyMaterial' | 'Outfit' | 'HeadTop' | 'Eyes' | 'Neck' | 'Back';
 
 export type CosmeticRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export interface CosmeticLoadout {
   BodyMaterial: string;
+  Outfit: string | null;
   HeadTop: string | null;
   Eyes: string | null;
   Neck: string | null;
@@ -44,10 +45,11 @@ export interface CosmeticItemSpec {
 }
 
 export const COSMETIC_SLOTS: { slot: CosmeticSlot; label: string; emoji: string }[] = [
-  { slot: 'BodyMaterial', label: '毛色材质', emoji: '🎨' },
+  { slot: 'BodyMaterial', label: '毛色', emoji: '🎨' },
+  { slot: 'Outfit', label: '服装', emoji: '👕' },
   { slot: 'HeadTop', label: '头饰', emoji: '🎩' },
   { slot: 'Eyes', label: '面饰', emoji: '🕶️' },
-  { slot: 'Neck', label: '颈部穿搭', emoji: '🧣' },
+  { slot: 'Neck', label: '颈饰', emoji: '🧣' },
   { slot: 'Back', label: '背饰', emoji: '🎒' },
 ];
 
@@ -129,9 +131,9 @@ export const SPECIES_PALETTES: Record<SpeciesId, SpeciesPalette> = {
   },
 };
 
-/** 26 cross-species procedural cosmetics across 5 standardized mount slots */
+/** 52 cross-species procedural cosmetics across 6 standardized mount slots */
 export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
-  // ===== 1. BodyMaterial (6 items) =====
+  // ===== 1. BodyMaterial (9 items) =====
   {
     id: 'plush_default',
     slot: 'BodyMaterial',
@@ -152,6 +154,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#EAECEF',
   },
   {
+    id: 'tiger_stripes',
+    slot: 'BodyMaterial',
+    name: '猛虎斑纹',
+    emoji: '🐯',
+    rarity: 'rare',
+    description: '高清琥珀猛虎黑斑纹，霸气侧漏',
+    swatch: '#F77F00',
+  },
+  {
     id: 'gummy_strawberry',
     slot: 'BodyMaterial',
     name: '草莓果冻',
@@ -168,6 +179,24 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     rarity: 'epic',
     description: '清凉半透明薄荷软糖 Gummy 着色器',
     swatch: '#38E4AE',
+  },
+  {
+    id: 'gummy_blueberry',
+    slot: 'BodyMaterial',
+    name: '蓝莓果冻',
+    emoji: '🫐',
+    rarity: 'epic',
+    description: '爆汁半透明蓝莓软糖 Gummy 着色器',
+    swatch: '#4361EE',
+  },
+  {
+    id: 'sakura_velvet',
+    slot: 'BodyMaterial',
+    name: '樱花天鹅绒',
+    emoji: '🌸',
+    rarity: 'epic',
+    description: '樱花粉白柔和天鹅绒，自带落樱暗纹',
+    swatch: '#FFB3C6',
   },
   {
     id: 'midnight_neon',
@@ -188,7 +217,127 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#FFD147',
   },
 
-  // ===== 2. HeadTop (6 items) =====
+  // ===== 2. Outfit (13 items: 12 new + migrated neck_raincoat) =====
+  {
+    id: 'outfit_plaid_shirt',
+    slot: 'Outfit',
+    name: '程序员格子衫',
+    emoji: '👔',
+    rarity: 'common',
+    description: '红蓝格纹法兰绒 + 翻领口袋插签字笔',
+    starter: true,
+    swatch: '#C1121F',
+  },
+  {
+    id: 'outfit_overalls',
+    slot: 'Outfit',
+    name: '背带牛仔裤',
+    emoji: '👖',
+    rarity: 'common',
+    description: '水洗靛蓝丹宁背带裤 + 明黄缝线与铜扣',
+    swatch: '#3A6EA5',
+  },
+  {
+    id: 'neck_raincoat',
+    slot: 'Outfit',
+    name: '黄色小雨衣',
+    emoji: '🧥',
+    rarity: 'rare',
+    description: '防冰水防滚烫美式咖啡的亮黄小雨衣',
+    swatch: '#FFCA3A',
+  },
+  {
+    id: 'outfit_tuxedo',
+    slot: 'Outfit',
+    name: '霸总黑西装',
+    emoji: '🤵',
+    rarity: 'rare',
+    description: '立体翻领雪白 V 领衬衫 + 金扣与红胸花',
+    swatch: '#1B1D26',
+  },
+  {
+    id: 'outfit_sailor',
+    slot: 'Outfit',
+    name: '海魂水手服',
+    emoji: '⚓',
+    rarity: 'rare',
+    description: '蓝白条纹海魂衫 + 海军大方领与飘带',
+    swatch: '#1D3557',
+  },
+  {
+    id: 'outfit_hawaiian',
+    slot: 'Outfit',
+    name: '夏威夷度假衫',
+    emoji: '🌺',
+    rarity: 'rare',
+    description: '热带棕榈叶与扶桑花印花敞领短袖衫',
+    swatch: '#00B4D8',
+  },
+  {
+    id: 'outfit_hoodie',
+    slot: 'Outfit',
+    name: '潮酷连帽卫衣',
+    emoji: '🧥',
+    rarity: 'rare',
+    description: '撞色运动卫衣 + 袋鼠兜与双抽绳帽圈',
+    swatch: '#7209B7',
+  },
+  {
+    id: 'outfit_kungfu_gi',
+    slot: 'Outfit',
+    name: '功夫武道服',
+    emoji: '🥋',
+    rarity: 'epic',
+    description: '米白交领武道衣 + 物理飘舞黑腰带尾',
+    swatch: '#F4EDE1',
+  },
+  {
+    id: 'outfit_dino_onesie',
+    slot: 'Outfit',
+    name: '小恐龙睡衣',
+    emoji: '🦖',
+    rarity: 'epic',
+    description: '薄荷绿恐龙服 + 橙色背棘与摇摆粗尾巴',
+    swatch: '#4AD66D',
+  },
+  {
+    id: 'outfit_puffer_jacket',
+    slot: 'Outfit',
+    name: '蓬蓬羽绒马甲',
+    emoji: '🦺',
+    rarity: 'epic',
+    description: '高光尼龙米其林多层充气保暖羽绒马甲',
+    swatch: '#FF6B35',
+  },
+  {
+    id: 'outfit_maid_apron',
+    slot: 'Outfit',
+    name: '猛男女仆装',
+    emoji: '🎀',
+    rarity: 'epic',
+    description: '荷叶褶皱花边围裙 + 背后Q弹大蝴蝶结',
+    swatch: '#22223B',
+  },
+  {
+    id: 'outfit_astronaut',
+    slot: 'Outfit',
+    name: '深空宇航服',
+    emoji: '👨‍🚀',
+    rarity: 'legendary',
+    description: '金属白宇航胸甲 + 红蓝软管与发光控制盒',
+    swatch: '#E9ECEF',
+  },
+  {
+    id: 'outfit_emperor_robe',
+    slot: 'Outfit',
+    name: '摸鱼小龙袍',
+    emoji: '🐉',
+    rarity: 'legendary',
+    description: '明黄丝绸金纹锦缎皇袍 + 白绒滚边玉带',
+    swatch: '#FFB703',
+  },
+
+  // ===== 3. HeadTop (10 items) =====
   {
     id: 'hat_hardhat',
     slot: 'HeadTop',
@@ -209,6 +358,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#FF8811',
   },
   {
+    id: 'hat_straw',
+    slot: 'HeadTop',
+    name: '编织草帽',
+    emoji: '👒',
+    rarity: 'common',
+    description: '红丝带宽檐编织草帽，草坪晒太阳必备',
+    swatch: '#E9C46A',
+  },
+  {
     id: 'hat_nightcap',
     slot: 'HeadTop',
     name: '熬夜睡帽',
@@ -227,6 +385,24 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#E63946',
   },
   {
+    id: 'hat_chef',
+    slot: 'HeadTop',
+    name: '蓬松白厨师帽',
+    emoji: '👨‍🍳',
+    rarity: 'rare',
+    description: '高耸蓬松云朵厨师帽，专煎平底锅大饼',
+    swatch: '#F8F9FA',
+  },
+  {
+    id: 'hat_headband',
+    slot: 'HeadTop',
+    name: '「必胜」热血头带',
+    emoji: '🥋',
+    rarity: 'rare',
+    description: '白底红字必胜头带，脑后双飘带随风摆动',
+    swatch: '#EF233C',
+  },
+  {
     id: 'hat_bamboo_copter',
     slot: 'HeadTop',
     name: '竹蜻蜓帽',
@@ -234,6 +410,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     rarity: 'epic',
     description: '奔跑跳跃时头顶螺旋桨呼呼狂转！',
     swatch: '#F4C430',
+  },
+  {
+    id: 'hat_viking',
+    slot: 'HeadTop',
+    name: '维京牛角盔',
+    emoji: '🪖',
+    rarity: 'epic',
+    description: '铆钉金属铁盔配双弧形象牙大牛角',
+    swatch: '#8D99AE',
   },
   {
     id: 'hat_crown',
@@ -245,7 +430,7 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#FFBE0B',
   },
 
-  // ===== 3. Eyes / Face (5 items) =====
+  // ===== 4. Eyes / Face (8 items) =====
   {
     id: 'face_geek_glasses',
     slot: 'Eyes',
@@ -266,6 +451,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#F4C7A1',
   },
   {
+    id: 'face_sleep_mask',
+    slot: 'Eyes',
+    name: '大睁眼午睡眼罩',
+    emoji: '😵‍💫',
+    rarity: 'common',
+    description: '画着搞怪卡通大睁眼，闭眼假装在开会',
+    swatch: '#90E0EF',
+  },
+  {
     id: 'face_clown_nose',
     slot: 'Eyes',
     name: '小丑红鼻子',
@@ -284,6 +478,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#72EFDD',
   },
   {
+    id: 'face_aviator',
+    slot: 'Eyes',
+    name: '飞行员蛤蟆镜',
+    emoji: '🕶️',
+    rarity: 'rare',
+    description: '金框双梁配炫彩反光水滴镜片，帅到没边',
+    swatch: '#FFD166',
+  },
+  {
     id: 'face_pixel_shades',
     slot: 'Eyes',
     name: '像素墨镜',
@@ -292,8 +495,17 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     description: 'Deal With It 8-bit 像素墨镜，全场最拽',
     swatch: '#1A1A2E',
   },
+  {
+    id: 'face_monocle',
+    slot: 'Eyes',
+    name: '金链单片镜与翘胡',
+    emoji: '🧐',
+    rarity: 'epic',
+    description: '优雅金框单片镜配垂链与英伦翘八字胡',
+    swatch: '#D4AF37',
+  },
 
-  // ===== 4. Neck (5 items) =====
+  // ===== 5. Neck (6 items) =====
   {
     id: 'neck_lanyard',
     slot: 'Neck',
@@ -314,6 +526,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#E63946',
   },
   {
+    id: 'neck_winter_scarf',
+    slot: 'Neck',
+    name: '红白针织围巾',
+    emoji: '🧣',
+    rarity: 'common',
+    description: '温暖红白条纹粗针织围巾，垂尾随风飘动',
+    swatch: '#E63946',
+  },
+  {
     id: 'neck_bowtie',
     slot: 'Neck',
     name: '派对小领结',
@@ -323,13 +544,13 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#FF6B9D',
   },
   {
-    id: 'neck_raincoat',
+    id: 'neck_gold_chain',
     slot: 'Neck',
-    name: '黄色小雨衣',
-    emoji: '🧥',
-    rarity: 'rare',
-    description: '防冰水防滚烫美式咖啡的亮黄小雨衣',
-    swatch: '#FFCA3A',
+    name: '24K「摸」字大金链',
+    emoji: '⛓️',
+    rarity: 'epic',
+    description: '粗金链配「摸」字金牌吊坠，跑动晃得闪眼',
+    swatch: '#FFD147',
   },
   {
     id: 'neck_super_cape',
@@ -341,7 +562,7 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#D90429',
   },
 
-  // ===== 5. Back (4 items) =====
+  // ===== 6. Back (6 items) =====
   {
     id: 'back_laptop_bag',
     slot: 'Back',
@@ -362,6 +583,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     swatch: '#F4B942',
   },
   {
+    id: 'back_turtle_shell',
+    slot: 'Back',
+    name: '高光绿龟壳',
+    emoji: '🐢',
+    rarity: 'rare',
+    description: '立体六边形纹路高光绿龟壳，抗揍感拉满',
+    swatch: '#2DC653',
+  },
+  {
     id: 'back_slacker_pennant',
     slot: 'Back',
     name: '「摸鱼冠军」锦旗',
@@ -379,6 +609,15 @@ export const COSMETIC_CATALOG: CosmeticItemSpec[] = [
     description: '跳跃冲刺时扑棱扇动的洁白软萌小翅膀',
     swatch: '#E0FBFC',
   },
+  {
+    id: 'back_jetpack',
+    slot: 'Back',
+    name: '科幻喷气背包',
+    emoji: '🚀',
+    rarity: 'legendary',
+    description: '双喷口火箭背包，移动跳跃喷射蓝橙尾焰！',
+    swatch: '#4CC9F0',
+  },
 ];
 
 export const COSMETIC_BY_ID: Record<string, CosmeticItemSpec> = Object.fromEntries(
@@ -389,10 +628,17 @@ export const DEFAULT_UNLOCKED_IDS: string[] = COSMETIC_CATALOG.filter((item) => 
   (item) => item.id
 );
 
-export const STARTER_BISCUITS = 300;
+export const STARTER_BISCUITS = 500;
 export const GACHA_SINGLE_COST = 50;
 export const GACHA_MULTI_COST = 225; // 5 pulls for 10% off
 export const GACHA_DUPLICATE_REFUND = 25;
+
+export const DIRECT_BUY_COSTS: Record<CosmeticRarity, number> = {
+  common: 60,
+  rare: 90,
+  epic: 140,
+  legendary: 220,
+};
 
 export const RARITY_META: Record<
   CosmeticRarity,
@@ -406,6 +652,7 @@ export const RARITY_META: Record<
 
 export const DEFAULT_CORGI_LOADOUT: CosmeticLoadout = {
   BodyMaterial: 'plush_default',
+  Outfit: null,
   HeadTop: null,
   Eyes: null,
   Neck: null,
@@ -425,29 +672,38 @@ export function sanitizeLoadout(input?: Partial<CosmeticLoadout> | null): Cosmet
     const item = COSMETIC_BY_ID[id];
     return item && item.slot === slot ? item.id : null;
   };
+  let outfitId = validForSlot('Outfit', input?.Outfit);
+  let neckRaw: unknown = input?.Neck;
+  // Legacy migration: neck_raincoat moved from Neck -> Outfit
+  if (!outfitId && input?.Neck === 'neck_raincoat') {
+    outfitId = 'neck_raincoat';
+    neckRaw = null;
+  }
   return {
     BodyMaterial: validForSlot('BodyMaterial', input?.BodyMaterial) ?? 'plush_default',
+    Outfit: outfitId,
     HeadTop: validForSlot('HeadTop', input?.HeadTop),
     Eyes: validForSlot('Eyes', input?.Eyes),
-    Neck: validForSlot('Neck', input?.Neck),
+    Neck: validForSlot('Neck', neckRaw),
     Back: validForSlot('Back', input?.Back),
   };
 }
 
 export function createRandomLoadout(allowedIds?: Set<string>): CosmeticLoadout {
-  const pickFrom = (slot: CosmeticSlot, allowNone: boolean): string | null => {
+  const pickFrom = (slot: CosmeticSlot, noneChance: number): string | null => {
     const pool = COSMETIC_CATALOG.filter(
       (i) => i.slot === slot && (!allowedIds || allowedIds.has(i.id))
     );
     if (pool.length === 0) return slot === 'BodyMaterial' ? 'plush_default' : null;
-    if (allowNone && Math.random() < 0.14) return null;
+    if (noneChance > 0 && Math.random() < noneChance) return null;
     return pool[Math.floor(Math.random() * pool.length)].id;
   };
   return {
-    BodyMaterial: pickFrom('BodyMaterial', false) ?? 'plush_default',
-    HeadTop: pickFrom('HeadTop', true),
-    Eyes: pickFrom('Eyes', true),
-    Neck: pickFrom('Neck', true),
-    Back: pickFrom('Back', true),
+    BodyMaterial: pickFrom('BodyMaterial', 0) ?? 'plush_default',
+    Outfit: pickFrom('Outfit', 0.2),
+    HeadTop: pickFrom('HeadTop', 0.28),
+    Eyes: pickFrom('Eyes', 0.45),
+    Neck: pickFrom('Neck', 0.45),
+    Back: pickFrom('Back', 0.35),
   };
 }

@@ -391,8 +391,8 @@ export class RoomManager {
     const accentColor = ACCENT_PALETTE[(seq + 2) % ACCENT_PALETTE.length];
     const species = SPECIES_LIST[(seq - 1) % SPECIES_LIST.length];
     const botLoadout = createRandomLoadout();
-    // Keep ~55% of bots in native plush so species colors shine, while giving fun hats/faces/necks/backs!
-    if (Math.random() < 0.55) {
+    // Keep ~50% of bots in native plush so species colors shine, while actively wearing new outfits & gear!
+    if (Math.random() < 0.5) {
       botLoadout.BodyMaterial = 'plush_default';
     }
     const teamId = this.assignBalancedTeamId();

@@ -21,6 +21,7 @@ import {
 
 export interface CharacterMountAnchors {
   BodyMaterial: THREE.Group;
+  Outfit: THREE.Group;
   HeadTop: THREE.Group;
   Eyes: THREE.Group;
   Neck: THREE.Group;
@@ -210,20 +211,29 @@ export function createProceduralAnimal(
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // Standardized 5 Cosmetic Anchor Groups
+  // Standardized 6 Cosmetic Anchor Groups
   const anchors: CharacterMountAnchors = {
     BodyMaterial: new THREE.Group(),
+    Outfit: new THREE.Group(),
     HeadTop: new THREE.Group(),
     Eyes: new THREE.Group(),
     Neck: new THREE.Group(),
     Back: new THREE.Group(),
   };
   anchors.BodyMaterial.name = 'Slot_BodyMaterial';
+  anchors.Outfit.name = 'Slot_Outfit';
   anchors.HeadTop.name = 'Slot_HeadTop';
   anchors.Eyes.name = 'Slot_Eyes';
   anchors.Neck.name = 'Slot_Neck';
   anchors.Back.name = 'Slot_Back';
   bodyGroup.add(anchors.BodyMaterial);
+
+  const isChonky = species === 'orange_cat' || species === 'capybara';
+  anchors.Outfit.position.set(0, -0.02, 0);
+  if (isChonky) {
+    anchors.Outfit.scale.set(1.055, 1.0, 1.055);
+  }
+  bodyGroup.add(anchors.Outfit);
 
   // =========================================================================
   // 1. Plump 2-Head-Tall Bean Torso (High-subdivision smooth plush silhouette!)
@@ -248,13 +258,17 @@ export function createProceduralAnimal(
   bellyMesh.castShadow = true;
   anchors.BodyMaterial.add(bellyMesh);
 
-  // Species-specific torso markings
+  // Species-specific torso markings (tracked so outfits never clip!)
+  const corgiButtMeshes: THREE.Mesh[] = [];
+  let pandaBandMesh: THREE.Mesh | null = null;
+  const catBackStripes: THREE.Mesh[] = [];
   if (species === 'corgi') {
     // Iconic fluffy cream corgi peach butt on -Z back!
     const buttL = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bodyMatSet.belly.material));
     buttL.position.set(0.11, -0.15, -0.27);
     const buttR = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bodyMatSet.belly.material));
     buttR.position.set(-0.11, -0.15, -0.27);
+    corgiButtMeshes.push(buttL, buttR);
     anchors.BodyMaterial.add(buttL, buttR);
   } else if (species === 'panda') {
     // Classic black shoulder/chest saddle band!
@@ -263,6 +277,7 @@ export function createProceduralAnimal(
     band.position.set(0, 0.14, 0);
     band.scale.set(1.06, 0.96, 1.0);
     band.castShadow = true;
+    pandaBandMesh = band;
     anchors.BodyMaterial.add(band);
   } else if (species === 'orange_cat') {
     // Cute tabby back stripes
@@ -270,23 +285,29 @@ export function createProceduralAnimal(
       const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.28, 6, 10), tabbyStripeMat);
       stripe.rotation.z = Math.PI / 2;
       stripe.position.set(0, 0.12 - i * 0.14, -0.34);
+      catBackStripes.push(stripe);
       anchors.BodyMaterial.add(stripe);
     }
   }
 
-  // Neck anchor + adorable player/team-colored bandana collar
-  anchors.Neck.position.set(0, 0.26, 0);
-  bodyGroup.add(anchors.Neck);
+  // Decoupled default player/team bandana collar (never shifted by Neck layering offsets!)
+  const baseCollarGroup = new THREE.Group();
+  baseCollarGroup.position.set(0, 0.26, 0);
+  bodyGroup.add(baseCollarGroup);
   const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.052, 12, 24), collarMat.material);
   collarRing.rotation.x = Math.PI / 2;
   collarRing.castShadow = true;
-  anchors.Neck.add(collarRing);
+  baseCollarGroup.add(collarRing);
 
   const bell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 12), starMat);
   bell.position.set(0, -0.03, 0.3);
-  anchors.Neck.add(bell);
+  baseCollarGroup.add(bell);
 
-  // Back cosmetic slot anchor
+  // Neck cosmetic slot anchor (smart-shifted outward when Outfit is equipped)
+  anchors.Neck.position.set(0, 0.26, 0);
+  bodyGroup.add(anchors.Neck);
+
+  // Back cosmetic slot anchor (smart-shifted backward when Outfit is equipped)
   anchors.Back.position.set(0, 0.05, -0.36);
   bodyGroup.add(anchors.Back);
 
@@ -901,11 +922,44 @@ export function createProceduralAnimal(
     }
   };
 
+  const syncLayering = (loadout: CosmeticLoadout) => {
+    const hasOutfit = Boolean(loadout.Outfit);
+    bell.visible = !loadout.Neck && !hasOutfit;
+    collarRing.visible = !hasOutfit;
+
+    // Prevent species-specific dorsal/rear protrusions from poking through outfits
+    if (pandaBandMesh) pandaBandMesh.visible = !hasOutfit;
+    for (const s of catBackStripes) s.visible = !hasOutfit;
+    for (const b of corgiButtMeshes) {
+      b.position.z = hasOutfit ? -0.2 : -0.27;
+      b.scale.setScalar(hasOutfit ? 0.82 : 1.0);
+    }
+    tailPivot.visible = loadout.Outfit !== 'outfit_dino_onesie';
+
+    // Smart anti-clipping layering offsets for Neck & Back when wearing an Outfit
+    if (!hasOutfit) {
+      anchors.Neck.position.set(0, 0.26, 0);
+      anchors.Neck.scale.set(1, 1, 1);
+      anchors.Back.position.set(0, 0.05, -0.36);
+    } else {
+      if (loadout.Neck === 'neck_super_cape') {
+        // Radial expansion so both front clasp & rear cape clear the outfit cleanly!
+        anchors.Neck.position.set(0, 0.265, 0);
+        anchors.Neck.scale.set(isChonky ? 1.15 : 1.12, 1.0, isChonky ? 1.24 : 1.2);
+      } else {
+        anchors.Neck.position.set(0, 0.265, isChonky ? 0.045 : 0.035);
+        anchors.Neck.scale.set(isChonky ? 1.07 : 1.04, 1.0, isChonky ? 1.07 : 1.04);
+      }
+      anchors.Back.position.set(0, 0.05, isChonky ? -0.41 : -0.395);
+    }
+  };
+
   const applyLoadout = (next: CosmeticLoadout) => {
     if (next.BodyMaterial !== currentLoadout.BodyMaterial) {
       swapBodyMaterial(next.BodyMaterial);
     }
     const wearableSlots: Exclude<CosmeticSlot, 'BodyMaterial'>[] = [
+      'Outfit',
       'HeadTop',
       'Eyes',
       'Neck',
@@ -916,21 +970,24 @@ export function createProceduralAnimal(
         mountSlotItem(slot, next[slot]);
       }
     }
-    // Hide default collar bell if wearing a Neck cosmetic so they never clip!
-    bell.visible = !next.Neck;
-    collarRing.visible = next.Neck !== 'neck_raincoat';
+    syncLayering(next);
     currentLoadout = { ...next };
   };
 
   // Apply initial loadout right away
-  const initWearables: Exclude<CosmeticSlot, 'BodyMaterial'>[] = ['HeadTop', 'Eyes', 'Neck', 'Back'];
+  const initWearables: Exclude<CosmeticSlot, 'BodyMaterial'>[] = [
+    'Outfit',
+    'HeadTop',
+    'Eyes',
+    'Neck',
+    'Back',
+  ];
   for (const slot of initWearables) {
     if (initialLoadout[slot]) {
       mountSlotItem(slot, initialLoadout[slot]);
     }
   }
-  bell.visible = !initialLoadout.Neck;
-  collarRing.visible = initialLoadout.Neck !== 'neck_raincoat';
+  syncLayering(initialLoadout);
   currentLoadout = { ...initialLoadout };
 
   // =========================================================================
@@ -1105,11 +1162,17 @@ export function createProceduralAnimal(
     leftEye.pupilGroup.position.set(eyeOffX, eyeOffY, 0.044);
     rightEye.pupilGroup.position.set(eyeOffX, eyeOffY, 0.044);
 
-    // Tail wagging / cat swishing!
+    // Tail wagging / cat swishing (tuck cat tail cleanly behind backpacks/shells so it never clips!)
     const wagSpeed = isKo ? 0 : species === 'orange_cat' ? 4.2 + horizSpeed * 1.1 : 7 + horizSpeed * 2.2;
     const wagAmp = isKo ? 0 : species === 'orange_cat' ? 0.42 : 0.25 + Math.min(0.4, horizSpeed * 0.06);
+    const hasBackGear = Boolean(currentLoadout.Back);
+    tailPivot.position.set(0, -0.06, species === 'orange_cat' && hasBackGear ? -0.44 : -0.35);
     tailPivot.rotation.y = Math.sin(time * wagSpeed) * wagAmp;
-    tailPivot.rotation.x = isKo ? -0.45 : 0.15;
+    tailPivot.rotation.x = isKo
+      ? -0.45
+      : species === 'orange_cat' && hasBackGear
+        ? -0.78
+        : 0.15;
 
     // Update animated cosmetics (bamboo copter, wind-up key, super cape, angel wings, pennant!)
     const motion = { horizSpeed, velY: vy, grounded, isKo, dt: safeDt, time };
