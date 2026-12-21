@@ -14,70 +14,133 @@ import { BrokenIceVisuals } from './BrokenIceVisuals';
 import { OfficeDeskVisuals } from './OfficeDeskVisuals';
 import { TrophyGoalVisuals } from './TrophyGoalVisuals';
 
-function createCliffsideFloorTexture(): THREE.CanvasTexture {
-  const size = 1024;
+function createCliffsideFloorTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 2048;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Classic Cliffside Sunshine Arena (Phase 1 signature look!)
-  ctx.fillStyle = '#FFF5E1';
-  ctx.fillRect(0, 0, size, size);
+  const bSize = 1024;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = bSize;
+  bCanvas.height = bSize;
+  const bCtx = bCanvas.getContext('2d')!;
+  const bs = bSize / size;
 
-  const cells = 10;
+  // 2K Warm Sunlit Stone-Brick & Inlaid Timber Checkerboard Arena
+  ctx.fillStyle = '#F2DFC0';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#484848';
+  bCtx.fillRect(0, 0, bSize, bSize);
+
+  const cells = 12;
   const step = size / cells;
   for (let gx = 0; gx < cells; gx++) {
     for (let gy = 0; gy < cells; gy++) {
-      ctx.fillStyle = (gx + gy) % 2 === 0 ? '#FFF3D6' : '#F6E4C1';
-      ctx.fillRect(gx * step, gy * step, step, step);
+      const px = gx * step;
+      const py = gy * step;
+      const isLight = (gx + gy) % 2 === 0;
+
+      // Recessed mortar grout gap around each beveled slab
+      const g = ctx.createLinearGradient(px, py, px + step, py + step);
+      if (isLight) {
+        g.addColorStop(0, '#FFF8E7');
+        g.addColorStop(1, '#F7E7C8');
+      } else {
+        g.addColorStop(0, '#F5DFB6');
+        g.addColorStop(1, '#E9CCA0');
+      }
+      ctx.fillStyle = g;
+      ctx.fillRect(px + 5, py + 5, step - 10, step - 10);
+
+      // Subtle bevel highlight (top/left) & bevel shadow (bottom/right)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fillRect(px + 5, py + 5, step - 10, 5);
+      ctx.fillRect(px + 5, py + 5, 5, step - 10);
+      ctx.fillStyle = 'rgba(175, 130, 82, 0.28)';
+      ctx.fillRect(px + 5, py + step - 10, step - 10, 5);
+      ctx.fillRect(px + step - 10, py + 5, 5, step - 10);
+
+      // Delicate stone speckle & wood-inlay grain strokes inside tile
+      ctx.strokeStyle = isLight ? 'rgba(210, 175, 128, 0.14)' : 'rgba(170, 120, 68, 0.16)';
+      ctx.lineWidth = 2;
+      for (let s = 18; s < step - 16; s += 20) {
+        ctx.beginPath();
+        ctx.moveTo(px + 12, py + s);
+        ctx.lineTo(px + step - 12, py + s + ((gx + gy + s) % 5) - 2);
+        ctx.stroke();
+      }
+
+      // Bump height plateau with beveled edge
+      bCtx.fillStyle = isLight ? '#C8C8C8' : '#B4B4B4';
+      bCtx.fillRect((px + 6) * bs, (py + 6) * bs, (step - 12) * bs, (step - 12) * bs);
+      bCtx.strokeStyle = '#E8E8E8';
+      bCtx.lineWidth = 2;
+      bCtx.strokeRect((px + 8) * bs, (py + 8) * bs, (step - 16) * bs, (step - 16) * bs);
     }
   }
 
   const cx = size / 2;
   const cy = size / 2;
+
+  // Carved Center Paw Medallion
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.22, 0, Math.PI * 2);
-  ctx.strokeStyle = '#FF9F68';
-  ctx.lineWidth = 18;
+  ctx.arc(cx, cy, size * 0.21, 0, Math.PI * 2);
+  ctx.strokeStyle = '#FF9B62';
+  ctx.lineWidth = 32;
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.16, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 198, 128, 0.35)';
+  ctx.arc(cx, cy, size * 0.19, 0, Math.PI * 2);
+  ctx.strokeStyle = '#FFF5DD';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.155, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 198, 128, 0.34)';
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255, 145, 84, 0.42)';
+  ctx.fillStyle = 'rgba(255, 138, 74, 0.44)';
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 16, 46, 36, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + 32, 92, 72, 0, 0, Math.PI * 2);
   ctx.fill();
   const toes = [
-    [-46, -24],
-    [-16, -42],
-    [16, -42],
-    [46, -24],
+    [-92, -48],
+    [-32, -84],
+    [32, -84],
+    [92, -48],
   ];
   for (const [tx, ty] of toes) {
     ctx.beginPath();
-    ctx.ellipse(cx + tx, cy + ty, 17, 21, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + tx, cy + ty, 34, 42, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  const border = 46;
+  // Crisp coral & golden dashed cliff warning border
+  const border = 84;
   ctx.save();
   ctx.lineWidth = border;
   ctx.strokeStyle = '#FF7E67';
   ctx.strokeRect(border / 2, border / 2, size - border, size - border);
   ctx.strokeStyle = '#FFE69A';
-  ctx.setLineDash([42, 42]);
-  ctx.lineWidth = 22;
+  ctx.setLineDash([76, 76]);
+  ctx.lineWidth = 38;
   ctx.strokeRect(border / 2, border / 2, size - border, size - border);
   ctx.restore();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = maxAnisotropy;
+
+  const bumpMap = new THREE.CanvasTexture(bCanvas);
+  bumpMap.anisotropy = maxAnisotropy;
+
+  return { map, bumpMap };
 }
 
 function createRankBadgeTexture(label: string, bg: string, fg: string): THREE.CanvasTexture {
@@ -126,12 +189,12 @@ export interface ArenaSceneHandle {
  * Builds both the Main Dynamic-Theme Cliffside Arena and the Festive 3-Tier Podium Stage
  * so switching seamlessly between Last Stand rounds and Post-Match Podium Brawl is instant!
  */
-export function buildTestArena(): ArenaSceneHandle {
+export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
   const root = new THREE.Group();
   const arenaGroup = new THREE.Group();
-  const brokenIceVisuals = new BrokenIceVisuals();
-  const officeDeskVisuals = new OfficeDeskVisuals();
-  const blackHoleVisuals = new BlackHoleVisuals();
+  const brokenIceVisuals = new BrokenIceVisuals(maxAnisotropy);
+  const officeDeskVisuals = new OfficeDeskVisuals(maxAnisotropy);
+  const blackHoleVisuals = new BlackHoleVisuals(maxAnisotropy);
   const trophyGoalVisuals = new TrophyGoalVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
@@ -145,13 +208,15 @@ export function buildTestArena(): ArenaSceneHandle {
   );
 
   const size = ARENA_HALF_SIZE * 2;
-  const cliffsideTexture = createCliffsideFloorTexture();
+  const { map: cliffsideTexture, bumpMap: cliffsideBump } = createCliffsideFloorTextures(maxAnisotropy);
 
-  // 1. Main cliffside deck top + layered island skirt
+  // 1. Main cliffside deck top + layered island skirt (2K beveled stone/timber + bump!)
   const topMat = new THREE.MeshStandardMaterial({
     map: cliffsideTexture,
-    roughness: 0.72,
-    metalness: 0.02,
+    bumpMap: cliffsideBump,
+    bumpScale: 0.032,
+    roughness: 0.62,
+    metalness: 0.04,
   });
   const sideMat = new THREE.MeshStandardMaterial({
     color: '#D89E72',
@@ -378,13 +443,13 @@ export function buildTestArena(): ArenaSceneHandle {
   });
 
   const cloudPositions: [number, number, number, number][] = [
-    [-18, -3.5, -14, 1.3],
-    [19, -2.5, -16, 1.5],
-    [-22, 2.5, 8, 1.1],
-    [22, 1.2, 10, 1.25],
-    [0, -4.5, -24, 1.8],
-    [-12, -5.5, 22, 1.4],
-    [15, -4.8, 20, 1.3],
+    [-24, -3.5, -19, 1.45],
+    [25, -2.5, -21, 1.65],
+    [-28, 2.5, 11, 1.25],
+    [28, 1.2, 13, 1.35],
+    [0, -4.5, -30, 1.95],
+    [-16, -5.5, 27, 1.5],
+    [19, -4.8, 26, 1.4],
   ];
 
   for (const [cx, cy, cz, scale] of cloudPositions) {

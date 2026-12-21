@@ -4,8 +4,8 @@ export const FIXED_DT = 1 / PHYSICS_HZ;
 export const SNAPSHOT_HZ = 30;
 export const SNAPSHOT_INTERVAL_TICKS = Math.max(1, Math.round(PHYSICS_HZ / SNAPSHOT_HZ));
 
-// Arena geometry (Phase 1 Test Cliffside Arena)
-export const ARENA_HALF_SIZE = 7.5; // 15m x 15m playable surface
+// Arena geometry (Expanded 20m x 20m Cliffside Arena)
+export const ARENA_HALF_SIZE = 10.0; // 20m x 20m playable surface
 export const ARENA_TOP_Y = 0;
 export const ARENA_THICKNESS = 2.2;
 export const ABYSS_Y = -9.0;
@@ -37,7 +37,7 @@ export const JUMP_SPEED = 8.0;
 export const JUMP_COOLDOWN = 0.34;
 
 // Core stats
-export const MAX_HP = 100;
+export const MAX_HP = 180;
 export const MAX_STAMINA = 100;
 export const MAX_DIZZY = 100;
 
@@ -56,7 +56,9 @@ export const KO_BASE_DURATION = 2.5;
 export const KO_EXTRA_PER_COUNT = 0.75;
 export const KO_MAX_DURATION = 6.0;
 export const KO_MASH_REDUCTION = 0.22;
-export const KO_WAKE_IMMUNITY = 2.0;
+export const KO_WAKE_IMMUNITY = 2.2;
+export const KO_WAKE_WAVE_RADIUS = 1.85;
+export const KO_WAKE_WAVE_IMPULSE = 108;
 
 // Combat moves (calibrated for 18kg hefty feel: KO first, then lift & throw off!)
 export const PUNCH_COOLDOWN = 0.30;
@@ -129,11 +131,17 @@ export const BACK_THROW_DIZZY = 26;
 export const EDGE_STOMP_STAMINA_DRAIN = 32;
 export const EDGE_STOMP_CLIMB_REDUCTION = 0.35;
 
-// Injury scaling (Smash-style low-HP vulnerability, safely clamped)
-export const INJURY_TIER1_HP = 45;
-export const INJURY_TIER1_MULT = 1.18;
-export const INJURY_TIER2_HP = 22;
-export const INJURY_TIER2_MULT = 1.30;
+// Out-of-combat "Catch Your Breath" auto-regen & Underdog Comeback Buff (🔥 绝境斗气)
+export const OOC_REGEN_DELAY = 4.5; // Seconds since last damage before gentle auto-regen begins
+export const OOC_REGEN_RATE = 8.0; // HP per second recovered out of combat
+export const OOC_REGEN_CAP_RATIO = 0.75; // Auto-regens up to 75% MAX_HP (135 HP)
+
+export const UNDERDOG_HP_RATIO = 0.35; // Activates at HP <= 35% MAX_HP (63 HP)
+export const UNDERDOG_HP_THRESHOLD = Math.round(MAX_HP * UNDERDOG_HP_RATIO);
+export const UNDERDOG_STAMINA_REGEN_MULT = 1.35; // +35% stamina regen speed
+export const UNDERDOG_OFFENSE_MULT = 1.22; // +22% outgoing dizzy & knockback on attacks/throws
+export const UNDERDOG_KO_MASH_MULT = 1.25; // +25% faster KO left-click mash recovery
+export const LOW_HP_KNOCKBACK_MULT = 1.1; // Mild +10% knockback feel only (no dizzy penalty!)
 
 // Elemental chemistry & melee deflect
 export const ELECTRIC_CONDUCTION_RADIUS = 2.2;
@@ -288,9 +296,9 @@ export const ICE_WATER_CHILL_RATE = 0.42; // 0 -> 1 over ~2.4s in icy water
 export const ICE_WATER_FLAP_COOLDOWN = 0.26; // Left-click quiet splash-hop throttle in icy sea
 export const ICE_WATER_FLAP_VY = 5.4;
 
-// Map 2: Office Desk Royale (狂暴办公桌)
-export const OFFICE_DESK_HALF_X = 8.0;
-export const OFFICE_DESK_HALF_Z = 6.5;
+// Map 2: Office Desk Royale (狂暴办公桌 - Expanded 21.6m x 17.2m)
+export const OFFICE_DESK_HALF_X = 10.8;
+export const OFFICE_DESK_HALF_Z = 8.6;
 export const OFFICE_DESK_THICKNESS = 1.1;
 export const OFFICE_SHREDDER_Y = -4.8;
 
@@ -314,11 +322,11 @@ export const TOMATO_INTERVAL = 14.0;
 export const TOMATO_WARNING_DUR = 2.1;
 export const TOMATO_RADIUS = 0.74;
 export const TOMATO_LENGTH = 1.75;
-export const TOMATO_SPEED = 11.2;
+export const TOMATO_SPEED = 12.6;
 export const TOMATO_KNOCKBACK = 145;
 
-// Map 3: Black Hole Lab (黑洞实验室)
-export const BLACK_HOLE_HALF_SIZE = 7.5;
+// Map 3: Black Hole Lab (黑洞实验室 - Expanded 20m x 20m)
+export const BLACK_HOLE_HALF_SIZE = 10.0;
 export const BLACK_HOLE_THICKNESS = 1.6;
 export const BLACK_HOLE_ABYSS_Y = -6.8;
 export const BLACK_HOLE_ANCHOR_RADIUS = 0.36;
@@ -327,12 +335,12 @@ export const BLACK_HOLE_ANCHOR_GRAB_RANGE = 1.65;
 export const BLACK_HOLE_ANCHOR_STAMINA_COST = 3.2; // Gentle drain during pulling so full stamina holds easily
 export const BLACK_HOLE_ANCHOR_IDLE_STAMINA_COST = 5.0;
 
-// 4 symmetric anchor pillars ~4.30m from center (diagonal placement keeps central singularity clear from camera!)
+// 4 symmetric anchor pillars ~5.87m from center (diagonal placement keeps central singularity clear from camera!)
 export const BLACK_HOLE_ANCHOR_POSITIONS: ReadonlyArray<{ id: string; x: number; z: number }> = [
-  { id: 'anchor_nw', x: -3.04, z: -3.04 },
-  { id: 'anchor_ne', x: 3.04, z: -3.04 },
-  { id: 'anchor_sw', x: -3.04, z: 3.04 },
-  { id: 'anchor_se', x: 3.04, z: 3.04 },
+  { id: 'anchor_nw', x: -4.15, z: -4.15 },
+  { id: 'anchor_ne', x: 4.15, z: -4.15 },
+  { id: 'anchor_sw', x: -4.15, z: 4.15 },
+  { id: 'anchor_se', x: 4.15, z: 4.15 },
 ];
 
 export const BLACK_HOLE_FIRST_DELAY = 14.0;
@@ -447,7 +455,8 @@ export const HULK_SCALE = 1.15;
 export const HULK_IMPULSE_MULT = 1.35;
 export const PLUNGER_ATTACH_DURATION = 4.6;
 export const BOMB_WEAPON_FUSE = 3.0;
-export const BOBA_TEA_HEAL_HP = 45;
+export const BOBA_TEA_HEAL_HP = 75;
+export const AMERICANO_HEAL_HP = 25;
 
 export interface WeaponSpec {
   kind:

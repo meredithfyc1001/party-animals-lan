@@ -161,13 +161,21 @@ export function createProceduralAnimal(
   // Non-body materials
   const darkGlossMat = new THREE.MeshStandardMaterial({
     color: palette.noseColor,
-    roughness: 0.22,
-    metalness: 0.08,
+    roughness: 0.16,
+    metalness: 0.1,
+  });
+  const eyePupilMat = new THREE.MeshStandardMaterial({
+    color: '#14151C',
+    roughness: 0.06,
+    metalness: 0.15,
+  });
+  const eyeCatchlightMat = new THREE.MeshBasicMaterial({
+    color: '#FFFFFF',
   });
   const duckBillMat = new THREE.MeshStandardMaterial({
     color: '#FF922B',
-    roughness: 0.34,
-    metalness: 0.04,
+    roughness: 0.28,
+    metalness: 0.05,
   });
   const tabbyStripeMat = new THREE.MeshStandardMaterial({
     color: '#C85A17',
@@ -218,9 +226,9 @@ export function createProceduralAnimal(
   bodyGroup.add(anchors.BodyMaterial);
 
   // =========================================================================
-  // 1. Plump 2-Head-Tall Bean Torso (Fair consistent collision silhouette)
+  // 1. Plump 2-Head-Tall Bean Torso (High-subdivision smooth plush silhouette!)
   // =========================================================================
-  const torsoMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.37, 28, 22), bodyMatSet.fur.material));
+  const torsoMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.37, 40, 32), bodyMatSet.fur.material));
   if (species === 'orange_cat' || species === 'capybara') {
     torsoMesh.scale.set(1.1, 1.13, 1.03); // Slightly chonkier belly silhouette
   } else {
@@ -233,7 +241,7 @@ export function createProceduralAnimal(
 
   // Belly patch on +Z front
   const bellyMesh = regBelly(
-    new THREE.Mesh(new THREE.SphereGeometry(0.31, 22, 18), bodyMatSet.belly.material)
+    new THREE.Mesh(new THREE.SphereGeometry(0.31, 32, 24), bodyMatSet.belly.material)
   );
   bellyMesh.scale.set(0.92, 1.06, 0.65);
   bellyMesh.position.set(0, -0.04, 0.19);
@@ -338,13 +346,13 @@ export function createProceduralAnimal(
   }
 
   // =========================================================================
-  // 3. Big Chubby Head (Species-specific face geometry!)
+  // 3. Big Chubby Head (High-subdivision species-specific face geometry!)
   // =========================================================================
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 0.52, 0.02);
   bodyGroup.add(headPivot);
 
-  const headMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.39, 28, 22), bodyMatSet.fur.material));
+  const headMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.39, 40, 32), bodyMatSet.fur.material));
   if (species === 'capybara') {
     headMesh.scale.set(1.02, 0.94, 1.12);
   } else if (species === 'orange_cat' || species === 'panda') {
@@ -638,7 +646,7 @@ export function createProceduralAnimal(
     container.position.set(sideSign * 0.165, eyeY, eyeZ);
     container.rotation.y = sideSign * 0.26;
 
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 14), eyeWhiteMat);
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.082, 22, 18), eyeWhiteMat);
     sclera.scale.set(1.0, 1.05, 0.62);
     container.add(sclera);
 
@@ -646,13 +654,16 @@ export function createProceduralAnimal(
     pupilGroup.position.set(0, 0, 0.044);
     container.add(pupilGroup);
 
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 12), darkGlossMat);
-    pupil.scale.set(1.0, 1.08, 0.55);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.054, 22, 18), eyePupilMat);
+    pupil.scale.set(1.0, 1.08, 0.56);
     pupilGroup.add(pupil);
 
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), eyeWhiteMat);
-    glint.position.set(0.018, 0.02, 0.025);
-    pupilGroup.add(glint);
+    // Moist Dual Eye Catchlights (Primary upper highlight + secondary lower sparkle!)
+    const glintMain = new THREE.Mesh(new THREE.SphereGeometry(0.0175, 14, 12), eyeCatchlightMat);
+    glintMain.position.set(0.018, 0.021, 0.027);
+    const glintSub = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 12, 10), eyeCatchlightMat);
+    glintSub.position.set(-0.015, -0.016, 0.0265);
+    pupilGroup.add(glintMain, glintSub);
 
     // Capybara signature chill half-lidded eyelid (also used slightly for grumpy bunny)
     const chillLid = regFur(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.08), bodyMatSet.fur.material));
@@ -719,7 +730,7 @@ export function createProceduralAnimal(
         : species === 'duck'
           ? duckBillMat
           : bodyMatSet.belly.material;
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.12, 8, 14), legMat);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.12, 12, 20), legMat);
     leg.position.set(0, -0.11, 0);
     leg.castShadow = true;
     if (species === 'panda') regDark(leg);
@@ -727,7 +738,7 @@ export function createProceduralAnimal(
     pivot.add(leg);
 
     const paw = new THREE.Mesh(
-      new THREE.SphereGeometry(0.115, 14, 12),
+      new THREE.SphereGeometry(0.115, 22, 18),
       species === 'duck' ? duckBillMat : legMat
     );
     if (species === 'duck') {
@@ -753,14 +764,14 @@ export function createProceduralAnimal(
   const buildArmVisual = () => {
     const armGroup = new THREE.Group();
     const armMat = species === 'panda' ? bodyMatSet.darkAccent.material : bodyMatSet.fur.material;
-    const tube = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.24, 8, 14), armMat);
+    const tube = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.24, 12, 20), armMat);
     tube.castShadow = true;
     if (species === 'panda') regDark(tube);
     else regFur(tube);
     armGroup.add(tube);
 
     const handMat = species === 'panda' ? bodyMatSet.darkAccent.material : bodyMatSet.belly.material;
-    const handBall = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 14), handMat);
+    const handBall = new THREE.Mesh(new THREE.SphereGeometry(0.125, 22, 18), handMat);
     handBall.castShadow = true;
     if (species === 'panda') regDark(handBall);
     else regBelly(handBall);
@@ -828,6 +839,20 @@ export function createProceduralAnimal(
   hulkAura.position.y = -0.46;
   hulkAura.visible = false;
   bodyGroup.add(hulkAura);
+
+  // 🔥 Underdog Comeback Buff (绝境斗气) fiery pulsing ground halo when HP <= 35% MAX_HP!
+  const underdogAuraMat = new THREE.MeshBasicMaterial({
+    color: '#FF6B2B',
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const underdogAura = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.68, 32), underdogAuraMat);
+  underdogAura.rotation.x = -Math.PI / 2;
+  underdogAura.position.y = -0.45;
+  underdogAura.visible = false;
+  bodyGroup.add(underdogAura);
 
   const shadowMat = new THREE.MeshBasicMaterial({
     color: '#1D2B44',
@@ -1196,6 +1221,15 @@ export function createProceduralAnimal(
       hulkAura.scale.set(pulse, pulse, 1);
       hulkAuraMat.opacity = 0.5 + 0.3 * Math.sin(time * 12);
     }
+    const isUnderdog = Boolean(snap.underdogActive);
+    underdogAura.visible = isUnderdog;
+    if (isUnderdog) {
+      const pulse = 1.0 + Math.sin(time * 11.5) * 0.11;
+      underdogAura.scale.set(pulse, pulse, 1);
+      underdogAura.rotation.z = time * 2.2;
+      underdogAuraMat.color.set(Math.sin(time * 9) > 0 ? '#FF6B2B' : '#FFC43D');
+      underdogAuraMat.opacity = 0.52 + 0.28 * Math.sin(time * 12);
+    }
 
     const desiredCollar =
       snap.teamId !== null && TEAM_META[snap.teamId]
@@ -1221,6 +1255,7 @@ export function createProceduralAnimal(
     for (const pm of allMats) {
       pm.uniforms.uHitFlash.value = snap.hitSquash;
       pm.uniforms.uImmuneGlow.value = immunePulse;
+      pm.uniforms.uUnderdogGlow.value = isUnderdog ? 0.92 : 0.0;
     }
 
     const vx = snap.v[0];
@@ -1289,7 +1324,7 @@ export function createProceduralAnimal(
       chargeRing.visible = false;
     }
 
-    const onArena = Math.abs(pos.x) <= 8.2 && Math.abs(pos.z) <= 8.2 && pos.y >= -0.1;
+    const onArena = Math.abs(pos.x) <= 11.4 && Math.abs(pos.z) <= 10.6 && pos.y >= -0.1;
     shadowBlob.visible = onArena;
     if (onArena) {
       const h = Math.max(0, pos.y - 0.6);
@@ -1371,6 +1406,8 @@ export function createProceduralAnimal(
     bodyMatSet.darkAccent.material.dispose();
     collarMat.material.dispose();
     darkGlossMat.dispose();
+    eyePupilMat.dispose();
+    eyeCatchlightMat.dispose();
     duckBillMat.dispose();
     tabbyStripeMat.dispose();
     eyeWhiteMat.dispose();
@@ -1382,6 +1419,8 @@ export function createProceduralAnimal(
     iceBlockMat.dispose();
     taseMat.dispose();
     hulkAuraMat.dispose();
+    underdogAura.geometry.dispose();
+    underdogAuraMat.dispose();
     shadowMat.dispose();
   };
 

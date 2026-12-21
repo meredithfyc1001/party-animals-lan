@@ -113,8 +113,8 @@ export class BrokenIceMap {
       GROUP_CHAR_BODY | GROUP_CHAR_HAND | GROUP_PROP
     );
 
-    // Exact non-overlapping 5-piece tiling of [-7.5, 7.5] x [-7.5, 7.5]:
-    // - Survival mode: classic pinwheel mosaic where all 4 outer floes tilt & sink sequentially
+    // Exact non-overlapping 5-piece tiling of [-10.0, 10.0] x [-10.0, 10.0] (20m x 20m = 400m²):
+    // - Survival mode: classic pinwheel mosaic (center 8.2x8.2 + four 14.1x5.9 outer floes)
     // - Trophy Heist mode: symmetric left/right Red(-X) & Blue(+X) base floes stay afloat forever!
     const specs: Array<{
       id: string;
@@ -129,18 +129,18 @@ export class BrokenIceMap {
       driftZ: number;
     }> = trophyHeistMode
       ? [
-          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 3.1, hz: 3.1, driftX: 0, driftZ: 0 },
-          { id: 'ice_w', isCenter: false, isProtectedBase: true, baseTeamId: 0, x: -5.3, z: 0, hx: 2.2, hz: 3.1, driftX: -0.45, driftZ: 0 },
-          { id: 'ice_e', isCenter: false, isProtectedBase: true, baseTeamId: 1, x: 5.3, z: 0, hx: 2.2, hz: 3.1, driftX: 0.45, driftZ: 0 },
-          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: 0, z: -5.3, hx: 7.5, hz: 2.2, driftX: 0, driftZ: -1.1 },
-          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 0, z: 5.3, hx: 7.5, hz: 2.2, driftX: 0, driftZ: 1.1 },
+          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 4.1, hz: 4.1, driftX: 0, driftZ: 0 },
+          { id: 'ice_w', isCenter: false, isProtectedBase: true, baseTeamId: 0, x: -7.05, z: 0, hx: 2.95, hz: 4.1, driftX: -0.5, driftZ: 0 },
+          { id: 'ice_e', isCenter: false, isProtectedBase: true, baseTeamId: 1, x: 7.05, z: 0, hx: 2.95, hz: 4.1, driftX: 0.5, driftZ: 0 },
+          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: 0, z: -7.05, hx: 10.0, hz: 2.95, driftX: 0, driftZ: -1.3 },
+          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 0, z: 7.05, hx: 10.0, hz: 2.95, driftX: 0, driftZ: 1.3 },
         ]
       : [
-          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 3.1, hz: 3.1, driftX: 0, driftZ: 0 },
-          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: -2.2, z: -5.3, hx: 5.3, hz: 2.2, driftX: -0.24, driftZ: -1.0 },
-          { id: 'ice_e', isCenter: false, isProtectedBase: false, x: 5.3, z: -2.2, hx: 2.2, hz: 5.3, driftX: 1.0, driftZ: -0.24 },
-          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 2.2, z: 5.3, hx: 5.3, hz: 2.2, driftX: 0.24, driftZ: 1.0 },
-          { id: 'ice_w', isCenter: false, isProtectedBase: false, x: -5.3, z: 2.2, hx: 2.2, hz: 5.3, driftX: -1.0, driftZ: 0.24 },
+          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 4.1, hz: 4.1, driftX: 0, driftZ: 0 },
+          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: -2.95, z: -7.05, hx: 7.05, hz: 2.95, driftX: -0.3, driftZ: -1.25 },
+          { id: 'ice_e', isCenter: false, isProtectedBase: false, x: 7.05, z: -2.95, hx: 2.95, hz: 7.05, driftX: 1.25, driftZ: -0.3 },
+          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 2.95, z: 7.05, hx: 7.05, hz: 2.95, driftX: 0.3, driftZ: 1.25 },
+          { id: 'ice_w', isCenter: false, isProtectedBase: false, x: -7.05, z: 2.95, hx: 2.95, hz: 7.05, driftX: -1.25, driftZ: 0.3 },
         ];
 
     // Shuffle sink order of sinkable outer floes for replay variety!

@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import {
   BLACK_HOLE_ANCHOR_HEIGHT,
   BLACK_HOLE_ANCHOR_POSITIONS,
+  MAX_DIZZY,
+  MAX_HP,
+  MAX_STAMINA,
   TEAM_META,
   WEAPON_SPECS,
   isTrophyPropKind,
@@ -103,6 +106,8 @@ export class HudOverlay {
   private btnQuickControlsHide = document.getElementById('btn-quick-controls-hide') as HTMLButtonElement;
   private contextBanner = document.getElementById('context-banner')!;
   private hudBottom = document.getElementById('hud-bottom')!;
+  private vitalsCard = document.getElementById('vitals-card');
+  private underdogBanner = document.getElementById('underdog-banner');
   private barHp = document.getElementById('bar-hp')!;
   private barStamina = document.getElementById('bar-stamina')!;
   private barDizzy = document.getElementById('bar-dizzy')!;
@@ -313,13 +318,38 @@ export class HudOverlay {
       return;
     }
 
-    this.barHp.style.width = `${Math.max(0, Math.min(100, self.hp))}%`;
-    this.barStamina.style.width = `${Math.max(0, Math.min(100, self.stamina))}%`;
-    this.barDizzy.style.width = `${Math.max(0, Math.min(100, self.dizzy))}%`;
+    const hpPct = Math.max(0, Math.min(100, (self.hp / MAX_HP) * 100));
+    const stamPct = Math.max(0, Math.min(100, (self.stamina / MAX_STAMINA) * 100));
+    const dizzyPct = Math.max(0, Math.min(100, (self.dizzy / MAX_DIZZY) * 100));
 
-    this.numHp.textContent = String(self.hp);
+    this.barHp.style.width = `${hpPct.toFixed(1)}%`;
+    this.barStamina.style.width = `${stamPct.toFixed(1)}%`;
+    this.barDizzy.style.width = `${dizzyPct.toFixed(1)}%`;
+
+    this.numHp.textContent = `${self.hp}/${MAX_HP}`;
     this.numStamina.textContent = String(self.stamina);
     this.numDizzy.textContent = String(self.dizzy);
+
+    // 🔥 Underdog Comeback Buff & 💚 Out-of-Combat Auto-Regen HUD feedback!
+    const isUnderdog = Boolean(self.underdogActive);
+    const isRegen = Boolean(self.oocRegenActive);
+    this.vitalsCard?.classList.toggle('is-underdog', isUnderdog);
+    this.barHp.classList.toggle('is-underdog', isUnderdog);
+    this.barHp.classList.toggle('is-regen', isRegen);
+    if (this.underdogBanner) {
+      if (isUnderdog) {
+        this.underdogBanner.textContent =
+          '🔥 绝境斗气已激活！回体+35% · 攻/摔+22% · 醒+25%';
+        this.underdogBanner.classList.remove('hidden', 'is-regen-pill');
+      } else if (isRegen) {
+        this.underdogBanner.textContent = '💚 脱战喘口气 · 自动回血中 (+8/秒)';
+        this.underdogBanner.classList.remove('hidden');
+        this.underdogBanner.classList.add('is-regen-pill');
+      } else {
+        this.underdogBanner.classList.add('hidden');
+        this.underdogBanner.classList.remove('is-regen-pill');
+      }
+    }
 
     const punchKey = scheme === 'mouse-keyboard' ? '左键' : 'J';
     const grabKey = scheme === 'mouse-keyboard' ? '右键' : 'I';
@@ -490,7 +520,7 @@ export class HudOverlay {
 
     if (showAnchorHint && selfChar) {
       let bestAnchor: { x: number; z: number } | null = null;
-      let bestDist = 5.4;
+      let bestDist = 7.2;
       for (const a of BLACK_HOLE_ANCHOR_POSITIONS) {
         const d = Math.hypot(a.x - selfChar.pos.x, a.z - selfChar.pos.z);
         if (d < bestDist) {
@@ -677,8 +707,11 @@ export class HudOverlay {
       tag.root.style.display = 'flex';
       tag.root.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
       tag.name.textContent = ch.id === localPlayerId ? `${ch.snap.name} (你)` : ch.snap.name;
-      tag.hpFill.style.width = `${ch.snap.hp}%`;
-      tag.dizzyFill.style.width = `${ch.snap.dizzy}%`;
+      const miniHpPct = Math.max(0, Math.min(100, (ch.snap.hp / MAX_HP) * 100));
+      const miniDizzyPct = Math.max(0, Math.min(100, (ch.snap.dizzy / MAX_DIZZY) * 100));
+      tag.hpFill.style.width = `${miniHpPct.toFixed(1)}%`;
+      tag.dizzyFill.style.width = `${miniDizzyPct.toFixed(1)}%`;
+      tag.hpFill.classList.toggle('is-underdog', Boolean(ch.snap.underdogActive));
 
       const isMatchPointBoss = Boolean(matchPointIds && matchPointIds.has(ch.id));
       tag.bossBadge.style.display = isMatchPointBoss ? 'inline-flex' : 'none';
@@ -735,6 +768,9 @@ export class HudOverlay {
         const spec = WEAPON_SPECS[ch.snap.heldWeaponKind];
         tag.chip.style.display = 'block';
         tag.chip.textContent = `${spec.emoji} ${spec.name}`;
+      } else if (ch.snap.underdogActive) {
+        tag.chip.style.display = 'block';
+        tag.chip.textContent = '🔥 绝境斗气';
       } else {
         tag.chip.style.display = 'none';
       }

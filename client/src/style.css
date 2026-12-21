@@ -505,17 +505,44 @@ body,
 }
 
 .vitals-card {
-  width: 340px;
+  width: 368px;
   padding: 11px 15px;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.vitals-card.is-underdog {
+  border-color: #ff8c2e;
+  box-shadow:
+    0 10px 30px rgba(255, 92, 28, 0.36),
+    0 0 0 3px rgba(255, 196, 61, 0.55);
+}
+
+.underdog-banner {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff512f, #f09819);
+  color: #fffdf5;
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.3px;
+  box-shadow: 0 3px 10px rgba(255, 81, 47, 0.35);
+  animation: pulseBanner 0.55s ease-in-out infinite alternate;
+}
+
+.underdog-banner.is-regen-pill {
+  background: linear-gradient(90deg, #10b981, #34d399);
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.3);
+  animation: none;
 }
 
 .vital-row {
   display: grid;
-  grid-template-columns: 58px 1fr 32px;
+  grid-template-columns: 58px 1fr 56px;
   align-items: center;
   gap: 8px;
 }
@@ -550,6 +577,16 @@ body,
 
 .bar-hp {
   background: linear-gradient(90deg, #ff5e78, #ff8a65);
+}
+
+.bar-hp.is-underdog,
+.mini-hp.is-underdog {
+  background: linear-gradient(90deg, #ff3d00, #ffb703);
+  box-shadow: 0 0 10px rgba(255, 123, 0, 0.72);
+}
+
+.bar-hp.is-regen {
+  background: linear-gradient(90deg, #2ec4b6, #80ed99);
 }
 
 .bar-stamina {

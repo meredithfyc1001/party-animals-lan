@@ -296,7 +296,8 @@ export class BlackHoleMap {
         const swirlZ = inX;
 
         const anchorStatus = this.isChainedToAnchor(c, charMap);
-        const nearBoost = clamp(1.38 - dist3D * 0.055, 0.85, 1.38);
+        // Adapted falloff for expanded 20m x 20m deck so corner players still feel full gravitational vortex
+        const nearBoost = clamp(1.38 - dist3D * 0.038, 0.85, 1.38);
 
         if (anchorStatus === 'direct') {
           // Directly hugging an anchor pillar: apply lively visual wind-tug so their plush body
@@ -339,7 +340,7 @@ export class BlackHoleMap {
           (baseGravityComp * (0.72 + 0.65 * this.pullStrength) * liftFactor +
             ny * 260 * this.pullStrength) *
           overtimeMult;
-        const swirlForce = (55 + 90 * this.pullStrength) * clamp(distXZ / 3.5, 0.2, 1.0);
+        const swirlForce = (55 + 90 * this.pullStrength) * clamp(distXZ / 4.8, 0.2, 1.0);
 
         c.body.applyImpulse(
           {
@@ -505,15 +506,15 @@ export class BlackHoleMap {
     for (let attempt = 0; attempt < 8; attempt++) {
       const x = (Math.random() * 2 - 1) * (BLACK_HOLE_HALF_SIZE - 1.8);
       const z = (Math.random() * 2 - 1) * (BLACK_HOLE_HALF_SIZE - 1.8);
-      const nearCenter = Math.hypot(x, z) < 1.3;
+      const nearCenter = Math.hypot(x, z) < 1.5;
       const nearAnchor = BLACK_HOLE_ANCHOR_POSITIONS.some(
-        (a) => Math.hypot(x - a.x, z - a.z) < 1.25
+        (a) => Math.hypot(x - a.x, z - a.z) < 1.4
       );
       if (!nearCenter && !nearAnchor) {
         return { x, y: 11.5, z };
       }
     }
-    return { x: 0, y: 11.5, z: 3.4 };
+    return { x: 0, y: 11.5, z: 4.5 };
   }
 
   getSnapshot(): BlackHoleSnapshot {

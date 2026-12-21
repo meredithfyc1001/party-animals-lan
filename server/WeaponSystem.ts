@@ -4,6 +4,7 @@ import {
   AIRDROP_FIRST_DELAY,
   AIRDROP_INTERVAL,
   ALL_WEAPON_KINDS,
+  AMERICANO_HEAL_HP,
   BANANA_LIFETIME,
   BOBA_TEA_HEAL_HP,
   BOMB_PARTY_AIRDROP_INTERVAL,
@@ -654,7 +655,7 @@ export class WeaponSystem {
       c.stamina = MAX_STAMINA;
       c.exhaustTimer = 0;
       c.staminaRegenDelay = 0;
-      c.hp = Math.min(MAX_HP, c.hp + 15);
+      c.hp = Math.min(MAX_HP, c.hp + AMERICANO_HEAL_HP);
       c.hulkTimer = HULK_BUFF_DURATION;
       c.hitSquash = 0.75;
       c.punchCooldown = spec.cooldown;
@@ -662,12 +663,12 @@ export class WeaponSystem {
       host.emitEvent('americano_drink', c.body.translation(), 1.25, {
         attackerId: c.id,
         targetId: c.id,
-        label: '☕ 冰美式大力士! 1.35x强力冲量!',
+        label: `☕ 冰美式大力士! +${AMERICANO_HEAL_HP}HP`,
       });
       return true;
     }
 
-    // 1b. Consumable: Slacker Boba Tea (摸鱼珍珠奶茶)! +45 HP, clears non-KO dizzy & chill!
+    // 1b. Consumable: Slacker Boba Tea (摸鱼珍珠奶茶)! +75 HP, clears non-KO dizzy & chill!
     if (prop.kind === 'boba_tea') {
       c.heldWeaponId = null;
       prop.heldById = null;
@@ -684,7 +685,7 @@ export class WeaponSystem {
       host.emitEvent('boba_drink', c.body.translation(), 1.15, {
         attackerId: c.id,
         targetId: c.id,
-        label: '🧋 续命奶茶! +45HP',
+        label: `🧋 续命奶茶! +${BOBA_TEA_HEAL_HP}HP`,
       });
       return true;
     }

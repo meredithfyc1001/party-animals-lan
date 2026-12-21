@@ -269,6 +269,10 @@ export interface CharacterSnapshot {
   rollIframe?: boolean;
   /** True when grabbing an awake opponent (enables Collar Jab / Back Throw HUD hint) */
   grabbingAwake?: boolean;
+  /** True when HP <= 35% MAX_HP — activates 🔥 绝境斗气 (Underdog Comeback Buff) */
+  underdogActive?: boolean;
+  /** True when currently recovering HP via out-of-combat "Catch Your Breath" regen */
+  oocRegenActive?: boolean;
 }
 
 export interface PropSnapshot {

@@ -140,16 +140,16 @@ export class OfficeDeskMap {
       .setCollisionGroups(worldGroups);
     world.createCollider(deskCol, this.deskBody);
 
-    // Back-left Giant Ceramic Coffee Mug Bumper & Back-right Giant Pen Holder Bumper
+    // Back-left Giant Ceramic Coffee Mug Bumper & Back-right Giant Pen Holder Bumper (synced with OfficeDeskVisuals!)
     const mugCol = RAPIER.ColliderDesc.cylinder(0.85, 0.78)
-      .setTranslation(-OFFICE_DESK_HALF_X + 1.15, 0.85, -OFFICE_DESK_HALF_Z + 1.15)
+      .setTranslation(-OFFICE_DESK_HALF_X + 1.45, 0.85, -OFFICE_DESK_HALF_Z + 1.35)
       .setFriction(0.45)
       .setRestitution(0.4)
       .setCollisionGroups(worldGroups);
     world.createCollider(mugCol, this.deskBody);
 
     const penCupCol = RAPIER.ColliderDesc.cylinder(0.75, 0.65)
-      .setTranslation(OFFICE_DESK_HALF_X - 1.25, 0.75, -OFFICE_DESK_HALF_Z + 1.1)
+      .setTranslation(OFFICE_DESK_HALF_X - 1.55, 0.75, -OFFICE_DESK_HALF_Z + 1.3)
       .setFriction(0.45)
       .setRestitution(0.4)
       .setCollisionGroups(worldGroups);
@@ -335,7 +335,7 @@ export class OfficeDeskMap {
       const windDirX = -Math.cos(this.fanOscAngle);
       const windDirZ = Math.sin(this.fanOscAngle);
 
-      // Push characters in the sweeping wind cone!
+      // Push characters in the sweeping wind cone across the full expanded 21.6m desk!
       for (const c of charList) {
         if (c.action === 'dead') continue;
         const cp = c.body.translation();
@@ -343,11 +343,11 @@ export class OfficeDeskMap {
         const rx = cp.x - fanOriginX;
         const rz = cp.z - fanOriginZ;
         const along = rx * windDirX + rz * windDirZ;
-        if (along < 0.5 || along > 18.0) continue;
+        if (along < 0.5 || along > 23.8) continue;
         const perp = Math.abs(-rx * windDirZ + rz * windDirX);
-        const coneHalfWidth = 1.85 + along * 0.34;
+        const coneHalfWidth = 2.1 + along * 0.35;
         if (perp <= coneHalfWidth) {
-          const distFalloff = clamp(1.18 - along / 21.0, 0.45, 1.12);
+          const distFalloff = clamp(1.2 - along / 27.5, 0.48, 1.12);
           const grabResist = c.grabKind === 'ledge' ? 0.35 : c.action === 'roll' ? 0.55 : 1.0;
           const iceMult = c.frozenTimer > 0 ? 1.55 : 1.0;
           const force = DESK_FAN_PUSH_FORCE * this.fanStrength * distFalloff * grabResist * iceMult;
@@ -370,9 +370,9 @@ export class OfficeDeskMap {
         const rx = pp.x - fanOriginX;
         const rz = pp.z - fanOriginZ;
         const along = rx * windDirX + rz * windDirZ;
-        if (along < 0.5 || along > 18.5) continue;
+        if (along < 0.5 || along > 24.5) continue;
         const perp = Math.abs(-rx * windDirZ + rz * windDirX);
-        if (perp <= 2.0 + along * 0.36) {
+        if (perp <= 2.25 + along * 0.36) {
           const isTrophy = p.kind === 'golden_trophy' || p.kind === 'slacker_pouch';
           const trophyResist =
             p.kind === 'golden_trophy' ? 0.22 : p.kind === 'slacker_pouch' ? 0.5 : 1.0;

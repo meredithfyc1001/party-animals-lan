@@ -434,8 +434,8 @@ export class BotController {
               mapId === 'broken_ice' &&
               bot.grounded &&
               brain.jumpCooldown <= 0 &&
-              Math.abs(pos.x) > 2.7 &&
-              Math.abs(pos.x) < 3.6
+              Math.abs(pos.x) > 3.6 &&
+              Math.abs(pos.x) < 4.7
             ) {
               flags |= InputFlags.JUMP;
               brain.jumpCooldown = 1.0;
@@ -515,7 +515,7 @@ export class BotController {
           } else if (bot.stamina > 24) {
             flags |= InputFlags.SPRINT;
           }
-          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 2.7 && Math.abs(pos.x) < 3.6) {
+          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 3.6 && Math.abs(pos.x) < 4.7) {
             flags |= InputFlags.JUMP;
             brain.jumpCooldown = 1.0;
           }
@@ -600,7 +600,7 @@ export class BotController {
           } else if (bot.stamina > 28) {
             flags |= InputFlags.SPRINT;
           }
-          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 2.7 && Math.abs(pos.x) < 3.6) {
+          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 3.6 && Math.abs(pos.x) < 4.7) {
             flags |= InputFlags.JUMP;
             brain.jumpCooldown = 1.0;
           }

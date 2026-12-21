@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   RARITY_META,
   type CosmeticLoadout,
@@ -76,23 +77,32 @@ export class WardrobeStage3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.06;
+
+    // PBR Studio Environment Map for 3D Wardrobe & Gacha Showcase (makes 24K Gold, Gummy & Glass Dome shine!)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = envRT.texture;
+    this.scene.environmentIntensity = 0.8;
+    roomEnv.dispose();
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
     this.camera.position.set(0, 1.45, 4.15);
     this.camera.lookAt(0, 0.72, 0);
 
-    // Bright Toy-Box Studio Lighting
-    const hemi = new THREE.HemisphereLight('#FFFFFF', '#AED9FF', 1.15);
+    // Bright Toy-Box Studio Lighting balanced with PMREM environment
+    const hemi = new THREE.HemisphereLight('#F6FBFF', '#99C7F2', 0.92);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#FFF7E6', 1.55);
+    const key = new THREE.DirectionalLight('#FFF5E0', 1.48);
     key.position.set(3.5, 6.2, 4.5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     this.scene.add(key);
 
-    const rim = new THREE.DirectionalLight('#FFD6E0', 0.75);
+    const rim = new THREE.DirectionalLight('#FFD2DF', 0.72);
     rim.position.set(-4.2, 3.2, -3.6);
     this.scene.add(rim);
 

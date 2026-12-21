@@ -109,10 +109,6 @@ import {
   ICE_WATER_FLAP_VY,
   ICE_WATER_Y,
   INFINITE_ESPRESSO_SPEED_MULT,
-  INJURY_TIER1_HP,
-  INJURY_TIER1_MULT,
-  INJURY_TIER2_HP,
-  INJURY_TIER2_MULT,
   JUMP_COOLDOWN,
   JUMP_SPEED,
   KO_BASE_DURATION,
@@ -120,6 +116,8 @@ import {
   KO_MASH_REDUCTION,
   KO_MAX_DURATION,
   KO_WAKE_IMMUNITY,
+  KO_WAKE_WAVE_IMPULSE,
+  KO_WAKE_WAVE_RADIUS,
   LEDGE_COYOTE_WINDOW,
   LEDGE_GRAB_MARGIN,
   LEDGE_GRAB_MAX_Y,
@@ -127,6 +125,7 @@ import {
   LIFT_STAMINA_COST,
   LOW_GRAVITY_AIR_CONTROL,
   LOW_GRAVITY_Y,
+  LOW_HP_KNOCKBACK_MULT,
   MANTLE_DURATION,
   MAP_CATALOG,
   MAX_DIZZY,
@@ -139,6 +138,9 @@ import {
   OFFICE_DESK_HALF_X,
   OFFICE_DESK_HALF_Z,
   OFFICE_SHREDDER_Y,
+  OOC_REGEN_CAP_RATIO,
+  OOC_REGEN_DELAY,
+  OOC_REGEN_RATE,
   PERFECT_DODGE_STAMINA_REFUND,
   PODIUM_BLOCKS,
   PODIUM_STAGE_HALF_X,
@@ -181,6 +183,10 @@ import {
   TROPHY_GOAL_RADIUS,
   TROPHY_GOAL_SHOCKWAVE_RADIUS,
   TROPHY_GRAB_STAMINA_COST,
+  UNDERDOG_HP_RATIO,
+  UNDERDOG_KO_MASH_MULT,
+  UNDERDOG_OFFENSE_MULT,
+  UNDERDOG_STAMINA_REGEN_MULT,
   UPRIGHT_KD,
   UPRIGHT_KP,
   WALK_SPEED,
@@ -312,6 +318,8 @@ export interface CharacterEntity {
   // Attribution for ringouts & friendly fire stats
   lastHitById: string | null;
   lastHitTimer: number;
+  /** Seconds since last HP damage (drives 4.5s out-of-combat "Catch Your Breath" regen) */
+  timeSinceDamage: number;
 
   // Grab / lift / ledge climb state
   grabKind: GrabKind;
@@ -647,18 +655,18 @@ export class PhysicsWorld {
     this.trophyLiveMeta.clear();
   }
 
-  /** Symmetric Red (-X) / Blue (+X) Team Goal Circles tailored safely for every map */
+  /** Symmetric Red (-X) / Blue (+X) Team Goal Circles tailored safely for every expanded map */
   getTrophyGoalZones(): TrophyGoalZoneSnapshot[] {
     if (!this.trophyHeistMode || this.stageMode !== 'arena') return [];
     if (this.mapId === 'broken_ice') {
-      const red = this.brokenIceMap.getTeamBaseCenter(0) ?? { x: -5.3, y: 0, z: 0 };
-      const blue = this.brokenIceMap.getTeamBaseCenter(1) ?? { x: 5.3, y: 0, z: 0 };
+      const red = this.brokenIceMap.getTeamBaseCenter(0) ?? { x: -7.05, y: 0, z: 0 };
+      const blue = this.brokenIceMap.getTeamBaseCenter(1) ?? { x: 7.05, y: 0, z: 0 };
       return [
         { teamId: 0, x: round3(red.x), y: round3(red.y), z: round3(red.z), radius: TROPHY_GOAL_RADIUS },
         { teamId: 1, x: round3(blue.x), y: round3(blue.y), z: round3(blue.z), radius: TROPHY_GOAL_RADIUS },
       ];
     }
-    const goalX = this.mapId === 'office_desk' ? 5.6 : this.mapId === 'black_hole' ? 5.35 : 5.3;
+    const goalX = this.mapId === 'office_desk' ? 7.6 : this.mapId === 'black_hole' ? 7.2 : 7.1;
     return [
       { teamId: 0, x: -goalX, y: 0, z: 0, radius: TROPHY_GOAL_RADIUS },
       { teamId: 1, x: goalX, y: 0, z: 0, radius: TROPHY_GOAL_RADIUS },
@@ -671,18 +679,18 @@ export class PhysicsWorld {
     const safeTeam: 0 | 1 = teamId === 1 ? 1 : 0;
     const zone = zones.find((z) => z.teamId === safeTeam) ?? {
       teamId: safeTeam,
-      x: safeTeam === 0 ? -5.3 : 5.3,
+      x: safeTeam === 0 ? -7.05 : 7.05,
       y: 0,
       z: 0,
       radius: TROPHY_GOAL_RADIUS,
     };
-    const inward = safeTeam === 0 ? 1.05 : -1.05;
+    const inward = safeTeam === 0 ? 1.25 : -1.25;
     const zOffset =
-      teamSize > 1 ? ((slotIdx % teamSize) / (teamSize - 1) - 0.5) * Math.min(3.4, teamSize * 1.05) : 0;
+      teamSize > 1 ? ((slotIdx % teamSize) / (teamSize - 1) - 0.5) * Math.min(4.2, teamSize * 1.15) : 0;
     return {
       x: zone.x + inward,
       y: zone.y + 1.65,
-      z: clamp(zone.z + zOffset, -2.6, 2.6),
+      z: clamp(zone.z + zOffset, -3.5, 3.5),
     };
   }
 
@@ -987,31 +995,31 @@ export class PhysicsWorld {
   }
 
   private spawnInitialProps(): void {
-    const zSide = this.trophyHeistMode ? 3.15 : 0;
+    const zSide = this.trophyHeistMode ? 4.2 : 0;
     if (this.mapId === 'cliffside') {
       if (!this.trophyHeistMode) {
-        this.createProp('prop_crate_1', 'crate', { x: -3.2, y: 1.0, z: -2.4 }, 0.42);
-        this.createProp('prop_ball_1', 'ball', { x: 3.2, y: 1.0, z: 2.2 }, 0.46);
+        this.createProp('prop_crate_1', 'crate', { x: -4.2, y: 1.0, z: -3.2 }, 0.42);
+        this.createProp('prop_ball_1', 'ball', { x: 4.2, y: 1.0, z: 3.0 }, 0.46);
       } else {
         const bridge = this.createWeaponBridge();
-        this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: -1.8, y: 0.9, z: -3.1 });
-        this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 1.8, y: 0.9, z: 3.1 });
+        this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: -2.4, y: 0.9, z: -4.1 });
+        this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.4, y: 0.9, z: 4.1 });
       }
     } else if (this.mapId === 'broken_ice') {
       // Spawn 2 fun melee starter weapons on the ice (kept off center lane in Trophy Heist!)
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: -2.0, y: 0.9, z: zSide ? -2.2 : 0 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.0, y: 0.9, z: zSide ? 2.2 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: -2.8, y: 0.9, z: zSide ? -3.0 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.8, y: 0.9, z: zSide ? 3.0 : 0 });
     } else if (this.mapId === 'office_desk') {
       // Spawn 2 office-themed starter weapons right on the giant desk!
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'keyboard', { x: -2.4, y: 0.9, z: zSide ? -2.8 : 0.6 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'americano', { x: 2.4, y: 0.9, z: zSide ? 2.8 : -0.6 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'keyboard', { x: -3.2, y: 0.9, z: zSide ? -3.6 : 0.8 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'americano', { x: 3.2, y: 0.9, z: zSide ? 3.6 : -0.8 });
     } else if (this.mapId === 'black_hole') {
       // Spawn 2 fun pillar-disruptor starter weapons in the sci-fi lab!
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -2.2, y: 0.9, z: zSide ? -2.5 : 0 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 2.2, y: 0.9, z: zSide ? 2.5 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -3.0, y: 0.9, z: zSide ? -3.4 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 3.0, y: 0.9, z: zSide ? 3.4 : 0 });
     }
   }
 
@@ -1429,6 +1437,7 @@ export class PhysicsWorld {
       mashCooldown: 0,
       lastHitById: null,
       lastHitTimer: 0,
+      timeSinceDamage: OOC_REGEN_DELAY,
       grabKind: 'none',
       grabTargetId: null,
       grabJoint: null,
@@ -1624,6 +1633,7 @@ export class PhysicsWorld {
     c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
     c.lastHitById = null;
     c.lastHitTimer = 0;
+    c.timeSinceDamage = OOC_REGEN_DELAY;
     c.input = { moveX: 0, moveZ: 0, aimYaw: yaw, useAimYaw: false, flags: 0 };
     c.prevFlags = 0;
   }
@@ -2630,6 +2640,21 @@ export class PhysicsWorld {
     return { grounded: false, groundY: -100 };
   }
 
+  private isUnderdog(c: CharacterEntity): boolean {
+    return c.action !== 'dead' && c.hp > 0 && c.hp <= MAX_HP * UNDERDOG_HP_RATIO;
+  }
+
+  private isOocRegenActive(c: CharacterEntity): boolean {
+    return (
+      !this.inputLocked &&
+      c.action !== 'dead' &&
+      c.action !== 'ko' &&
+      c.hp > 0 &&
+      c.hp < MAX_HP * OOC_REGEN_CAP_RATIO &&
+      c.timeSinceDamage >= OOC_REGEN_DELAY
+    );
+  }
+
   private findGrabberOf(targetId: string): CharacterEntity | null {
     for (const c of this.characters.values()) {
       if (c.grabKind === 'character' && c.grabTargetId === targetId) {
@@ -2718,7 +2743,8 @@ export class PhysicsWorld {
       return;
     }
 
-    // Stamina regen (or Infinite Espresso lock at 100%)
+    // Stamina regen (+35% faster when 🔥 绝境斗气 Underdog Comeback Buff is active, or 100% in Infinite Espresso!)
+    const underdogActive = this.isUnderdog(c);
     if (this.activeMutator === 'infinite_espresso') {
       c.stamina = MAX_STAMINA;
       c.exhaustTimer = 0;
@@ -2726,7 +2752,17 @@ export class PhysicsWorld {
     } else if (c.staminaRegenDelay > 0) {
       c.staminaRegenDelay = Math.max(0, c.staminaRegenDelay - dt);
     } else if (c.stamina < MAX_STAMINA) {
-      c.stamina = Math.min(MAX_STAMINA, c.stamina + STAMINA_REGEN_RATE * dt);
+      const regenMult = underdogActive ? UNDERDOG_STAMINA_REGEN_MULT : 1.0;
+      c.stamina = Math.min(MAX_STAMINA, c.stamina + STAMINA_REGEN_RATE * regenMult * dt);
+    }
+
+    // Out-of-combat "Catch Your Breath" gentle HP auto-regen (> 4.5s without taking damage -> +8 HP/s up to 75% MAX_HP)
+    c.timeSinceDamage += dt;
+    if (c.action !== 'ko' && c.timeSinceDamage >= OOC_REGEN_DELAY) {
+      const regenCap = MAX_HP * OOC_REGEN_CAP_RATIO;
+      if (c.hp > 0 && c.hp < regenCap) {
+        c.hp = Math.min(regenCap, c.hp + OOC_REGEN_RATE * dt);
+      }
     }
 
     // Dizzy decay when awake
@@ -2958,7 +2994,8 @@ export class PhysicsWorld {
       c.koTimer -= dt;
 
       if (mashPressed && c.mashCooldown <= 0) {
-        c.koTimer -= KO_MASH_REDUCTION;
+        const mashMult = this.isUnderdog(c) ? UNDERDOG_KO_MASH_MULT : 1.0;
+        c.koTimer -= KO_MASH_REDUCTION * mashMult;
         c.mashPulse++;
         c.mashCooldown = 0.08;
         // Hilarious squirm wiggle impulse!
@@ -2974,7 +3011,7 @@ export class PhysicsWorld {
       }
 
       if (c.koTimer <= 0) {
-        // Wake up!
+        // Wake up! Grant 2.2s stun immunity + gentle "Wake-Up Knockback Wave" (起床气震退波) against face-campers!
         c.action = 'idle';
         c.dizzy = 0;
         c.koTimer = 0;
@@ -2987,7 +3024,48 @@ export class PhysicsWorld {
           grabber.body.applyImpulse({ x: 0, y: 36, z: 0 }, true);
         }
         c.body.applyImpulse({ x: 0, y: 58, z: 0 }, true);
-        this.emitEvent('wake', pos, 0.9, { targetId: c.id, label: '醒了!' });
+
+        let pushedEnemy = false;
+        for (const other of this.characters.values()) {
+          if (other.id === c.id || other.action === 'dead') continue;
+          if (this.isFriendlyPair(c.id, other)) continue;
+          const op = other.body.translation();
+          const dx = op.x - pos.x;
+          const dy = op.y - pos.y;
+          const dz = op.z - pos.z;
+          const distXZ = Math.hypot(dx, dz);
+          if (distXZ <= KO_WAKE_WAVE_RADIUS && Math.abs(dy) <= 1.65) {
+            const safeD = Math.max(0.05, distXZ);
+            const nx = distXZ > 0.05 ? dx / safeD : Math.sin(c.yaw);
+            const nz = distXZ > 0.05 ? dz / safeD : Math.cos(c.yaw);
+            const falloff = clamp(1.05 - (distXZ / KO_WAKE_WAVE_RADIUS) * 0.45, 0.55, 1.0);
+            // Interrupt enemy charge/grab and nudge them a fair step back (zero HP damage!)
+            this.cancelPunchCharge(other);
+            if (other.grabTargetId === c.id || other.grabKind === 'character') {
+              this.releaseGrab(other);
+            }
+            other.body.applyImpulse(
+              {
+                x: nx * KO_WAKE_WAVE_IMPULSE * falloff,
+                y: 26 * falloff,
+                z: nz * KO_WAKE_WAVE_IMPULSE * falloff,
+              },
+              true
+            );
+            const olv = other.body.linvel();
+            const oHoriz = Math.hypot(olv.x, olv.z);
+            if (oHoriz > 5.8) {
+              const s = 5.8 / oHoriz;
+              other.body.setLinvel({ x: olv.x * s, y: Math.min(olv.y, 3.8), z: olv.z * s }, true);
+            }
+            other.hitSquash = 0.55;
+            pushedEnemy = true;
+          }
+        }
+        this.emitEvent('wake', pos, pushedEnemy ? 1.25 : 0.95, {
+          targetId: c.id,
+          label: pushedEnemy ? '💢 起床气震退!' : '醒了!',
+        });
       }
       return;
     }
@@ -3138,6 +3216,7 @@ export class PhysicsWorld {
     const isSpawnProtected = this.trophyHeistMode && target.immuneTimer > 0;
     if (!isSpawnProtected) {
       target.hp = Math.max(0, target.hp - 6);
+      target.timeSinceDamage = 0;
     }
     target.hurtTimer = 0.42;
     target.hitSquash = 0.95;
@@ -3717,8 +3796,9 @@ export class PhysicsWorld {
   ): void {
     const tp = target.body.translation();
     const isSpawnProtected = this.trophyHeistMode && target.immuneTimer > 0;
-    if (!isSpawnProtected) {
+    if (!isSpawnProtected && hit.damage > 0) {
       target.hp = Math.max(0, target.hp - hit.damage);
+      target.timeSinceDamage = 0;
     }
     target.hurtTimer = 0.42;
     target.hitSquash = 1.0;
@@ -3738,22 +3818,17 @@ export class PhysicsWorld {
     const wasCarryingTrophy = Boolean(targetGrabbedProp && isTrophyPropKind(targetGrabbedProp.kind));
 
     // Apply physical knockback + comical tip-over torque!
-    // Ice shell grants 0.55x knockback armor (resists being shoved off-map); Hulk buff grants 0.72x!
-    // Smash-style Injury Scaling: low HP amplifies incoming knockback & dizzy (safely clamped!)
+    // Ice shell grants 0.55x knockback armor; Hulk buff grants 0.72x.
+    // Underdog Comeback Buff (🔥 绝境斗气): low-HP attackers deal +22% knockback & dizzy,
+    // while low-HP defenders only feel a mild +10% knockback (ZERO extra incoming dizzy penalty!).
     const wasFrozen = target.frozenTimer > 0;
     const resist = isSpawnProtected ? 0.25 : wasFrozen ? 0.55 : target.hulkTimer > 0 ? 0.72 : 1.0;
-    const injuryMult =
-      isSpawnProtected
-        ? 1.0
-        : target.hp <= INJURY_TIER2_HP
-          ? INJURY_TIER2_MULT
-          : target.hp <= INJURY_TIER1_HP
-            ? INJURY_TIER1_MULT
-            : 1.0;
+    const lowHpKbMult = !isSpawnProtected && this.isUnderdog(target) ? LOW_HP_KNOCKBACK_MULT : 1.0;
+    const underdogOffense = attacker && this.isUnderdog(attacker) ? UNDERDOG_OFFENSE_MULT : 1.0;
     const scaledImp = {
-      x: hit.impulse.x * resist * injuryMult,
-      y: hit.impulse.y * resist * Math.min(1.18, injuryMult),
-      z: hit.impulse.z * resist * injuryMult,
+      x: hit.impulse.x * resist * lowHpKbMult * underdogOffense,
+      y: hit.impulse.y * resist * Math.min(1.12, lowHpKbMult) * Math.min(1.18, underdogOffense),
+      z: hit.impulse.z * resist * lowHpKbMult * underdogOffense,
     };
     target.body.applyImpulse(scaledImp, true);
     target.body.applyTorqueImpulse(
@@ -3869,9 +3944,9 @@ export class PhysicsWorld {
       isSpectator,
     });
 
-    // Dizzy accumulation (blocked during wake immunity or when ice armor absorbs shatter!)
+    // Dizzy accumulation (blocked during wake immunity or when ice armor absorbs shatter; boosted +22% by attacker's 🔥 绝境斗气, never penalized on low-HP defender!)
     if (!exemptDizzy && target.action !== 'ko' && target.immuneTimer <= 0) {
-      target.dizzy = Math.min(MAX_DIZZY, target.dizzy + hit.dizzy * injuryMult);
+      target.dizzy = Math.min(MAX_DIZZY, target.dizzy + hit.dizzy * underdogOffense);
       target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
 
       if (target.dizzy >= MAX_DIZZY) {
@@ -4359,6 +4434,8 @@ export class PhysicsWorld {
               const backX = -fwd.x;
               const backZ = -fwd.z;
               const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
+              const underdogMult = this.isUnderdog(c) ? UNDERDOG_OFFENSE_MULT : 1.0;
+              const throwPowerMult = hulkMult * underdogMult;
 
               this.releaseGrab(c);
               if (target.grabTargetId === c.id) {
@@ -4372,9 +4449,9 @@ export class PhysicsWorld {
               );
               target.body.setLinvel(
                 {
-                  x: backX * 8.6 * hulkMult,
-                  y: 5.7 * Math.min(1.2, hulkMult),
-                  z: backZ * 8.6 * hulkMult,
+                  x: backX * 8.6 * throwPowerMult,
+                  y: 5.7 * Math.min(1.28, throwPowerMult),
+                  z: backZ * 8.6 * throwPowerMult,
                 },
                 true
               );
@@ -4389,8 +4466,9 @@ export class PhysicsWorld {
               const isSpawnProt = this.trophyHeistMode && target.immuneTimer > 0;
               if (!isSpawnProt) {
                 target.hp = Math.max(0, target.hp - BACK_THROW_DAMAGE);
+                target.timeSinceDamage = 0;
                 if (target.action !== 'ko' && target.immuneTimer <= 0) {
-                  target.dizzy = Math.min(MAX_DIZZY, target.dizzy + BACK_THROW_DIZZY);
+                  target.dizzy = Math.min(MAX_DIZZY, target.dizzy + BACK_THROW_DIZZY * underdogMult);
                   target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
                   if (target.dizzy >= MAX_DIZZY) {
                     this.triggerKO(target, c);
@@ -4778,8 +4856,10 @@ export class PhysicsWorld {
     const charge = clamp(c.throwCharge, 0, 1);
     const fwd = forwardFromYaw(c.yaw);
     const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
-    const impulseMag = lerp(THROW_IMPULSE_MIN, THROW_IMPULSE_MAX, charge) * hulkMult;
-    const upMag = lerp(68, 118, charge) * Math.min(1.25, hulkMult);
+    const underdogMult = this.isUnderdog(c) ? UNDERDOG_OFFENSE_MULT : 1.0;
+    const powerMult = hulkMult * underdogMult;
+    const impulseMag = lerp(THROW_IMPULSE_MIN, THROW_IMPULSE_MAX, charge) * powerMult;
+    const upMag = lerp(68, 118, charge) * Math.min(1.32, powerMult);
 
     if (c.grabKind === 'character' && c.grabTargetId) {
       const target = this.characters.get(c.grabTargetId);
@@ -5338,6 +5418,8 @@ export class PhysicsWorld {
                 return Boolean(gt && gt.action !== 'ko' && gt.action !== 'whiff_stun' && gt.action !== 'dead');
               })() || undefined
             : undefined,
+        underdogActive: this.isUnderdog(c) || undefined,
+        oocRegenActive: this.isOocRegenActive(c) || undefined,
       });
     }
     return list;

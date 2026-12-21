@@ -7,6 +7,7 @@ export interface PlushUniforms {
   uWarmShadow: { value: THREE.Color };
   uHitFlash: { value: number };
   uImmuneGlow: { value: number };
+  uUnderdogGlow: { value: number };
   uTime: { value: number };
   /** 0=plush, 1=gummy, 2=gold, 3=neon */
   uStyleMode: { value: number };
@@ -18,84 +19,140 @@ export interface PlushMaterialHandle {
   uniforms: PlushUniforms;
 }
 
+let globalMaxAnisotropy = 8;
 let cachedPlushBump: THREE.CanvasTexture | null = null;
 let cachedCowTexture: THREE.CanvasTexture | null = null;
 
+export function setPlushTextureAnisotropy(maxAniso: number): void {
+  globalMaxAnisotropy = Math.max(1, Math.min(16, maxAniso));
+  if (cachedPlushBump) {
+    cachedPlushBump.anisotropy = globalMaxAnisotropy;
+    cachedPlushBump.needsUpdate = true;
+  }
+  if (cachedCowTexture) {
+    cachedCowTexture.anisotropy = globalMaxAnisotropy;
+    cachedCowTexture.needsUpdate = true;
+  }
+}
+
+/**
+ * 512x512 Seamless Woven Coral-Fleece Plush Fiber Bump Texture:
+ * Replaces coarse random noise with fine knitted warp/weft loops, soft plush micro-tufts,
+ * and organic velvet pile variation so characters look tactile and huggable up close!
+ */
 function getPlushMicroTexture(): THREE.CanvasTexture {
   if (cachedPlushBump) return cachedPlushBump;
-  const size = 128;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(size, size);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = 112 + Math.floor(Math.random() * 44);
-    img.data[i] = v;
-    img.data[i + 1] = v;
-    img.data[i + 2] = v;
-    img.data[i + 3] = 255;
+  const data = img.data;
+
+  const tau = Math.PI * 2;
+  let seed = 13379;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  for (let y = 0; y < size; y++) {
+    const ny = y / size;
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      // Fine woven coral-fleece knit pattern (seamless periodic frequencies)
+      const warp = Math.sin(nx * tau * 36 + Math.sin(ny * tau * 18) * 0.55);
+      const weft = Math.cos(ny * tau * 36 + Math.cos(nx * tau * 18) * 0.55);
+      const diagonalTuft = Math.sin((nx * 24 + ny * 24) * tau) * Math.cos((nx * 24 - ny * 24) * tau);
+      const softPile = Math.sin(nx * tau * 8) * Math.cos(ny * tau * 8) * 0.35;
+      const microFuzz = (nextRand() - 0.5) * 0.55;
+
+      const combined = warp * 0.24 + weft * 0.24 + diagonalTuft * 0.26 + softPile * 0.14 + microFuzz * 0.22;
+      const v = Math.max(0, Math.min(255, Math.round(128 + combined * 78)));
+      const i = (y * size + x) * 4;
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 255;
+    }
   }
   ctx.putImageData(img, 0, 0);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(4, 4);
+  tex.repeat.set(5, 5);
+  tex.anisotropy = globalMaxAnisotropy;
   cachedPlushBump = tex;
   return tex;
 }
 
-/** Procedural dairy-cow organic black & white spots texture */
+/** 1024x1024 Smooth Anti-Aliased Organic Dairy-Cow Spots Texture */
 export function getCowSpotsTexture(): THREE.CanvasTexture {
   if (cachedCowTexture) return cachedCowTexture;
-  const size = 256;
+  const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#FFFDF8';
+  // Warm creamy milk-white fleece base
+  const bg = ctx.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, '#FFFDF9');
+  bg.addColorStop(0.5, '#FDF9F0');
+  bg.addColorStop(1, '#FFFDF9');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
 
-  const spots: [number, number, number, number, number][] = [
-    [42, 48, 34, 24, 0.3],
-    [146, 36, 42, 28, -0.4],
-    [214, 108, 36, 26, 0.6],
-    [76, 134, 44, 30, -0.25],
-    [164, 168, 38, 28, 0.5],
-    [32, 212, 32, 24, 0.15],
-    [224, 224, 34, 24, -0.5],
-    [122, 232, 28, 20, 0.2],
+  // Organic multi-lobe cow patches (wrapped seamlessly across 1024x1024 borders)
+  const spots: Array<{ x: number; y: number; r: number; rot: number; lobes: [number, number, number, number][] }> = [
+    { x: 168, y: 192, r: 1, rot: 0.32, lobes: [[0, 0, 128, 92], [58, -32, 74, 56], [-52, 28, 66, 48]] },
+    { x: 584, y: 148, r: 1, rot: -0.42, lobes: [[0, 0, 152, 102], [-66, 36, 78, 54], [64, -22, 68, 52]] },
+    { x: 856, y: 432, r: 1, rot: 0.58, lobes: [[0, 0, 136, 98], [46, 42, 72, 54], [-56, -24, 64, 50]] },
+    { x: 304, y: 536, r: 1, rot: -0.24, lobes: [[0, 0, 162, 112], [68, 28, 76, 62], [-62, -32, 68, 52]] },
+    { x: 656, y: 672, r: 1, rot: 0.48, lobes: [[0, 0, 144, 104], [-54, -36, 72, 54], [52, 34, 62, 46]] },
+    { x: 128, y: 848, r: 1, rot: 0.16, lobes: [[0, 0, 122, 88], [48, -28, 66, 52]] },
+    { x: 896, y: 896, r: 1, rot: -0.5, lobes: [[0, 0, 132, 92], [-48, 30, 68, 50]] },
+    { x: 488, y: 928, r: 1, rot: 0.22, lobes: [[0, 0, 110, 78], [42, 22, 56, 42]] },
   ];
 
-  ctx.fillStyle = '#23232B';
-  for (const [x, y, rx, ry, rot] of spots) {
-    // Draw wrapped copies so seamless tiling looks clean across spheres
+  ctx.fillStyle = '#20212A';
+  for (const sp of spots) {
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.save();
-        ctx.translate(x + ox, y + oy);
-        ctx.rotate(rot);
-        ctx.beginPath();
-        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.translate(sp.x + ox, sp.y + oy);
+        ctx.rotate(sp.rot);
+        for (const [lx, ly, rx, ry] of sp.lobes) {
+          ctx.beginPath();
+          ctx.ellipse(lx, ly, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
+  }
+
+  // Subtle soft fleece shading micro-tint
+  ctx.fillStyle = 'rgba(255, 248, 236, 0.06)';
+  for (let y = 0; y < size; y += 8) {
+    ctx.fillRect(0, y, size, 2);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = globalMaxAnisotropy;
   cachedCowTexture = tex;
   return tex;
 }
 
 /**
- * Custom Multi-Mode Toon Material Factory:
- * Supports Plush Rim Toon (原生绒毛), Translucent Gummy Candy (草莓/薄荷果冻),
- * 24K Reflective Gold (纯金传说), Cow Spots (奶牛斑点), and Midnight Neon (暗夜霓虹).
+ * Custom Multi-Mode PBR + Velvety Rim Toon Material Factory:
+ * Supports Plush Velvet Toon (编织珊瑚绒), Translucent Gummy Candy (草莓/薄荷果冻),
+ * 24K Reflective Gold (纯金传说), 1K Cow Spots (奶牛斑点), and Midnight Neon (暗夜霓虹).
  */
 export function createPlushMaterial(options: {
   color: string | number;
@@ -125,11 +182,12 @@ export function createPlushMaterial(options: {
 
   const uniforms: PlushUniforms = {
     uRimColor: { value: rimCol },
-    uRimPower: { value: options.rimPower ?? 2.35 },
-    uRimIntensity: { value: options.rimIntensity ?? 0.62 },
-    uWarmShadow: { value: new THREE.Color('#2B1810') },
+    uRimPower: { value: options.rimPower ?? 2.4 },
+    uRimIntensity: { value: options.rimIntensity ?? 0.56 },
+    uWarmShadow: { value: new THREE.Color('#2D1A12') },
     uHitFlash: { value: 0.0 },
     uImmuneGlow: { value: 0.0 },
+    uUnderdogGlow: { value: 0.0 },
     uTime: { value: 0.0 },
     uStyleMode: { value: styleCode },
     uSecondaryRim: { value: secRimCol },
@@ -138,14 +196,15 @@ export function createPlushMaterial(options: {
   const useBump = options.usePlushBump ?? styleCode === 0;
   const material = new THREE.MeshStandardMaterial({
     color: baseColor,
-    roughness: options.roughness ?? (styleCode === 1 ? 0.14 : styleCode === 2 ? 0.16 : 0.9),
-    metalness: options.metalness ?? (styleCode === 2 ? 0.85 : 0.0),
+    roughness: options.roughness ?? (styleCode === 1 ? 0.1 : styleCode === 2 ? 0.14 : 0.92),
+    metalness: options.metalness ?? (styleCode === 2 ? 0.92 : 0.0),
+    envMapIntensity: styleCode === 2 ? 1.45 : styleCode === 1 ? 1.25 : styleCode === 3 ? 0.85 : 0.42,
     transparent: options.transparent ?? styleCode === 1,
     opacity: options.opacity ?? (styleCode === 1 ? 0.8 : 1.0),
     map: options.map ?? null,
     bumpMap: useBump ? getPlushMicroTexture() : null,
-    bumpScale: useBump ? 0.014 : 0,
-    depthWrite: styleCode === 1 ? true : true,
+    bumpScale: useBump ? 0.022 : 0,
+    depthWrite: true,
   });
 
   material.onBeforeCompile = (shader) => {
@@ -155,6 +214,7 @@ export function createPlushMaterial(options: {
     shader.uniforms.uWarmShadow = uniforms.uWarmShadow;
     shader.uniforms.uHitFlash = uniforms.uHitFlash;
     shader.uniforms.uImmuneGlow = uniforms.uImmuneGlow;
+    shader.uniforms.uUnderdogGlow = uniforms.uUnderdogGlow;
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uStyleMode = uniforms.uStyleMode;
     shader.uniforms.uSecondaryRim = uniforms.uSecondaryRim;
@@ -167,6 +227,7 @@ export function createPlushMaterial(options: {
       uniform vec3 uWarmShadow;
       uniform float uHitFlash;
       uniform float uImmuneGlow;
+      uniform float uUnderdogGlow;
       uniform float uTime;
       uniform float uStyleMode;
       uniform vec3 uSecondaryRim;
@@ -182,32 +243,38 @@ export function createPlushMaterial(options: {
         float fresnel = pow(1.0 - ndotv, uRimPower);
 
         if (uStyleMode < 0.5) {
-          // 0: Plush Velvety Toon Shader
-          float softBand = smoothstep(0.05, 0.72, ndotv);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb + uWarmShadow * 0.28, gl_FragColor.rgb * 1.06, softBand);
-          gl_FragColor.rgb += uRimColor * fresnel * uRimIntensity;
+          // 0: Soft Woven Coral-Fleece Velvet Rim Diffuse
+          float velvetWrap = smoothstep(0.02, 0.78, ndotv);
+          float sheenBand = smoothstep(0.18, 0.92, 1.0 - ndotv);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb + uWarmShadow * 0.22, gl_FragColor.rgb * 1.04, velvetWrap);
+          gl_FragColor.rgb += uRimColor * (fresnel * uRimIntensity + sheenBand * 0.08);
         } else if (uStyleMode < 1.5) {
-          // 1: Translucent Gummy Candy Shader (Haribo Jelly SSS + Glossy Highlight!)
-          float coreGlow = pow(ndotv, 1.45);
-          vec3 candyScatter = uRimColor * (0.26 + 0.34 * coreGlow);
+          // 1: Translucent Gummy Candy Shader (Haribo Jelly SSS + PBR Glossy Highlight!)
+          float coreGlow = pow(ndotv, 1.4);
+          vec3 candyScatter = uRimColor * (0.22 + 0.3 * coreGlow);
           vec3 halfVec = normalize(plushV + normalize(vec3(0.45, 0.85, 0.55)));
-          float specGloss = pow(clamp(dot(plushN, halfVec), 0.0, 1.0), 42.0);
-          gl_FragColor.rgb = gl_FragColor.rgb * 0.88 + candyScatter + uRimColor * fresnel * 0.92 + vec3(1.0) * specGloss * 0.65;
+          float specGloss = pow(clamp(dot(plushN, halfVec), 0.0, 1.0), 54.0);
+          gl_FragColor.rgb = gl_FragColor.rgb * 0.88 + candyScatter + uRimColor * fresnel * 0.84 + vec3(1.0) * specGloss * 0.72;
           gl_FragColor.a = clamp(0.68 + fresnel * 0.3 + specGloss * 0.2, 0.68, 0.96);
         } else if (uStyleMode < 2.5) {
-          // 2: 24K Reflective Metallic Gold Shader (synthetic studio chrome sheen!)
+          // 2: 24K Reflective Metallic Gold Shader (harmonized with PMREM RoomEnvironment!)
           vec3 reflDir = reflect(-plushV, plushN);
-          float skyBand = smoothstep(-0.35, 0.65, reflDir.y);
-          float streak = pow(clamp(abs(sin(reflDir.x * 4.5 + reflDir.y * 3.0 + uTime * 0.9)), 0.0, 1.0), 6.0);
-          vec3 goldEnv = mix(vec3(0.55, 0.32, 0.04), vec3(1.0, 0.93, 0.62), skyBand);
+          float streak = pow(clamp(abs(sin(reflDir.x * 4.5 + reflDir.y * 3.0 + uTime * 0.9)), 0.0, 1.0), 7.0);
           vec3 halfVecG = normalize(plushV + normalize(vec3(0.4, 0.8, 0.6)));
-          float specG = pow(clamp(dot(plushN, halfVecG), 0.0, 1.0), 32.0);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, goldEnv, 0.48) + vec3(1.0, 0.96, 0.78) * (specG * 0.72 + streak * 0.22 + fresnel * 0.55);
+          float specG = pow(clamp(dot(plushN, halfVecG), 0.0, 1.0), 42.0);
+          gl_FragColor.rgb = gl_FragColor.rgb * 1.02 + vec3(1.0, 0.94, 0.72) * (specG * 0.42 + streak * 0.16 + fresnel * 0.36);
         } else {
-          // 3: Midnight Neon Cyber Rim Shader (animated cyan-magenta neon glow!)
+          // 3: Midnight Neon Cyber Rim Shader (animated cyan-magenta neon bloom rim!)
           float wave = 0.5 + 0.5 * sin(uTime * 3.2 + plushN.y * 4.0);
           vec3 neonCol = mix(uRimColor, uSecondaryRim, wave);
-          gl_FragColor.rgb = gl_FragColor.rgb * 0.72 + neonCol * (0.12 + fresnel * 1.65);
+          gl_FragColor.rgb = gl_FragColor.rgb * 0.72 + neonCol * (0.14 + fresnel * 1.75);
+        }
+
+        // 🔥 Underdog Comeback Buff (绝境斗气) warm fiery fighting-spirit aura rim!
+        if (uUnderdogGlow > 0.001) {
+          float auraPulse = 0.72 + 0.28 * sin(uTime * 11.0 + plushN.y * 5.0);
+          vec3 fireCol = mix(vec3(1.0, 0.36, 0.08), vec3(1.0, 0.84, 0.22), fresnel);
+          gl_FragColor.rgb += fireCol * (0.1 + fresnel * 0.92) * uUnderdogGlow * auraPulse;
         }
 
         // Wake-immunity shimmer shield
@@ -226,7 +293,7 @@ export function createPlushMaterial(options: {
     );
   };
 
-  material.customProgramCacheKey = () => `plush_multi_toon_v2_${styleCode}_${options.map ? 'm' : 'n'}`;
+  material.customProgramCacheKey = () => `plush_multi_toon_v3_${styleCode}_${options.map ? 'm' : 'n'}`;
 
   return { material, uniforms };
 }
@@ -256,29 +323,29 @@ export function createBodyMaterialSet(
         color: '#FFD23F',
         rimColor: '#FFF5C2',
         styleMode: 'gold',
-        roughness: 0.16,
-        metalness: 0.88,
+        roughness: 0.14,
+        metalness: 0.92,
       }),
       belly: createPlushMaterial({
         color: '#FFE985',
         rimColor: '#FFFFFF',
         styleMode: 'gold',
-        roughness: 0.18,
-        metalness: 0.82,
+        roughness: 0.16,
+        metalness: 0.88,
       }),
       earInner: createPlushMaterial({
         color: '#E09F1F',
         rimColor: '#FFE599',
         styleMode: 'gold',
-        roughness: 0.24,
-        metalness: 0.78,
+        roughness: 0.22,
+        metalness: 0.84,
       }),
       darkAccent: createPlushMaterial({
         color: '#B87B0E',
         rimColor: '#FFD670',
         styleMode: 'gold',
-        roughness: 0.22,
-        metalness: 0.84,
+        roughness: 0.2,
+        metalness: 0.88,
       }),
     };
   }
@@ -356,26 +423,26 @@ export function createBodyMaterialSet(
         color: '#FFFFFF',
         rimColor: '#EEF4FF',
         map: cowTex,
-        rimPower: 2.2,
-        rimIntensity: 0.55,
+        rimPower: 2.3,
+        rimIntensity: 0.5,
       }),
       belly: createPlushMaterial({
         color: '#FFFDF8',
         rimColor: '#FFFFFF',
-        rimPower: 2.4,
-        rimIntensity: 0.5,
+        rimPower: 2.45,
+        rimIntensity: 0.45,
       }),
       earInner: createPlushMaterial({
         color: '#FFAFCC',
         rimColor: '#FFE5EC',
         rimPower: 2.5,
-        rimIntensity: 0.42,
+        rimIntensity: 0.4,
       }),
       darkAccent: createPlushMaterial({
         color: '#22222A',
         rimColor: '#8E9AAF',
         rimPower: 2.4,
-        rimIntensity: 0.5,
+        rimIntensity: 0.45,
       }),
     };
   }
@@ -388,7 +455,7 @@ export function createBodyMaterialSet(
         secondaryRimColor: '#FF2A85',
         styleMode: 'neon',
         rimPower: 1.9,
-        roughness: 0.52,
+        roughness: 0.48,
       }),
       belly: createPlushMaterial({
         color: '#2B1D52',
@@ -396,7 +463,7 @@ export function createBodyMaterialSet(
         secondaryRimColor: '#00BBF9',
         styleMode: 'neon',
         rimPower: 2.1,
-        roughness: 0.55,
+        roughness: 0.5,
       }),
       earInner: createPlushMaterial({
         color: '#FF2A85',
@@ -404,7 +471,7 @@ export function createBodyMaterialSet(
         secondaryRimColor: '#00F5D4',
         styleMode: 'neon',
         rimPower: 2.0,
-        roughness: 0.4,
+        roughness: 0.36,
       }),
       darkAccent: createPlushMaterial({
         color: '#100A22',
@@ -412,36 +479,36 @@ export function createBodyMaterialSet(
         secondaryRimColor: '#F15BB5',
         styleMode: 'neon',
         rimPower: 1.8,
-        roughness: 0.48,
+        roughness: 0.44,
       }),
     };
   }
 
-  // Default: Native Plush Rim Toon
+  // Default: Native Woven Coral-Fleece Plush Rim Toon
   return {
     fur: createPlushMaterial({
       color: palette.primaryColor,
       rimColor: palette.rimColor,
-      rimPower: 2.2,
-      rimIntensity: 0.65,
+      rimPower: 2.3,
+      rimIntensity: 0.56,
     }),
     belly: createPlushMaterial({
       color: palette.bellyColor,
       rimColor: '#FFFFFF',
-      rimPower: 2.4,
-      rimIntensity: 0.55,
+      rimPower: 2.45,
+      rimIntensity: 0.48,
     }),
     earInner: createPlushMaterial({
       color: palette.earInnerColor,
       rimColor: '#FFD6DC',
       rimPower: 2.6,
-      rimIntensity: 0.4,
+      rimIntensity: 0.38,
     }),
     darkAccent: createPlushMaterial({
       color: '#24262E',
       rimColor: '#7C8BA1',
       rimPower: 2.5,
-      rimIntensity: 0.45,
+      rimIntensity: 0.42,
     }),
   };
 }

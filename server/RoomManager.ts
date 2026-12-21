@@ -325,7 +325,7 @@ export class RoomManager {
     const id = `player_${seq}`;
     const accentColor = ACCENT_PALETTE[(seq - 1) % ACCENT_PALETTE.length];
     const teamId = this.assignBalancedTeamId();
-    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 3.6);
+    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 4.8);
 
     const record: MemberRecord = {
       id,
@@ -396,7 +396,7 @@ export class RoomManager {
       botLoadout.BodyMaterial = 'plush_default';
     }
     const teamId = this.assignBalancedTeamId();
-    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 3.8);
+    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 5.0);
 
     const record: MemberRecord = {
       id,
@@ -661,7 +661,7 @@ export class RoomManager {
       m.spectatorGoldenReady = false;
       m.eliminatedAtTick = null;
       if (!m.isBot) m.ready = m.id === this.hostId;
-      const pos = this.getCircleSpawn(idx, list.length, 3.8);
+      const pos = this.getCircleSpawn(idx, list.length, 5.0);
       this.physics.respawnCharacter(m.id, pos);
     });
     this.notifyRoomState();
@@ -749,7 +749,7 @@ export class RoomManager {
         this.physics.respawnCharacter(m.id, pos, -Math.PI * 0.5);
       });
     } else {
-      const spawnRadius = list.length >= 6 ? 4.8 : 4.0;
+      const spawnRadius = list.length >= 6 ? 6.5 : 5.4;
       list.forEach((m, idx) => {
         m.spectatorCooldown = 0;
         m.spectatorHitStreak = 0;

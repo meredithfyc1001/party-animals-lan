@@ -18,6 +18,14 @@ interface BeamEffect {
   life: number;
 }
 
+interface ShockwaveRing {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  maxScale: number;
+}
+
 interface ComicBubble {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
@@ -36,8 +44,10 @@ const KEYCAP_COLORS = ['#FF5964', '#FFE066', '#4ECDC4', '#A06CD5', '#5BC0EB', '#
 export class EffectsManager {
   private particles: PuffParticle[] = [];
   private beams: BeamEffect[] = [];
+  private rings: ShockwaveRing[] = [];
   private bubbles: ComicBubble[] = [];
   private puffGeo = new THREE.SphereGeometry(0.18, 10, 8);
+  private ringGeo = new THREE.RingGeometry(0.35, 0.56, 36);
   private keycapGeo = new THREE.BoxGeometry(0.14, 0.1, 0.14);
   private paperGeo = new THREE.PlaneGeometry(0.24, 0.14);
   private puffMatWhite = new THREE.MeshBasicMaterial({
@@ -91,6 +101,12 @@ export class EffectsManager {
       b.mat.dispose();
     }
     this.beams = [];
+
+    for (const r of this.rings) {
+      this.scene.remove(r.mesh);
+      r.mat.dispose();
+    }
+    this.rings = [];
 
     for (const b of this.bubbles) {
       b.el.remove();
@@ -184,7 +200,11 @@ export class EffectsManager {
     const involvesLocal = evt.attackerId === localPlayerId || evt.targetId === localPlayerId;
 
     // Specialized VFX per weapon & hazard
-    if (evt.kind === 'perfect_dodge') {
+    if (evt.kind === 'wake') {
+      // Wake-up "起床气震退波" expanding ring VFX!
+      this.spawnShockwaveRing(pos, evt.intensity >= 1.1 ? '#FFB703' : '#7BF7FF', evt.intensity >= 1.1 ? 3.8 : 2.3);
+      this.spawnPuffs(pos, evt.intensity >= 1.1 ? 14 : 7, this.puffMatGold, 1.35);
+    } else if (evt.kind === 'perfect_dodge') {
       this.spawnPuffs(pos, 10, this.puffMatIce, 1.35);
       this.spawnPuffs(pos, 6, this.puffMatGold, 1.1);
     } else if (evt.kind === 'spectator_bounty') {
@@ -309,7 +329,50 @@ export class EffectsManager {
     }
   }
 
-  /** Cartoon blue sweat drops for injured characters (HP <= 45) */
+  /** Warm rising fighting-spirit ember sparks for 🔥 绝境斗气 (Underdog Comeback Buff) */
+  spawnUnderdogSpark(charPos: THREE.Vector3): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: Math.random() < 0.5 ? '#FF7B29' : '#FFE066',
+      transparent: true,
+      opacity: 0.92,
+    });
+    const mesh = new THREE.Mesh(this.puffGeo, mat);
+    const angle = Math.random() * Math.PI * 2;
+    const rad = 0.25 + Math.random() * 0.34;
+    mesh.position.set(
+      charPos.x + Math.cos(angle) * rad,
+      charPos.y + 0.1 + Math.random() * 0.45,
+      charPos.z + Math.sin(angle) * rad
+    );
+    mesh.scale.set(0.32, 0.52, 0.32);
+    this.scene.add(mesh);
+    this.particles.push({
+      mesh,
+      vel: new THREE.Vector3(Math.cos(angle) * 0.65, 2.3 + Math.random() * 1.1, Math.sin(angle) * 0.65),
+      age: 0,
+      life: 0.48 + Math.random() * 0.2,
+      startScale: 0.38,
+    });
+  }
+
+  /** Expanding ground shockwave ring (used for KO Wake-Up Knockback Wave 起床气震退波) */
+  private spawnShockwaveRing(origin: THREE.Vector3, color: string, maxScale: number): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(origin.x, Math.max(0.06, origin.y - 0.3), origin.z);
+    mesh.scale.setScalar(0.45);
+    this.scene.add(mesh);
+    this.rings.push({ mesh, mat, age: 0, life: 0.38, maxScale });
+  }
+
+  /** Cartoon blue sweat drops (kept for optional compatibility) */
   spawnSweatDrop(charPos: THREE.Vector3): void {
     const mat = new THREE.MeshBasicMaterial({
       color: '#5CD6FF',
@@ -553,6 +616,22 @@ export class EffectsManager {
         continue;
       }
       b.mat.opacity = 1 - b.age / b.life;
+    }
+
+    // Update expanding shockwave rings
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.age += dt;
+      if (r.age >= r.life) {
+        this.scene.remove(r.mesh);
+        r.mat.dispose();
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const t = r.age / r.life;
+      const ease = 1 - Math.pow(1 - t, 3);
+      r.mesh.scale.setScalar(0.45 + ease * r.maxScale);
+      r.mat.opacity = (1 - t) * 0.88;
     }
 
     // Update 2D projected tilted comic bubbles

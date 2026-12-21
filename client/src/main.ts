@@ -1,9 +1,13 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
   ARENA_HALF_SIZE,
-  INJURY_TIER1_HP,
-  INJURY_TIER2_HP,
+  BLACK_HOLE_HALF_SIZE,
   OFFICE_DESK_HALF_X,
   OFFICE_DESK_HALF_Z,
   PHYSICS_HZ,
@@ -13,6 +17,7 @@ import type { CosmeticLoadout, SpeciesId } from '@shared/cosmetics';
 import type { ControlScheme, MatchPhase, SpectatorItemKind } from '@shared/protocol';
 import { createProceduralAnimal, type ProceduralAnimalRig } from './character/AnimalBuilder';
 import { buildTestArena } from './render/ArenaBuilder';
+import { setPlushTextureAnisotropy } from './render/PlushShader';
 import {
   createLandingWarningRing,
   createPropVisual,
@@ -46,45 +51,85 @@ async function startClient(): Promise<void> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.04;
+
+  const maxAnisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  setPlushTextureAnisotropy(maxAnisotropy);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9BE0FF');
-  scene.fog = new THREE.Fog('#BFEAFF', 28, 76);
+  scene.fog = new THREE.Fog('#BFEAFF', 38, 108);
+
+  // PBR Studio Environment Reflection Map (PMREMGenerator + RoomEnvironment)
+  // Gives 24K gold skins, golden trophies, gummy candy, clearcoat ice, oak desk & reactor steel rich specular reflections!
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  const roomEnv = new RoomEnvironment();
+  const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.7;
+  roomEnv.dispose();
+  pmremGenerator.dispose();
 
   const camera = new THREE.PerspectiveCamera(
     44,
     window.innerWidth / window.innerHeight,
     0.1,
-    180
+    240
   );
-  camera.position.set(0, 12.5, 14.5);
+  camera.position.set(0, 14.4, 19.2);
   camera.lookAt(0, 0.5, 0);
 
-  // Sunny Toy-Box Lighting
-  const hemiLight = new THREE.HemisphereLight('#FFFDF7', '#78C2E8', 0.95);
+  // Upgraded Three-Point + Hemisphere PBR Lighting calibrated for expanded 20m x 20m maps
+  const hemiLight = new THREE.HemisphereLight('#EBF7FF', '#6F9FC8', 0.84);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#FFF5E0', 1.45);
-  sunLight.position.set(11, 18, 12);
+  const sunLight = new THREE.DirectionalLight('#FFF3DA', 1.48);
+  sunLight.position.set(14, 24, 15);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 52;
-  const shadowExtent = 12;
+  sunLight.shadow.camera.far = 72;
+  const shadowExtent = 20;
   sunLight.shadow.camera.left = -shadowExtent;
   sunLight.shadow.camera.right = shadowExtent;
   sunLight.shadow.camera.top = shadowExtent;
   sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.024;
   scene.add(sunLight);
 
-  const rimLight = new THREE.DirectionalLight('#FFD6A5', 0.55);
-  rimLight.position.set(-10, 8, -12);
+  const rimLight = new THREE.DirectionalLight('#FFD2A6', 0.58);
+  rimLight.position.set(-14, 11, -15);
   scene.add(rimLight);
 
-  // 2. Build Dynamic-Theme Cliffside Arena + Festive 3-Tier Podium Stage
-  const arena = buildTestArena();
+  // Lightweight Selective Bloom Post-Processing (high threshold 0.94 so sunny surfaces NEVER wash out!)
+  // Uses MSAA HalfFloat render target & OutputPass to keep edges sharp and Polaroid toDataURL crisp!
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  try {
+    const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+      type: THREE.HalfFloatType,
+      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+    });
+    composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.18, // gentle selective glow strength
+      0.36, // soft radius
+      0.94 // high threshold: only bright emissives (trophy, black hole, arcs, neon, hit stars) glow!
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  } catch {
+    composer = null;
+    bloomPass = null;
+  }
+
+  // 2. Build Dynamic-Theme 2K Cliffside Arena + Festive 3-Tier Podium Stage
+  const arena = buildTestArena(maxAnisotropy);
   scene.add(arena.group);
 
   // 3D Spectator Aim Reticle
@@ -191,7 +236,7 @@ async function startClient(): Promise<void> {
   const rigs = new Map<string, ProceduralAnimalRig>();
   const propVisuals = new Map<string, PropVisual>();
   const landingWarnings = new Map<string, LandingWarningVisual>();
-  const sweatTimers = new Map<string, number>();
+  const underdogSparkTimers = new Map<string, number>();
 
   const ensureRig = (
     id: string,
@@ -253,6 +298,13 @@ async function startClient(): Promise<void> {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (composer) {
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    if (bloomPass) {
+      bloomPass.setSize(window.innerWidth, window.innerHeight);
+    }
   });
 
   // 5. Fixed 60Hz Input Upload Timer
@@ -272,7 +324,7 @@ async function startClient(): Promise<void> {
   // 6. Main 60+ FPS Smooth Interpolated Render Loop
   const camTarget = new THREE.Vector3(0, 0.5, 0);
   const desiredCamTarget = new THREE.Vector3(0, 0.5, 0);
-  const desiredCamPos = new THREE.Vector3(0, 12.5, 14.5);
+  const desiredCamPos = new THREE.Vector3(0, 14.4, 19.2);
 
   let lastFrameMs = performance.now();
   let fpsSmooth = 60;
@@ -341,18 +393,58 @@ async function startClient(): Promise<void> {
       if (isPodiumStage) {
         (scene.background as THREE.Color).set('#9BE0FF');
         (scene.fog as THREE.Fog).color.set('#BFEAFF');
+        scene.environmentIntensity = 0.72;
+        hemiLight.color.set('#F2FAFF');
+        hemiLight.groundColor.set('#80B8DE');
+        hemiLight.intensity = 0.85;
+        sunLight.intensity = 1.48;
+        rimLight.color.set('#FFD6A5');
+        rimLight.intensity = 0.58;
+        if (bloomPass) bloomPass.strength = 0.16;
       } else if (worldState.mapId === 'broken_ice') {
         (scene.background as THREE.Color).set('#B5E6FF');
         (scene.fog as THREE.Fog).color.set('#D2F1FF');
+        scene.environmentIntensity = 0.76;
+        hemiLight.color.set('#ECFAFF');
+        hemiLight.groundColor.set('#5AA8D6');
+        hemiLight.intensity = 0.84;
+        sunLight.intensity = 1.42;
+        rimLight.color.set('#A8E6FF');
+        rimLight.intensity = 0.6;
+        if (bloomPass) bloomPass.strength = 0.17;
       } else if (worldState.mapId === 'office_desk') {
         (scene.background as THREE.Color).set('#E7E0D3');
         (scene.fog as THREE.Fog).color.set('#EFE8DC');
+        scene.environmentIntensity = 0.68;
+        hemiLight.color.set('#FFF8EB');
+        hemiLight.groundColor.set('#9E8B76');
+        hemiLight.intensity = 0.82;
+        sunLight.intensity = 1.45;
+        rimLight.color.set('#FFD5A5');
+        rimLight.intensity = 0.56;
+        if (bloomPass) bloomPass.strength = 0.16;
       } else if (worldState.mapId === 'black_hole') {
-        (scene.background as THREE.Color).set('#12182E');
-        (scene.fog as THREE.Fog).color.set('#192140');
+        (scene.background as THREE.Color).set('#0E1326');
+        (scene.fog as THREE.Fog).color.set('#141C38');
+        scene.environmentIntensity = 0.88;
+        hemiLight.color.set('#B9D8FF');
+        hemiLight.groundColor.set('#281E4A');
+        hemiLight.intensity = 0.78;
+        sunLight.intensity = 1.38;
+        rimLight.color.set('#C084FC');
+        rimLight.intensity = 0.76;
+        if (bloomPass) bloomPass.strength = 0.28;
       } else {
         (scene.background as THREE.Color).set('#9BE0FF');
         (scene.fog as THREE.Fog).color.set('#BFEAFF');
+        scene.environmentIntensity = 0.68;
+        hemiLight.color.set('#EBF7FF');
+        hemiLight.groundColor.set('#74AED6');
+        hemiLight.intensity = 0.84;
+        sunLight.intensity = 1.48;
+        rimLight.color.set('#FFD2A6');
+        rimLight.intensity = 0.58;
+        if (bloomPass) bloomPass.strength = 0.16;
       }
       arena.setStageMode(isPodiumStage ? 'podium' : 'arena');
 
@@ -374,15 +466,15 @@ async function startClient(): Promise<void> {
         if (ch.id === net.playerId) {
           selfChar = ch;
         }
-        // Injured low-HP characters (HP <= 45) emit occasional cartoon sweat drops!
-        if (phase === 'fighting' && ch.snap.action !== 'dead' && ch.snap.hp <= INJURY_TIER1_HP) {
-          const interval = ch.snap.hp <= INJURY_TIER2_HP ? 0.45 : 0.95;
-          const prevT = (sweatTimers.get(ch.id) ?? Math.random() * interval) + worldDt;
+        // 🔥 绝境斗气 (Underdog Comeback Buff) rising ember sparks when HP <= 35% MAX_HP!
+        if (phase === 'fighting' && ch.snap.action !== 'dead' && ch.snap.underdogActive) {
+          const interval = 0.34;
+          const prevT = (underdogSparkTimers.get(ch.id) ?? Math.random() * interval) + worldDt;
           if (prevT >= interval) {
-            sweatTimers.set(ch.id, 0);
-            effects.spawnSweatDrop(ch.pos);
+            underdogSparkTimers.set(ch.id, 0);
+            effects.spawnUnderdogSpark(ch.pos);
           } else {
-            sweatTimers.set(ch.id, prevT);
+            underdogSparkTimers.set(ch.id, prevT);
           }
         }
       }
@@ -481,33 +573,42 @@ async function startClient(): Promise<void> {
       // Update 3D Spectator Aim Reticle
       reticle.group.visible = isSpectating;
       if (isSpectating) {
-        const bx = worldState.mapId === 'office_desk' ? OFFICE_DESK_HALF_X - 0.35 : ARENA_HALF_SIZE - 0.35;
-        const bz = worldState.mapId === 'office_desk' ? OFFICE_DESK_HALF_Z - 0.35 : ARENA_HALF_SIZE - 0.35;
+        const bx =
+          worldState.mapId === 'office_desk'
+            ? OFFICE_DESK_HALF_X - 0.35
+            : worldState.mapId === 'black_hole'
+              ? BLACK_HOLE_HALF_SIZE - 0.35
+              : ARENA_HALF_SIZE - 0.35;
+        const bz =
+          worldState.mapId === 'office_desk'
+            ? OFFICE_DESK_HALF_Z - 0.35
+            : worldState.mapId === 'black_hole'
+              ? BLACK_HOLE_HALF_SIZE - 0.35
+              : ARENA_HALF_SIZE - 0.35;
         input.getSpectatorAimPoint(camera, spectatorTarget, rawDt, bx, bz);
         reticle.update(spectatorTarget.x, spectatorTarget.z, specCooldown <= 0.05, timeSec);
       }
 
-      // Dynamic Phase-Aware Camera Director!
+      // Dynamic Phase-Aware Camera Director (calibrated for expanded 20m x 20m / 21.6m x 17.2m maps!)
       if (phase === 'lobby') {
         localPlayerPos = null;
-        // Comfortable stationary panoramic lobby camera (no auto-orbit)
         desiredCamTarget.set(0, 0.45, 0);
-        desiredCamPos.set(0, 11.6, 15.2);
+        desiredCamPos.set(0, 14.4, 19.2);
       } else if (phase === 'round_intro') {
         localPlayerPos = selfChar?.pos ?? null;
         // Dramatic 3-2-1-FIGHT! swooping zoom-in camera!
         const introT = THREE.MathUtils.clamp(1 - phaseTimer / 3.2, 0, 1);
         const ease = 1 - Math.pow(1 - introT, 3);
-        const sweepAngle = (1 - ease) * 0.65;
+        const sweepAngle = (1 - ease) * 0.62;
         desiredCamTarget.set(
-          (selfChar?.pos.x ?? 0) * 0.45 * ease,
+          (selfChar?.pos.x ?? 0) * 0.52 * ease,
           0.5,
-          (selfChar?.pos.z ?? 0) * 0.45 * ease
+          (selfChar?.pos.z ?? 0) * 0.52 * ease
         );
         desiredCamPos.set(
-          desiredCamTarget.x + Math.sin(sweepAngle) * (17 - ease * 4.5),
-          15.5 - ease * 4.8,
-          desiredCamTarget.z + Math.cos(sweepAngle) * (17 - ease * 4.5)
+          desiredCamTarget.x + Math.sin(sweepAngle) * (21.5 - ease * 6.5),
+          19.2 - ease * 6.4,
+          desiredCamTarget.z + Math.cos(sweepAngle) * (21.5 - ease * 6.5)
         );
       } else if (phase === 'podium_brawl' || phase === 'podium_photo') {
         localPlayerPos = selfChar && selfChar.snap.action !== 'dead' ? selfChar.pos : null;
@@ -516,22 +617,47 @@ async function startClient(): Promise<void> {
         desiredCamPos.set(0, 3.85, 9.8);
       } else if (isSpectating) {
         localPlayerPos = null;
-        // Full-arena overhead Spectator Revenge camera!
-        desiredCamTarget.set(0, 0.0, 0.2);
-        desiredCamPos.set(0, 18.8, 10.2);
+        // Full-arena overhead Spectator Revenge camera covering the entire expanded 20m+ stage!
+        desiredCamTarget.set(0, 0.0, 0.25);
+        desiredCamPos.set(0, 24.8, 13.6);
       } else if (selfChar && selfChar.snap.action !== 'dead') {
-        // Signature Phase 1 Party Animals fighting camera
+        // Dynamic expanded-arena combat camera: follows player closely while gently widening when rivals spread out
         localPlayerPos = selfChar.pos;
+        let sumX = 0;
+        let sumZ = 0;
+        let aliveCount = 0;
+        let maxDist = 0;
+        for (const ch of worldState.characters) {
+          if (ch.snap.action === 'dead') continue;
+          sumX += ch.pos.x;
+          sumZ += ch.pos.z;
+          aliveCount++;
+          if (ch.id !== selfChar.id) {
+            const d = Math.hypot(ch.pos.x - selfChar.pos.x, ch.pos.z - selfChar.pos.z);
+            if (d > maxDist) maxDist = d;
+          }
+        }
+        const avgX = aliveCount > 0 ? sumX / aliveCount : selfChar.pos.x;
+        const avgZ = aliveCount > 0 ? sumZ / aliveCount : selfChar.pos.z;
+        // Keep focus strongly anchored on self (so aiming stays crisp) with subtle 15% framing pull toward action center
+        const focusX = selfChar.pos.x * 0.64 + THREE.MathUtils.clamp(avgX - selfChar.pos.x, -3.5, 3.5) * 0.16;
+        const focusZ = selfChar.pos.z * 0.64 + THREE.MathUtils.clamp(avgZ - selfChar.pos.z, -3.5, 3.5) * 0.16;
+        const spreadZoom = THREE.MathUtils.clamp((maxDist - 5.5) * 0.22, 0, 2.2);
+
         desiredCamTarget.set(
-          selfChar.pos.x * 0.58,
+          focusX,
           Math.max(-1.5, selfChar.pos.y * 0.35 + 0.45),
-          selfChar.pos.z * 0.58
+          focusZ
         );
-        desiredCamPos.set(camTarget.x * 0.85, camTarget.y + 10.6, camTarget.z + 12.6);
+        desiredCamPos.set(
+          camTarget.x * 0.88,
+          camTarget.y + 11.8 + spreadZoom * 0.95,
+          camTarget.z + 14.0 + spreadZoom * 1.05
+        );
       } else {
         localPlayerPos = null;
         desiredCamTarget.set(0, 0.4, 0);
-        desiredCamPos.set(0, 13.5, 14.5);
+        desiredCamPos.set(0, 16.5, 18.8);
       }
 
       if (phase === 'podium_photo') {
@@ -604,10 +730,22 @@ async function startClient(): Promise<void> {
       hud.updatePerf(fpsSmooth, net.latestTick);
     }
 
-    renderer.render(scene, camera);
+    // Render frame (on exact Polaroid capture frame, render directly so canvas drawing buffer is guaranteed crisp & non-black!)
+    const captureNow = Boolean(
+      pendingPhotoCapture && net.roomState && net.roomState.phase === 'podium_photo'
+    );
+    if (composer && !captureNow) {
+      try {
+        composer.render();
+      } catch {
+        renderer.render(scene, camera);
+      }
+    } else {
+      renderer.render(scene, camera);
+    }
 
     // Capture the crisp frozen 3D podium brawl frame right after rendering!
-    if (pendingPhotoCapture && net.roomState && net.roomState.phase === 'podium_photo') {
+    if (captureNow && net.roomState) {
       pendingPhotoCapture = false;
       try {
         const dataUrl = canvas.toDataURL('image/png');
