@@ -2504,3 +2504,151 @@ body,
   background: linear-gradient(90deg, #00c4a7 0%, #7c3aed 100%);
   border-color: #ffffff;
 }
+
+/* =========================================================
+   Feature E: Trophy Heist (摸鱼金杯争夺战) UI Styling
+   ========================================================= */
+.cfg-pill-featured {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, #fff5d6 0%, #ffe08a 100%);
+  border-color: #f59e0b;
+  color: #7c3a00;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 3px 10px rgba(245, 158, 11, 0.22);
+}
+
+.cfg-pill-featured:hover:not(:disabled) {
+  border-color: #d97706;
+  background: linear-gradient(135deg, #fffae8 0%, #ffd257 100%);
+}
+
+.cfg-pill-featured.active {
+  background: linear-gradient(135deg, #ff9f1c 0%, #ff4d6d 50%, #35a7ff 100%);
+  border-color: #ffffff;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(34, 24, 52, 0.45);
+  box-shadow: 0 5px 16px rgba(255, 115, 36, 0.42);
+}
+
+/* Trophy Heist Scoreboard: 🔴 红队 2/6 🏆 | ⏱️ 02:10 | 🏆 4/6 蓝队 🔵 */
+.trophy-score-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trophy-team-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(24, 16, 40, 0.2);
+  white-space: nowrap;
+}
+
+.trophy-team-box.is-red {
+  background: linear-gradient(135deg, #ff4d5e 0%, #d90429 100%);
+}
+
+.trophy-team-box.is-blue {
+  background: linear-gradient(135deg, #35a7ff 0%, #1d4ed8 100%);
+}
+
+.trophy-score-num {
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffe66d;
+  font-variant-numeric: tabular-nums;
+}
+
+.trophy-timer-pill {
+  padding: 5px 13px;
+  border-radius: 14px;
+  background: #2b213a;
+  color: #fff8d6;
+  font-size: 13.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  border: 2px solid #ffe066;
+  white-space: nowrap;
+}
+
+.trophy-timer-pill.is-frenzy {
+  background: linear-gradient(90deg, #d90429, #ff6b35);
+  border-color: #fff3b0;
+  animation: bossShimmer 0.65s ease-in-out infinite alternate;
+}
+
+.trophy-timer-pill.is-golden-ot {
+  background: linear-gradient(90deg, #7c3aed, #f59e0b, #7c3aed);
+  background-size: 200% 100%;
+  border-color: #ffffff;
+  color: #fffdf5;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.72);
+  animation: bossShimmer 0.7s ease-in-out infinite alternate;
+}
+
+.proximity-prompt--trophy {
+  background: linear-gradient(90deg, rgba(146, 64, 14, 0.94), rgba(180, 83, 9, 0.94));
+  color: #fffdf5;
+  border: 2.5px solid #ffe066;
+  box-shadow:
+    0 6px 18px rgba(245, 158, 11, 0.48),
+    0 2.5px 0 rgba(48, 22, 6, 0.9);
+}
+
+.proximity-prompt--trophy.in-range {
+  background: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+  border-color: #ffffff;
+}
+
+.proximity-prompt--trophy.is-coop {
+  background: linear-gradient(90deg, #e11d48 0%, #f59e0b 50%, #2563eb 100%);
+  border-color: #fff8b8;
+  animation: pulseBanner 0.4s ease-in-out infinite alternate;
+}
+
+.trophy-goal-guide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  border: 2.5px solid #fff8b8;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  animation: pulseBanner 0.45s ease-in-out infinite alternate;
+}
+
+.trophy-goal-guide.is-red {
+  background: linear-gradient(90deg, #ff4d5e, #e11d48);
+}
+
+.trophy-goal-guide.is-blue {
+  background: linear-gradient(90deg, #35a7ff, #1d4ed8);
+}
+
+.match-banner.golden-ot-mode .match-banner-sub {
+  background: linear-gradient(90deg, rgba(109, 40, 217, 0.95), rgba(217, 119, 6, 0.95));
+  border-color: #fff3b0;
+  color: #fffdf5;
+}
+
+.match-banner.golden-ot-mode .match-banner-main {
+  font-size: 32px;
+  color: #ffe066;
+  -webkit-text-stroke: 2px #4c1d95;
+  text-shadow:
+    0 5px 0 #4c1d95,
+    0 0 26px rgba(245, 158, 11, 0.85);
+}

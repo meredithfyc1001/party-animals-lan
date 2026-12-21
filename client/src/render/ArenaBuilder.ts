@@ -8,10 +8,11 @@ import {
   PODIUM_STAGE_HALF_Z,
   PODIUM_STAGE_THICKNESS,
 } from '@shared/constants';
-import type { MapDynamicSnapshot, MapId } from '@shared/protocol';
+import type { MapDynamicSnapshot, MapId, TrophyGoalZoneSnapshot } from '@shared/protocol';
 import { BlackHoleVisuals } from './BlackHoleVisuals';
 import { BrokenIceVisuals } from './BrokenIceVisuals';
 import { OfficeDeskVisuals } from './OfficeDeskVisuals';
+import { TrophyGoalVisuals } from './TrophyGoalVisuals';
 
 function createCliffsideFloorTexture(): THREE.CanvasTexture {
   const size = 1024;
@@ -112,7 +113,13 @@ export interface ArenaSceneHandle {
   clouds: THREE.Group[];
   setMapTheme: (mapId: MapId) => void;
   setStageMode: (mode: 'arena' | 'podium') => void;
-  update: (time: number, dt?: number, mapState?: MapDynamicSnapshot) => void;
+  update: (
+    time: number,
+    dt?: number,
+    mapState?: MapDynamicSnapshot,
+    trophyGoalZones?: TrophyGoalZoneSnapshot[],
+    highlightTeamId?: number | null
+  ) => void;
 }
 
 /**
@@ -125,6 +132,7 @@ export function buildTestArena(): ArenaSceneHandle {
   const brokenIceVisuals = new BrokenIceVisuals();
   const officeDeskVisuals = new OfficeDeskVisuals();
   const blackHoleVisuals = new BlackHoleVisuals();
+  const trophyGoalVisuals = new TrophyGoalVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
   root.add(
@@ -132,6 +140,7 @@ export function buildTestArena(): ArenaSceneHandle {
     brokenIceVisuals.group,
     officeDeskVisuals.group,
     blackHoleVisuals.group,
+    trophyGoalVisuals.group,
     podiumGroup
   );
 
@@ -434,7 +443,13 @@ export function buildTestArena(): ArenaSceneHandle {
       currentStageMode = mode;
       applyVisibility();
     },
-    update(time: number, dt = 0.016, mapState?: MapDynamicSnapshot) {
+    update(
+      time: number,
+      dt = 0.016,
+      mapState?: MapDynamicSnapshot,
+      trophyGoalZones?: TrophyGoalZoneSnapshot[],
+      highlightTeamId?: number | null
+    ) {
       for (const cg of clouds) {
         cg.position.y = cg.userData.baseY + Math.sin(time * 0.45 + cg.userData.phase) * 0.45;
       }
@@ -446,6 +461,9 @@ export function buildTestArena(): ArenaSceneHandle {
         } else if (activeMap === 'black_hole') {
           blackHoleVisuals.update(mapState?.blackHole, time, dt);
         }
+        trophyGoalVisuals.update(trophyGoalZones, time, highlightTeamId);
+      } else {
+        trophyGoalVisuals.update(undefined, time, null);
       }
       if (podiumGroup.visible) {
         for (const cm of confetti) {

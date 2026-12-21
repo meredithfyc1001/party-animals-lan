@@ -382,11 +382,13 @@ export class BlackHoleMap {
         const swirlX = -dz / distXZ;
         const swirlZ = dx / distXZ;
         const force = (11.5 + 15.0 * this.pullStrength) * overtimeMult;
+        const trophyResist =
+          prop.kind === 'golden_trophy' ? 0.22 : prop.kind === 'slacker_pouch' ? 0.55 : 1.0;
         prop.body.applyImpulse(
           {
-            x: (nx * force + swirlX * 3.8) * dt,
-            y: (ny * force + 6.5 * this.pullStrength) * dt,
-            z: (nz * force + swirlZ * 3.8) * dt,
+            x: (nx * force + swirlX * 3.8) * trophyResist * dt,
+            y: (ny * force + 6.5 * this.pullStrength) * trophyResist * dt,
+            z: (nz * force + swirlZ * 3.8) * trophyResist * dt,
           },
           true
         );

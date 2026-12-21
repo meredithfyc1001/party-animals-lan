@@ -34,6 +34,8 @@ import type { CharacterEntity } from '../PhysicsWorld.js';
 interface IceFloe {
   id: string;
   isCenter: boolean;
+  isProtectedBase: boolean;
+  baseTeamId?: 0 | 1;
   baseX: number;
   baseZ: number;
   hx: number;
@@ -99,36 +101,51 @@ export class BrokenIceMap {
   private crackProgress = 0;
   private crackEmitted = false;
   private splitEmitted = false;
+  private trophyHeistMode = false;
   private waterSplashCooldowns = new Map<string, number>();
 
-  init(world: RAPIER.World): void {
+  init(world: RAPIER.World, trophyHeistMode = false): void {
     this.dispose(world);
+    this.trophyHeistMode = trophyHeistMode;
 
     const worldGroups = makeCollisionGroups(
       GROUP_WORLD,
       GROUP_CHAR_BODY | GROUP_CHAR_HAND | GROUP_PROP
     );
 
-    // Exact non-overlapping 5-piece pinwheel tiling of [-7.5, 7.5] x [-7.5, 7.5]
+    // Exact non-overlapping 5-piece tiling of [-7.5, 7.5] x [-7.5, 7.5]:
+    // - Survival mode: classic pinwheel mosaic where all 4 outer floes tilt & sink sequentially
+    // - Trophy Heist mode: symmetric left/right Red(-X) & Blue(+X) base floes stay afloat forever!
     const specs: Array<{
       id: string;
       isCenter: boolean;
+      isProtectedBase: boolean;
+      baseTeamId?: 0 | 1;
       x: number;
       z: number;
       hx: number;
       hz: number;
       driftX: number;
       driftZ: number;
-    }> = [
-      { id: 'ice_center', isCenter: true, x: 0, z: 0, hx: 3.1, hz: 3.1, driftX: 0, driftZ: 0 },
-      { id: 'ice_n', isCenter: false, x: -2.2, z: -5.3, hx: 5.3, hz: 2.2, driftX: -0.24, driftZ: -1.0 },
-      { id: 'ice_e', isCenter: false, x: 5.3, z: -2.2, hx: 2.2, hz: 5.3, driftX: 1.0, driftZ: -0.24 },
-      { id: 'ice_s', isCenter: false, x: 2.2, z: 5.3, hx: 5.3, hz: 2.2, driftX: 0.24, driftZ: 1.0 },
-      { id: 'ice_w', isCenter: false, x: -5.3, z: 2.2, hx: 2.2, hz: 5.3, driftX: -1.0, driftZ: 0.24 },
-    ];
+    }> = trophyHeistMode
+      ? [
+          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 3.1, hz: 3.1, driftX: 0, driftZ: 0 },
+          { id: 'ice_w', isCenter: false, isProtectedBase: true, baseTeamId: 0, x: -5.3, z: 0, hx: 2.2, hz: 3.1, driftX: -0.45, driftZ: 0 },
+          { id: 'ice_e', isCenter: false, isProtectedBase: true, baseTeamId: 1, x: 5.3, z: 0, hx: 2.2, hz: 3.1, driftX: 0.45, driftZ: 0 },
+          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: 0, z: -5.3, hx: 7.5, hz: 2.2, driftX: 0, driftZ: -1.1 },
+          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 0, z: 5.3, hx: 7.5, hz: 2.2, driftX: 0, driftZ: 1.1 },
+        ]
+      : [
+          { id: 'ice_center', isCenter: true, isProtectedBase: true, x: 0, z: 0, hx: 3.1, hz: 3.1, driftX: 0, driftZ: 0 },
+          { id: 'ice_n', isCenter: false, isProtectedBase: false, x: -2.2, z: -5.3, hx: 5.3, hz: 2.2, driftX: -0.24, driftZ: -1.0 },
+          { id: 'ice_e', isCenter: false, isProtectedBase: false, x: 5.3, z: -2.2, hx: 2.2, hz: 5.3, driftX: 1.0, driftZ: -0.24 },
+          { id: 'ice_s', isCenter: false, isProtectedBase: false, x: 2.2, z: 5.3, hx: 5.3, hz: 2.2, driftX: 0.24, driftZ: 1.0 },
+          { id: 'ice_w', isCenter: false, isProtectedBase: false, x: -5.3, z: 2.2, hx: 2.2, hz: 5.3, driftX: -1.0, driftZ: 0.24 },
+        ];
 
-    // Shuffle sink order of the 4 outer floes for replay variety!
-    const outerOrders = [0, 1, 2, 3];
+    // Shuffle sink order of sinkable outer floes for replay variety!
+    const sinkableCount = specs.filter((s) => !s.isProtectedBase).length;
+    const outerOrders = Array.from({ length: sinkableCount }, (_, i) => i);
     for (let i = outerOrders.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [outerOrders[i], outerOrders[j]] = [outerOrders[j], outerOrders[i]];
@@ -153,6 +170,8 @@ export class BrokenIceMap {
       this.floes.push({
         id: s.id,
         isCenter: s.isCenter,
+        isProtectedBase: s.isProtectedBase,
+        baseTeamId: s.baseTeamId,
         baseX: s.x,
         baseZ: s.z,
         hx: s.hx,
@@ -163,7 +182,7 @@ export class BrokenIceMap {
         collider,
         state: 'intact',
         crack: 0,
-        sinkOrder: s.isCenter ? -1 : outerOrders[outerIdx++],
+        sinkOrder: s.isProtectedBase ? -1 : outerOrders[outerIdx++],
         sinkProgress: 0,
         pos: { x: s.x, y: topCenterY, z: s.z },
         pitch: 0,
@@ -310,14 +329,15 @@ export class BrokenIceMap {
         targetPitch += clamp(weightTorqueX, -0.18, 0.18) + Math.sin(this.elapsed * 1.3 + f.wavePhase) * 0.03;
         targetRoll += clamp(weightTorqueZ, -0.18, 0.18) + Math.cos(this.elapsed * 1.5 + f.wavePhase) * 0.03;
 
-        // Overtime Frenzy: add gentle swaying tilt to the surviving center main floe!
+        // Overtime Frenzy: add gentle swaying tilt to the surviving center main floe (mild in Trophy Heist)!
         if (overtimeActive && f.isCenter) {
-          targetPitch += Math.sin(this.elapsed * 1.75) * 0.14;
-          targetRoll += Math.cos(this.elapsed * 1.45) * 0.14;
+          const swayScale = this.trophyHeistMode ? 0.55 : 1.0;
+          targetPitch += Math.sin(this.elapsed * 1.75) * 0.14 * swayScale;
+          targetRoll += Math.cos(this.elapsed * 1.45) * 0.14 * swayScale;
         }
 
-        // Sequential outer floe warning -> dramatic tilt & sink!
-        if (!f.isCenter && f.sinkOrder >= 0) {
+        // Sequential outer floe warning -> dramatic tilt & sink (protected Red/Blue bases never sink!)
+        if (!f.isProtectedBase && f.sinkOrder >= 0) {
           const warnStart = ICE_SINK_FIRST_TIME + f.sinkOrder * ICE_SINK_INTERVAL;
           const sinkStart = warnStart + 2.5;
           const sinkDur = 4.6;
@@ -569,6 +589,13 @@ export class BrokenIceMap {
   getSafeReturnTarget(): Vec3 {
     const center = this.floes[0];
     return center ? { x: center.pos.x, y: 0, z: center.pos.z } : { x: 0, y: 0, z: 0 };
+  }
+
+  /** Live surface center of protected Red (0) / Blue (1) base floe in Trophy Heist */
+  getTeamBaseCenter(teamId: 0 | 1): Vec3 | null {
+    const floe = this.floes.find((f) => f.baseTeamId === teamId);
+    if (!floe) return null;
+    return { x: floe.pos.x, y: floe.pos.y + ICE_FLOE_THICKNESS * 0.5, z: floe.pos.z };
   }
 
   getSnapshot(): NonNullable<MapDynamicSnapshot['brokenIce']> {

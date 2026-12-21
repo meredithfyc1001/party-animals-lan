@@ -256,7 +256,7 @@ async function bootstrap(): Promise<void> {
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 4) {
       room.update(FIXED_DT);
-      bots.update(physics, FIXED_DT, room.getPhase());
+      bots.update(physics, FIXED_DT, room.getPhase(), room.getMode());
       physics.step();
       accumulator -= FIXED_DT;
       steps++;
@@ -268,7 +268,10 @@ async function bootstrap(): Promise<void> {
           serverTime: Date.now(),
           phase: room.getPhase(),
           phaseTimer: Math.round(room.getPhaseTimer() * 100) / 100,
+          gameMode: room.getMode(),
           overtimeActive: physics.overtimeActive,
+          goldenOvertime: room.isGoldenOvertime(),
+          trophyGoalZones: physics.trophyHeistMode ? physics.getTrophyGoalZones() : undefined,
           activeMutator: room.getActiveMutator(),
           mapId: room.getMapId(),
           mapState: physics.buildMapDynamicSnapshot(),

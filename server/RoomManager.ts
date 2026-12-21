@@ -1,6 +1,7 @@
 import {
   ALL_MUTATOR_IDS,
   DEFAULT_CROWNS_TO_WIN,
+  DEFAULT_TROPHY_TARGET_SCORE,
   MAX_CROWNS_TO_WIN,
   MAX_ROOM_PLAYERS,
   MIN_CROWNS_TO_WIN,
@@ -8,11 +9,16 @@ import {
   OVERTIME_REMAINING_THRESHOLD,
   PODIUM_BLOCKS,
   PODIUM_BRAWL_DURATION,
+  RESPAWN_DELAY,
   ROUND_END_DURATION,
   ROUND_FIGHT_TIME_LIMIT,
   ROUND_INTRO_DURATION,
   SPECTATOR_THROW_COOLDOWN,
   TEAM_META,
+  TROPHY_FRENZY_REMAINING_THRESHOLD,
+  TROPHY_HEIST_TIME_LIMIT,
+  TROPHY_RESPAWN_DELAY,
+  TROPHY_SPAWN_IMMUNITY,
   type ActiveMutatorId,
 } from '../shared/constants.js';
 import {
@@ -54,6 +60,9 @@ interface MemberStats {
   spectatorHits: number;
   throwsDealt: number;
   climbs: number;
+  trophyPoints: number;
+  trophiesDelivered: number;
+  carrierInterrupts: number;
 }
 
 interface MemberRecord {
@@ -110,6 +119,9 @@ function emptyStats(): MemberStats {
     spectatorHits: 0,
     throwsDealt: 0,
     climbs: 0,
+    trophyPoints: 0,
+    trophiesDelivered: 0,
+    carrierInterrupts: 0,
   };
 }
 
@@ -123,6 +135,8 @@ export class RoomManager {
   private randomMapBag: MapId[] = [];
   private lastRandomMap: MapId | null = null;
   private crownsToWin = DEFAULT_CROWNS_TO_WIN;
+  private survivalCrownsToWin = DEFAULT_CROWNS_TO_WIN;
+  private trophyTargetScore = DEFAULT_TROPHY_TARGET_SCORE;
   private chaosEnabled = false;
   private activeMutator: MutatorId = 'none';
   private mutatorBag: ActiveMutatorId[] = [];
@@ -133,6 +147,7 @@ export class RoomManager {
   private roundWinGraceTimer = 0;
   private lastCountdownInt = 0;
   private overtimeTriggered = false;
+  private goldenOvertime = false;
   private roundWinnerText: string | null = null;
   private championText: string | null = null;
   private podiumOrder: string[] = [];
@@ -173,6 +188,18 @@ export class RoomManager {
 
   getActiveMutator(): MutatorId {
     return this.activeMutator;
+  }
+
+  getMode(): GameMode {
+    return this.mode;
+  }
+
+  isGoldenOvertime(): boolean {
+    return this.goldenOvertime;
+  }
+
+  isTrophyHeistMode(): boolean {
+    return this.mode === 'trophy_heist';
   }
 
   private drawNextRandomDynamicMap(): MapId {
@@ -228,7 +255,7 @@ export class RoomManager {
   getTeamCountForMode(mode: GameMode): number {
     if (mode === 'ffa') return 0;
     if (mode === 'team_2v2v2') return 3;
-    return 2; // team_2v2 and team_4v4
+    return 2; // team_2v2, team_4v4, and trophy_heist (Red vs Blue)
   }
 
   private getCircleSpawn(index: number, total: number, radius = 4.2): Vec3 {
@@ -455,8 +482,20 @@ export class RoomManager {
   ): void {
     if (requesterId !== this.hostId || this.phase !== 'lobby') return;
 
-    if (patch.mode && ['ffa', 'team_2v2', 'team_2v2v2', 'team_4v4'].includes(patch.mode)) {
+    if (
+      patch.mode &&
+      ['ffa', 'team_2v2', 'team_2v2v2', 'team_4v4', 'trophy_heist'].includes(patch.mode)
+    ) {
       if (patch.mode !== this.mode) {
+        const wasTrophy = this.mode === 'trophy_heist';
+        const willBeTrophy = patch.mode === 'trophy_heist';
+        if (wasTrophy && !willBeTrophy) {
+          this.trophyTargetScore = this.crownsToWin;
+          this.crownsToWin = this.survivalCrownsToWin;
+        } else if (!wasTrophy && willBeTrophy) {
+          this.survivalCrownsToWin = this.crownsToWin;
+          this.crownsToWin = this.trophyTargetScore;
+        }
         this.mode = patch.mode;
         this.rebalanceTeamsForCurrentMode();
       }
@@ -474,14 +513,25 @@ export class RoomManager {
         this.mapId = targetMap;
         this.physics.hazardsActive = false;
         this.physics.setActiveMutator('none');
+        this.physics.setTrophyHeistMode(false);
         this.physics.setStageMode('arena', this.mapId);
       }
     }
     if (typeof patch.crownsToWin === 'number' && Number.isFinite(patch.crownsToWin)) {
-      this.crownsToWin = Math.max(
-        MIN_CROWNS_TO_WIN,
-        Math.min(MAX_CROWNS_TO_WIN, Math.round(patch.crownsToWin))
-      );
+      if (this.mode === 'trophy_heist') {
+        const allowed = [4, 6, 8, 10];
+        const rounded = Math.round(patch.crownsToWin);
+        const clamped = allowed.includes(rounded) ? rounded : Math.max(4, Math.min(10, rounded));
+        this.crownsToWin = clamped;
+        this.trophyTargetScore = clamped;
+      } else {
+        const clamped = Math.max(
+          MIN_CROWNS_TO_WIN,
+          Math.min(MAX_CROWNS_TO_WIN, Math.round(patch.crownsToWin))
+        );
+        this.crownsToWin = clamped;
+        this.survivalCrownsToWin = clamped;
+      }
     }
     if (typeof patch.chaosEnabled === 'boolean') {
       this.chaosEnabled = patch.chaosEnabled;
@@ -569,11 +619,16 @@ export class RoomManager {
     this.physics.frozen = false;
     this.physics.inputLocked = false;
     this.physics.autoRespawn = true;
+    this.physics.respawnDelay = RESPAWN_DELAY;
+    this.physics.respawnImmunity = 0;
     this.physics.hazardsActive = false;
     this.physics.overtimeActive = false;
+    this.physics.goldenOvertime = false;
     this.overtimeTriggered = false;
+    this.goldenOvertime = false;
     this.activeMutator = 'none';
     this.physics.setActiveMutator('none');
+    this.physics.setTrophyHeistMode(false);
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
@@ -593,7 +648,7 @@ export class RoomManager {
     targetX: number,
     targetZ: number
   ): void {
-    if (this.phase !== 'fighting') return;
+    if (this.phase !== 'fighting' || this.mode === 'trophy_heist') return;
     const rec = this.members.get(playerId);
     const ch = this.physics.getCharacter(playerId);
     if (!rec || !ch || ch.action !== 'dead') return;
@@ -620,26 +675,55 @@ export class RoomManager {
     this.roundWinGraceTimer = 0;
     this.lastCountdownInt = 4;
     this.overtimeTriggered = false;
+    this.goldenOvertime = false;
     this.roundWinnerText = null;
 
+    const isTrophy = this.mode === 'trophy_heist';
     this.physics.frozen = false;
-    this.physics.autoRespawn = false;
+    this.physics.autoRespawn = isTrophy;
+    this.physics.respawnDelay = isTrophy ? TROPHY_RESPAWN_DELAY : RESPAWN_DELAY;
+    this.physics.respawnImmunity = isTrophy ? TROPHY_SPAWN_IMMUNITY : 0;
     this.physics.inputLocked = true;
     this.physics.hazardsActive = false;
     this.physics.overtimeActive = false;
+    this.physics.goldenOvertime = false;
     this.physics.setActiveMutator(this.activeMutator);
+    if (isTrophy) {
+      this.physics.setTrophyHeistMode(true, (teamId, points, scorerIds, kind) =>
+        this.handleTrophyScored(teamId, points, scorerIds, kind)
+      );
+    } else {
+      this.physics.setTrophyHeistMode(false);
+    }
     this.physics.setStageMode('arena', this.mapId);
 
     const list = Array.from(this.members.values());
-    const spawnRadius = list.length >= 6 ? 4.8 : 4.0;
-    list.forEach((m, idx) => {
-      m.spectatorCooldown = 0;
-      m.botThrowDelay = 3.0 + Math.random() * 3.0;
-      m.eliminatedAtTick = null;
-      const pos = this.getCircleSpawn(idx, list.length, spawnRadius);
-      const facingCenter = Math.atan2(-pos.x, -pos.z);
-      this.physics.respawnCharacter(m.id, pos, facingCenter);
-    });
+    if (isTrophy) {
+      const redMembers = list.filter((m) => m.teamId === 0);
+      const blueMembers = list.filter((m) => m.teamId !== 0);
+      redMembers.forEach((m, idx) => {
+        m.spectatorCooldown = 0;
+        m.eliminatedAtTick = null;
+        const pos = this.physics.getTeamBaseSpawnPos(0, idx, redMembers.length);
+        this.physics.respawnCharacter(m.id, pos, Math.PI * 0.5);
+      });
+      blueMembers.forEach((m, idx) => {
+        m.spectatorCooldown = 0;
+        m.eliminatedAtTick = null;
+        const pos = this.physics.getTeamBaseSpawnPos(1, idx, blueMembers.length);
+        this.physics.respawnCharacter(m.id, pos, -Math.PI * 0.5);
+      });
+    } else {
+      const spawnRadius = list.length >= 6 ? 4.8 : 4.0;
+      list.forEach((m, idx) => {
+        m.spectatorCooldown = 0;
+        m.botThrowDelay = 3.0 + Math.random() * 3.0;
+        m.eliminatedAtTick = null;
+        const pos = this.getCircleSpawn(idx, list.length, spawnRadius);
+        const facingCenter = Math.atan2(-pos.x, -pos.z);
+        this.physics.respawnCharacter(m.id, pos, facingCenter);
+      });
+    }
 
     this.notifyRoomState();
   }
@@ -660,11 +744,12 @@ export class RoomManager {
       }
       if (this.phaseTimer <= 0) {
         this.phase = 'fighting';
-        this.phaseTimer = ROUND_FIGHT_TIME_LIMIT;
+        this.phaseTimer =
+          this.mode === 'trophy_heist' ? TROPHY_HEIST_TIME_LIMIT : ROUND_FIGHT_TIME_LIMIT;
         this.physics.inputLocked = false;
         this.physics.hazardsActive = true;
         this.physics.emitCustomEvent('fight', { x: 0, y: 2.2, z: 0 }, 1.0, {
-          label: 'FIGHT!',
+          label: this.mode === 'trophy_heist' ? '抢杯!' : 'FIGHT!',
         });
         this.notifyRoomState();
       }
@@ -672,6 +757,49 @@ export class RoomManager {
     }
 
     if (this.phase === 'fighting') {
+      if (this.mode === 'trophy_heist') {
+        if (!this.goldenOvertime) {
+          this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+
+          // Final 35s Overtime Frenzy: drop a 2nd Golden Trophy right in the center!
+          if (!this.overtimeTriggered && this.phaseTimer <= TROPHY_FRENZY_REMAINING_THRESHOLD) {
+            this.overtimeTriggered = true;
+            this.physics.overtimeActive = true;
+            this.physics.activateTrophyFrenzy();
+            this.physics.emitCustomEvent('overtime', { x: 0, y: 2.5, z: 0 }, 1.45, {
+              label: '🔥 加班狂暴冲刺！中央双金杯空降！',
+            });
+          }
+
+          if (this.phaseTimer <= 0) {
+            const redScore = this.teamCrowns.get(0) ?? 0;
+            const blueScore = this.teamCrowns.get(1) ?? 0;
+            if (redScore !== blueScore) {
+              const winTeam = redScore > blueScore ? 0 : 1;
+              const meta = TEAM_META[winTeam];
+              this.finishTrophyHeistMatch(
+                `🏆 时间到！${meta.name} 以 ${Math.max(redScore, blueScore)}:${Math.min(redScore, blueScore)} 夺得金杯总冠军！`
+              );
+            } else {
+              // Seamless Golden Overtime Sudden Death!
+              this.goldenOvertime = true;
+              this.physics.goldenOvertime = true;
+              this.physics.overtimeActive = true;
+              this.physics.activateTrophyFrenzy();
+              this.physics.emitCustomEvent('golden_overtime', { x: 0, y: 2.6, z: 0 }, 1.55, {
+                label: '⚡ 黄金加时！先得任意分立刻绝杀！',
+              });
+              this.notifyRoomState();
+            }
+          }
+        }
+        if (this.dirtyState) {
+          this.dirtyState = false;
+          this.notifyRoomState();
+        }
+        return;
+      }
+
       this.phaseTimer = Math.max(0, this.phaseTimer - dt);
 
       // 60s Overtime Frenzy (Sudden Death during the final 30s of the round!)
@@ -873,7 +1001,57 @@ export class RoomManager {
     this.notifyRoomState();
   }
 
+  private handleTrophyScored(
+    teamId: 0 | 1,
+    points: number,
+    scorerIds: string[],
+    _kind: 'golden_trophy' | 'slacker_pouch'
+  ): void {
+    if (this.phase !== 'fighting' || this.mode !== 'trophy_heist') return;
+    const nextScore = (this.teamCrowns.get(teamId) ?? 0) + points;
+    this.teamCrowns.set(teamId, nextScore);
+    for (const m of this.members.values()) {
+      if (m.teamId === teamId) m.crowns = nextScore;
+    }
+    for (const sid of scorerIds) {
+      const m = this.members.get(sid);
+      if (m) {
+        m.stats.trophyPoints += points;
+        m.stats.trophiesDelivered += 1;
+      }
+    }
+    this.dirtyState = true;
+
+    const meta = TEAM_META[teamId] ?? TEAM_META[0];
+    if (this.goldenOvertime) {
+      this.finishTrophyHeistMatch(`⚡ 黄金加时绝杀！${meta.name} 夺得金杯总冠军！`);
+    } else if (nextScore >= this.crownsToWin) {
+      this.finishTrophyHeistMatch(`🏆 ${meta.name} 率先达成 ${this.crownsToWin} 分！夺得总冠军！`);
+    } else {
+      this.notifyRoomState();
+    }
+  }
+
+  private finishTrophyHeistMatch(bannerText: string): void {
+    this.roundWinnerText = bannerText;
+    this.phase = 'round_end';
+    this.phaseTimer = 2.8;
+    this.physics.hazardsActive = false;
+    this.physics.overtimeActive = false;
+    this.physics.goldenOvertime = false;
+    this.overtimeTriggered = false;
+    this.goldenOvertime = false;
+    this.physics.clearTemporaryProps();
+    this.physics.emitCustomEvent('crown', { x: 0, y: 2.2, z: 0 }, 1.4, {
+      label: '🏆 夺冠!',
+    });
+    this.notifyRoomState();
+  }
+
   private hasOverallChampion(): boolean {
+    if (this.mode === 'trophy_heist') {
+      return true; // Single-match objective mode goes straight to Podium Brawl!
+    }
     if (this.mode !== 'ffa') {
       for (const crowns of this.teamCrowns.values()) {
         if (crowns >= this.crownsToWin) return true;
@@ -894,6 +1072,11 @@ export class RoomManager {
     // Sort members by placement for the 3-tier podium!
     const ranked = Array.from(this.members.values()).sort((a, b) => {
       if (b.crowns !== a.crowns) return b.crowns - a.crowns;
+      if (this.mode === 'trophy_heist') {
+        const sA = a.stats.trophyPoints * 10 + a.stats.carrierInterrupts * 6 + a.stats.koDealt * 2;
+        const sB = b.stats.trophyPoints * 10 + b.stats.carrierInterrupts * 6 + b.stats.koDealt * 2;
+        return sB - sA;
+      }
       const scoreA = a.stats.ringoutsDealt * 3 + a.stats.koDealt * 2;
       const scoreB = b.stats.ringoutsDealt * 3 + b.stats.koDealt * 2;
       return scoreB - scoreA;
@@ -901,20 +1084,29 @@ export class RoomManager {
     this.podiumOrder = ranked.map((m) => m.id);
 
     const top = ranked[0];
-    if (this.mode !== 'ffa' && top?.teamId !== null) {
+    if (this.mode === 'trophy_heist' && top?.teamId !== null) {
+      const tm = TEAM_META[top.teamId] ?? TEAM_META[0];
+      const redS = this.teamCrowns.get(0) ?? 0;
+      const blueS = this.teamCrowns.get(1) ?? 0;
+      this.championText = `🏆 金杯总冠军：${tm.name}（${redS} : ${blueS}）！`;
+    } else if (this.mode !== 'ffa' && top?.teamId !== null) {
       const tm = TEAM_META[top.teamId] ?? TEAM_META[0];
       this.championText = `🏆 总冠军：${tm.name}！`;
     } else if (top) {
       this.championText = `🏆 总冠军：${top.name}！`;
     }
 
-    // Switch Rapier3D physics to the 3-tier Podium Stage — strictly clear any Chaos Mutator!
+    // Switch Rapier3D physics to the 3-tier Podium Stage — strictly clear any Chaos Mutator & Trophy mode!
     this.activeMutator = 'none';
+    this.goldenOvertime = false;
     this.physics.frozen = false;
     this.physics.inputLocked = false;
     this.physics.autoRespawn = false;
+    this.physics.respawnImmunity = 0;
     this.physics.hazardsActive = false;
+    this.physics.goldenOvertime = false;
     this.physics.setActiveMutator('none');
+    this.physics.setTrophyHeistMode(false);
     this.physics.setStageMode('podium');
 
     // Teleport everyone onto the 3-tier podium & front red carpet facing the camera (+Z, yaw=0)
@@ -976,6 +1168,79 @@ export class RoomManager {
       if (!best && !allowReuse) return pickBest(scoreFn, true);
       return best ? { member: best, score: bestScore } : null;
     };
+
+    if (this.mode === 'trophy_heist') {
+      // 1. 【🏆 金牌搬运工】 Highest trophy scoring contribution
+      const carrier = pickBest(
+        (m) => m.stats.trophyPoints * 100 + m.stats.trophiesDelivered * 15 + m.crowns * 2,
+        true
+      );
+      if (carrier) {
+        usedIds.add(carrier.member.id);
+        const st = carrier.member.stats;
+        awards.push({
+          title: '【金牌搬运工】',
+          icon: '🏆',
+          winnerId: carrier.member.id,
+          winnerName: carrier.member.name,
+          reason: `搬运打卡贡献 ${st.trophyPoints} 分（入圈 ${st.trophiesDelivered} 次），全队最强腿力！`,
+        });
+      }
+
+      // 2. 【🏴‍☠️ 半路劫镖王】 Most enemy trophy-carrier interrupts / KOs
+      const bandit = pickBest(
+        (m) => m.stats.carrierInterrupts * 50 + m.stats.koDealt * 10 + m.stats.ringoutsDealt * 6,
+        list.length <= 2
+      );
+      if (bandit) {
+        usedIds.add(bandit.member.id);
+        const st = bandit.member.stats;
+        awards.push({
+          title: '【半路劫镖王】',
+          icon: '🏴‍☠️',
+          winnerId: bandit.member.id,
+          winnerName: bandit.member.name,
+          reason: `截胡打断敌方持杯 ${st.carrierInterrupts} 次、击晕对手 ${st.koDealt} 次！`,
+        });
+      }
+
+      // 3. 【全场最佳沙包】
+      const punchingBag = pickBest(
+        (m) => m.stats.damageTaken + m.stats.koTaken * 40,
+        list.length <= 3
+      );
+      if (punchingBag) {
+        usedIds.add(punchingBag.member.id);
+        awards.push({
+          title: '【全场最佳沙包】',
+          icon: '🥊',
+          winnerId: punchingBag.member.id,
+          winnerName: punchingBag.member.name,
+          reason: `承受 ${Math.round(punchingBag.member.stats.damageTaken)} 伤害、被揍晕 ${punchingBag.member.stats.koTaken} 次仍奋勇抢杯！`,
+        });
+      }
+
+      // 4. 【平地摔跤王】
+      const clumsy = pickBest(
+        (m) => m.stats.whiffCount * 22 + m.stats.bananaSlips * 28 + m.stats.selfRingouts * 30,
+        list.length <= 4
+      );
+      if (clumsy) {
+        usedIds.add(clumsy.member.id);
+        const st = clumsy.member.stats;
+        awards.push({
+          title: '【平地摔跤王】',
+          icon: '🍌',
+          winnerId: clumsy.member.id,
+          winnerName: clumsy.member.name,
+          reason:
+            st.selfRingouts > 0
+              ? `抢杯冲过头坠崖 ${st.selfRingouts} 次，喜剧效果拉满！`
+              : `飞踢扑空重摔 ${st.whiffCount} 次，自带平地摔特效！`,
+        });
+      }
+      return awards;
+    }
 
     // 1. 【摸鱼战神】 MVP / Champion
     const mvp = pickBest(
@@ -1069,6 +1334,26 @@ export class RoomManager {
       const m = this.members.get(id)!;
       const placement = idx + 1;
       const placeBonus = placement === 1 ? 120 : placement === 2 ? 85 : placement === 3 ? 65 : 45;
+      if (this.mode === 'trophy_heist') {
+        const carryBonus = m.stats.trophyPoints * 18;
+        const stealBonus = m.stats.carrierInterrupts * 15;
+        const combatBonus = (m.stats.ringoutsDealt + m.stats.koDealt) * 8;
+        const titleBonus = awardWinnerIds.has(id) ? 35 : 0;
+        const total = placeBonus + carryBonus + stealBonus + combatBonus + titleBonus;
+        const parts = [`排名+${placeBonus}`];
+        if (carryBonus > 0) parts.push(`搬运+${carryBonus}`);
+        if (stealBonus > 0) parts.push(`劫镖+${stealBonus}`);
+        if (combatBonus > 0) parts.push(`乱斗+${combatBonus}`);
+        if (titleBonus > 0) parts.push(`头衔+${titleBonus}`);
+        return {
+          playerId: id,
+          name: m.name,
+          placement,
+          crowns: m.crowns,
+          biscuits: total,
+          breakdown: parts.join(' · '),
+        };
+      }
       const crownBonus = m.crowns * 25;
       const combatBonus = (m.stats.ringoutsDealt + m.stats.koDealt) * 12;
       const titleBonus = awardWinnerIds.has(id) ? 30 : 0;
@@ -1136,6 +1421,9 @@ export class RoomManager {
     } else if (evt.type === 'climb_up') {
       const climber = this.members.get(evt.playerId);
       if (climber) climber.stats.climbs++;
+    } else if (evt.type === 'carrier_interrupt') {
+      const attacker = this.members.get(evt.attackerId);
+      if (attacker) attacker.stats.carrierInterrupts++;
     }
   }
 
@@ -1185,6 +1473,7 @@ export class RoomManager {
       phaseTimer: Math.round(this.phaseTimer * 100) / 100,
       roundWinnerText: this.roundWinnerText,
       championText: this.championText,
+      goldenOvertime: this.goldenOvertime,
       members,
       teamScores,
       podiumOrder: this.podiumOrder,

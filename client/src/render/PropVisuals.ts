@@ -4,7 +4,17 @@ import type { PropKind } from '@shared/protocol';
 export interface PropVisual {
   root: THREE.Object3D;
   kind: PropKind;
-  updateVisual: (opts: { fuseRatio?: number; balloonActive?: boolean; held?: boolean }, time: number) => void;
+  updateVisual: (
+    opts: {
+      fuseRatio?: number;
+      balloonActive?: boolean;
+      held?: boolean;
+      coopTeamId?: number | null;
+      tugOfWar?: boolean;
+      grabberCount?: number;
+    },
+    time: number
+  ) => void;
   dispose: () => void;
 }
 
@@ -55,6 +65,198 @@ export function createPropVisual(kind: PropKind, radius: number): PropVisual {
   }
 
   const group = new THREE.Group();
+
+  // Trophy Heist A: 巨型双耳年假金杯 (Giant Double-Handled Golden Trophy!)
+  if (kind === 'golden_trophy') {
+    const goldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#FFD23F',
+        emissive: '#D48A00',
+        emissiveIntensity: 0.22,
+        metalness: 0.86,
+        roughness: 0.18,
+      })
+    );
+    const brightGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#FFF08A',
+        emissive: '#FFB703',
+        emissiveIntensity: 0.35,
+        metalness: 0.9,
+        roughness: 0.14,
+      })
+    );
+    const baseMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#3B2314',
+        roughness: 0.45,
+        metalness: 0.2,
+      })
+    );
+
+    // Pedestal base
+    const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.42, 0.22, 20)), baseMat);
+    base.position.y = -0.34;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    const plaque = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.375, 0.39, 0.08, 20)), brightGoldMat);
+    plaque.position.y = -0.32;
+
+    // Stem & flared collar
+    const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.2, 0.26, 16)), goldMat);
+    stem.position.y = -0.14;
+    stem.castShadow = true;
+    const collar = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.15, 0.045, 10, 18)), brightGoldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = -0.02;
+
+    // Big glossy cup bowl
+    const cup = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.42, 0.22, 0.56, 24)),
+      goldMat
+    );
+    cup.position.y = 0.26;
+    cup.castShadow = true;
+    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.42, 0.055, 12, 24)), brightGoldMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.53;
+
+    // Double Trophy Handles (Left & Right!)
+    const handleGeo = trackGeo(new THREE.TorusGeometry(0.2, 0.045, 10, 18, Math.PI * 1.15));
+    const handleL = new THREE.Mesh(handleGeo, goldMat);
+    handleL.position.set(-0.36, 0.27, 0);
+    handleL.rotation.z = Math.PI * 0.42;
+    handleL.castShadow = true;
+    const handleR = new THREE.Mesh(handleGeo, goldMat);
+    handleR.position.set(0.36, 0.27, 0);
+    handleR.rotation.z = -Math.PI * 0.42;
+    handleR.rotation.y = Math.PI;
+    handleR.castShadow = true;
+
+    // Floating Crown Star hovering right above the cup!
+    const starMat = trackMat(new THREE.MeshBasicMaterial({ color: '#FFF8B8' }));
+    const star = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.14, 0)), starMat);
+    star.position.y = 0.84;
+
+    // Ground/Coop Glowing Halo Ring (shifts color for Solo Gold vs Coop Boost vs Tug-of-War!)
+    const haloMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#FFE047',
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+      })
+    );
+    const halo = new THREE.Mesh(trackGeo(new THREE.RingGeometry(0.56, 0.74, 32)), haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.4;
+
+    group.add(base, plaque, stem, collar, cup, rim, handleL, handleR, star, halo);
+
+    return {
+      root: group,
+      kind,
+      updateVisual: (opts, time) => {
+        const isCoop = opts.coopTeamId !== null && opts.coopTeamId !== undefined;
+        const isTug = Boolean(opts.tugOfWar);
+        star.position.y = 0.84 + Math.sin(time * 4.5) * 0.09;
+        star.rotation.y = time * 2.8;
+        halo.rotation.z = time * (isCoop ? 5.2 : isTug ? 7.0 : 1.4);
+
+        if (isCoop) {
+          const teamCol = opts.coopTeamId === 0 ? '#FF5964' : '#35A7FF';
+          haloMat.color.set(Math.sin(time * 16) > 0 ? '#FFF68F' : teamCol);
+          haloMat.opacity = 0.96;
+          halo.scale.setScalar(1.22 + Math.sin(time * 14) * 0.14);
+          goldMat.emissiveIntensity = 0.48 + 0.2 * Math.sin(time * 14);
+        } else if (isTug) {
+          haloMat.color.set(Math.sin(time * 22) > 0 ? '#FF4D5E' : '#35A7FF');
+          haloMat.opacity = 0.92;
+          halo.scale.setScalar(1.12 + Math.sin(time * 18) * 0.1);
+          goldMat.emissiveIntensity = 0.35;
+        } else {
+          haloMat.color.set('#FFE047');
+          haloMat.opacity = 0.65 + 0.15 * Math.sin(time * 3.5);
+          halo.scale.setScalar(1.0 + Math.sin(time * 3.5) * 0.06);
+          goldMat.emissiveIntensity = 0.22;
+        }
+      },
+      dispose: () => disposables.forEach((d) => d.dispose()),
+    };
+  }
+
+  // Trophy Heist B: 喜庆红金「带薪摸鱼福袋」 (Festive Red-Gold Slacker Fortune Pouch!)
+  if (kind === 'slacker_pouch') {
+    const redMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#E63946',
+        emissive: '#9B111E',
+        emissiveIntensity: 0.18,
+        roughness: 0.42,
+      })
+    );
+    const goldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#FFD166',
+        emissive: '#D48A00',
+        emissiveIntensity: 0.28,
+        metalness: 0.78,
+        roughness: 0.22,
+      })
+    );
+
+    // Plump sack belly
+    const belly = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.38, 22, 18)), redMat);
+    belly.scale.set(1.02, 0.96, 1.02);
+    belly.position.y = -0.02;
+    belly.castShadow = true;
+    belly.receiveShadow = true;
+
+    // Tied golden drawstring collar
+    const cord = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.19, 0.05, 10, 20)), goldMat);
+    cord.rotation.x = Math.PI / 2;
+    cord.position.y = 0.26;
+
+    // Flared ruffled top opening
+    const top = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.28, 0.28, 12)), redMat);
+    top.rotation.x = Math.PI;
+    top.position.y = 0.36;
+    top.castShadow = true;
+
+    // Golden coin medallions front & back
+    const coinGeo = trackGeo(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 18));
+    const coinF = new THREE.Mesh(coinGeo, goldMat);
+    coinF.rotation.x = Math.PI / 2;
+    coinF.position.set(0, -0.02, 0.36);
+    const coinB = coinF.clone();
+    coinB.position.z = -0.36;
+
+    // Soft warm golden ring hugging the pouch belly (stays clean even as the sack tumbles!)
+    const pouchBand = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.39, 0.025, 8, 28)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#FFE066',
+          transparent: true,
+          opacity: 0.72,
+        })
+      )
+    );
+    pouchBand.rotation.x = Math.PI / 2;
+    pouchBand.position.y = -0.02;
+
+    group.add(belly, cord, top, coinF, coinB, pouchBand);
+
+    return {
+      root: group,
+      kind,
+      updateVisual: (_opts, time) => {
+        pouchBand.scale.setScalar(1.0 + Math.sin(time * 4.5) * 0.07);
+        pouchBand.rotation.z = -time * 1.8;
+      },
+      dispose: () => disposables.forEach((d) => d.dispose()),
+    };
+  }
 
   // 0. Balloon Airdrop Supply Crate!
   if (kind === 'airdrop_crate') {

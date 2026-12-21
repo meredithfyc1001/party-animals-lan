@@ -14,6 +14,7 @@ import type {
   RoomStateSnapshot,
   ServerToClientMessage,
   SnapshotPacket,
+  TrophyGoalZoneSnapshot,
   WelcomePacket,
 } from '@shared/protocol';
 
@@ -43,12 +44,19 @@ export interface InterpolatedProp {
   attachedToId?: string;
   balloonActive?: boolean;
   ammo?: number;
+  grabberCount?: number;
+  coopTeamId?: number | null;
+  tugOfWar?: boolean;
+  points?: number;
 }
 
 export interface InterpolatedWorld {
   phase: MatchPhase;
   phaseTimer: number;
+  gameMode: import('@shared/protocol').GameMode;
   overtimeActive: boolean;
+  goldenOvertime: boolean;
+  trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator: MutatorId;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
@@ -270,6 +278,10 @@ export class NetClient {
         attachedToId: pb.attachedToId,
         balloonActive: pb.balloonActive,
         ammo: pb.ammo,
+        grabberCount: pb.grabberCount,
+        coopTeamId: pb.coopTeamId,
+        tugOfWar: pb.tugOfWar,
+        points: pb.points,
       };
     });
 
@@ -339,10 +351,28 @@ export class NetClient {
       };
     }
 
+    // Smoothly interpolate trophy goal zones (follows drifting base floes on Broken Ice!)
+    let trophyGoalZones = newer.packet.trophyGoalZones;
+    const oldZones = older.packet.trophyGoalZones;
+    if (trophyGoalZones && oldZones && trophyGoalZones.length === oldZones.length) {
+      trophyGoalZones = trophyGoalZones.map((zb) => {
+        const za = oldZones.find((z) => z.teamId === zb.teamId) ?? zb;
+        return {
+          ...zb,
+          x: THREE.MathUtils.lerp(za.x, zb.x, alpha),
+          y: THREE.MathUtils.lerp(za.y, zb.y, alpha),
+          z: THREE.MathUtils.lerp(za.z, zb.z, alpha),
+        };
+      });
+    }
+
     return {
       phase: newer.packet.phase,
       phaseTimer: newer.packet.phaseTimer,
+      gameMode: newer.packet.gameMode ?? this.roomState?.mode ?? 'ffa',
       overtimeActive: Boolean(newer.packet.overtimeActive),
+      goldenOvertime: Boolean(newer.packet.goldenOvertime),
+      trophyGoalZones,
       activeMutator: newer.packet.activeMutator ?? 'none',
       mapId: newer.packet.mapId,
       mapState,

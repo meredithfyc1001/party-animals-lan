@@ -51,6 +51,12 @@ import {
   FREEZE_IMMUNE_DURATION,
   FREEZE_MASH_REDUCTION,
   GIANT_SUMO_SCALE,
+  GOLDEN_TROPHY_COOP_SPEED_MULT,
+  GOLDEN_TROPHY_COOP_STAMINA_MULT,
+  GOLDEN_TROPHY_MASS,
+  GOLDEN_TROPHY_POINTS,
+  GOLDEN_TROPHY_RADIUS,
+  GOLDEN_TROPHY_SOLO_SPEED_MULT,
   GRAB_PLAYER_STAMINA_COST,
   GRAB_RANGE,
   GROUND_KICK_COOLDOWN,
@@ -121,6 +127,10 @@ import {
   ROLL_STAMINA,
   SALTED_FISH_IMPULSE,
   SALTED_FISH_LIFETIME,
+  SLACKER_POUCH_MASS,
+  SLACKER_POUCH_POINTS,
+  SLACKER_POUCH_RADIUS,
+  SLACKER_POUCH_SPEED_MULT,
   SPRINT_SPEED,
   SPRINT_STAMINA_COST,
   STAMINA_REGEN_DELAY,
@@ -132,12 +142,17 @@ import {
   THROW_CHARGE_MAX,
   THROW_IMPULSE_MAX,
   THROW_IMPULSE_MIN,
+  TROPHY_FALL_RESPAWN_DELAY,
+  TROPHY_GOAL_RADIUS,
+  TROPHY_GOAL_SHOCKWAVE_RADIUS,
+  TROPHY_GRAB_STAMINA_COST,
   UPRIGHT_KD,
   UPRIGHT_KP,
   WALK_SPEED,
   WALK_WOBBLE_AMPLITUDE,
   WALK_WOBBLE_FREQ,
   WEAPON_SPECS,
+  isTrophyPropKind,
   makeCollisionGroups,
 } from '../shared/constants.js';
 import {
@@ -162,6 +177,7 @@ import {
   type PropSnapshot,
   type Quat,
   type SpectatorItemKind,
+  type TrophyGoalZoneSnapshot,
   type Vec3,
   type WeaponKind,
 } from '../shared/protocol.js';
@@ -195,7 +211,8 @@ export type PhysicsStatEvent =
       isSelf: boolean;
     }
   | { type: 'throw'; throwerId: string; targetId: string }
-  | { type: 'climb_up'; playerId: string };
+  | { type: 'climb_up'; playerId: string }
+  | { type: 'carrier_interrupt'; attackerId: string; targetId: string };
 
 export interface CharacterInputState {
   moveX: number;
@@ -414,12 +431,37 @@ export class PhysicsWorld {
   public weaponSystem = new WeaponSystem();
   public hazardsActive = false;
   public overtimeActive = false;
+  public goldenOvertime = false;
   public activeMutator: MutatorId = 'none';
+
+  public trophyHeistMode = false;
+  public respawnDelay = RESPAWN_DELAY;
+  public respawnImmunity = 0;
+  private trophyFrenzyActive = false;
+  private trophyRespawnTimers = new Map<
+    string,
+    { kind: 'golden_trophy' | 'slacker_pouch'; timer: number; offsetX: number; offsetZ: number }
+  >();
+  private trophyLastGrabbers = new Map<
+    string,
+    Map<number, { ids: string[]; timer: number }>
+  >();
+  private trophyLiveMeta = new Map<
+    string,
+    { grabberCount: number; coopTeamId: number | null; tugOfWar: boolean; coopEventCd: number }
+  >();
+  private nextTrophySeq = 1;
 
   public autoRespawn = true;
   public inputLocked = false;
   public frozen = false;
   public onStatEvent?: (evt: PhysicsStatEvent) => void;
+  public onTrophyScored?: (
+    teamId: 0 | 1,
+    points: number,
+    scorerIds: string[],
+    kind: 'golden_trophy' | 'slacker_pouch'
+  ) => void;
 
   async init(): Promise<void> {
     await RAPIER.init();
@@ -535,6 +577,123 @@ export class PhysicsWorld {
     return Array.from(this.props.values());
   }
 
+  /** Configures Trophy Heist mode cleanly (called before setStageMode('arena', mapId)) */
+  setTrophyHeistMode(
+    enabled: boolean,
+    onScored?: (
+      teamId: 0 | 1,
+      points: number,
+      scorerIds: string[],
+      kind: 'golden_trophy' | 'slacker_pouch'
+    ) => void
+  ): void {
+    this.trophyHeistMode = enabled;
+    this.onTrophyScored = enabled ? onScored : undefined;
+    this.trophyFrenzyActive = false;
+    this.goldenOvertime = false;
+    this.trophyRespawnTimers.clear();
+    this.trophyLastGrabbers.clear();
+    this.trophyLiveMeta.clear();
+  }
+
+  /** Symmetric Red (-X) / Blue (+X) Team Goal Circles tailored safely for every map */
+  getTrophyGoalZones(): TrophyGoalZoneSnapshot[] {
+    if (!this.trophyHeistMode || this.stageMode !== 'arena') return [];
+    if (this.mapId === 'broken_ice') {
+      const red = this.brokenIceMap.getTeamBaseCenter(0) ?? { x: -5.3, y: 0, z: 0 };
+      const blue = this.brokenIceMap.getTeamBaseCenter(1) ?? { x: 5.3, y: 0, z: 0 };
+      return [
+        { teamId: 0, x: round3(red.x), y: round3(red.y), z: round3(red.z), radius: TROPHY_GOAL_RADIUS },
+        { teamId: 1, x: round3(blue.x), y: round3(blue.y), z: round3(blue.z), radius: TROPHY_GOAL_RADIUS },
+      ];
+    }
+    const goalX = this.mapId === 'office_desk' ? 5.6 : this.mapId === 'black_hole' ? 5.35 : 5.3;
+    return [
+      { teamId: 0, x: -goalX, y: 0, z: 0, radius: TROPHY_GOAL_RADIUS },
+      { teamId: 1, x: goalX, y: 0, z: 0, radius: TROPHY_GOAL_RADIUS },
+    ];
+  }
+
+  /** Safe spawn position on a team's base side (tracks live ice floes on Broken Ice!) */
+  getTeamBaseSpawnPos(teamId: number, slotIdx = 0, teamSize = 1): Vec3 {
+    const zones = this.getTrophyGoalZones();
+    const safeTeam: 0 | 1 = teamId === 1 ? 1 : 0;
+    const zone = zones.find((z) => z.teamId === safeTeam) ?? {
+      teamId: safeTeam,
+      x: safeTeam === 0 ? -5.3 : 5.3,
+      y: 0,
+      z: 0,
+      radius: TROPHY_GOAL_RADIUS,
+    };
+    const inward = safeTeam === 0 ? 1.05 : -1.05;
+    const zOffset =
+      teamSize > 1 ? ((slotIdx % teamSize) / (teamSize - 1) - 0.5) * Math.min(3.4, teamSize * 1.05) : 0;
+    return {
+      x: zone.x + inward,
+      y: zone.y + 1.65,
+      z: clamp(zone.z + zOffset, -2.6, 2.6),
+    };
+  }
+
+  /** Spawns the initial 1 golden trophy + 1 slacker pouch at center spotlight pad */
+  spawnTrophiesForRound(): void {
+    this.trophyRespawnTimers.clear();
+    this.trophyLastGrabbers.clear();
+    this.trophyLiveMeta.clear();
+    this.trophyFrenzyActive = false;
+    this.spawnTrophyProp('golden_trophy', 0, -0.55);
+    this.spawnTrophyProp('slacker_pouch', 0, 0.95);
+  }
+
+  /** Triggers final 35s frenzy (or golden overtime): ensures 2 golden trophies are in play! */
+  activateTrophyFrenzy(): void {
+    this.trophyFrenzyActive = true;
+    if (!this.trophyHeistMode || this.stageMode !== 'arena') return;
+    let goldenCount = 0;
+    for (const p of this.props.values()) {
+      if (p.kind === 'golden_trophy') goldenCount++;
+    }
+    for (const r of this.trophyRespawnTimers.values()) {
+      if (r.kind === 'golden_trophy') goldenCount++;
+    }
+    if (goldenCount < 2) {
+      this.spawnTrophyProp('golden_trophy', 0, -1.65, 4.2);
+      this.emitEvent('trophy_respawn', { x: 0, y: 2.8, z: -1.65 }, 1.25, {
+        label: '🏆 双金杯空降!',
+      });
+    }
+  }
+
+  getTrophyMeta(propId: string): { grabberCount: number; coopTeamId: number | null; tugOfWar: boolean } | undefined {
+    const meta = this.trophyLiveMeta.get(propId);
+    if (!meta) return undefined;
+    return {
+      grabberCount: meta.grabberCount,
+      coopTeamId: meta.coopTeamId,
+      tugOfWar: meta.tugOfWar,
+    };
+  }
+
+  private spawnTrophyProp(
+    kind: 'golden_trophy' | 'slacker_pouch',
+    offsetX: number,
+    offsetZ: number,
+    dropY = 1.65
+  ): PropEntity {
+    const id = `${kind}_${this.nextTrophySeq++}`;
+    const radius = kind === 'golden_trophy' ? GOLDEN_TROPHY_RADIUS : SLACKER_POUCH_RADIUS;
+    const prop = this.createProp(id, kind, { x: offsetX, y: dropY, z: offsetZ }, radius, {
+      isTemporary: false,
+    });
+    this.trophyLiveMeta.set(id, {
+      grabberCount: 0,
+      coopTeamId: null,
+      tugOfWar: false,
+      coopEventCd: 0,
+    });
+    return prop;
+  }
+
   private createWeaponBridge(): WeaponHostBridge {
     return {
       world: this.world,
@@ -628,6 +787,10 @@ export class PhysicsWorld {
     this.stageColliders = [];
     this.weaponSystem.reset();
     this.overtimeActive = false;
+    this.trophyRespawnTimers.clear();
+    this.trophyLastGrabbers.clear();
+    this.trophyLiveMeta.clear();
+    this.trophyFrenzyActive = false;
 
     if (mode === 'podium') {
       this.setActiveMutator('none');
@@ -637,7 +800,7 @@ export class PhysicsWorld {
       this.clearAllProps();
       this.weaponSystem.setBombPartyMode(this.activeMutator === 'bomb_party');
       if (this.mapId === 'broken_ice') {
-        this.brokenIceMap.init(this.world);
+        this.brokenIceMap.init(this.world, this.trophyHeistMode);
       } else if (this.mapId === 'office_desk') {
         this.officeDeskMap.init(this.world);
       } else if (this.mapId === 'black_hole') {
@@ -646,6 +809,9 @@ export class PhysicsWorld {
         this.buildArenaColliders(this.mapId);
       }
       this.spawnInitialProps();
+      if (this.trophyHeistMode) {
+        this.spawnTrophiesForRound();
+      }
     }
   }
 
@@ -758,24 +924,31 @@ export class PhysicsWorld {
   }
 
   private spawnInitialProps(): void {
+    const zSide = this.trophyHeistMode ? 3.15 : 0;
     if (this.mapId === 'cliffside') {
-      this.createProp('prop_crate_1', 'crate', { x: -3.2, y: 1.0, z: -2.4 }, 0.42);
-      this.createProp('prop_ball_1', 'ball', { x: 3.2, y: 1.0, z: 2.2 }, 0.46);
+      if (!this.trophyHeistMode) {
+        this.createProp('prop_crate_1', 'crate', { x: -3.2, y: 1.0, z: -2.4 }, 0.42);
+        this.createProp('prop_ball_1', 'ball', { x: 3.2, y: 1.0, z: 2.2 }, 0.46);
+      } else {
+        const bridge = this.createWeaponBridge();
+        this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: -1.8, y: 0.9, z: -3.1 });
+        this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 1.8, y: 0.9, z: 3.1 });
+      }
     } else if (this.mapId === 'broken_ice') {
-      // Spawn 2 fun melee starter weapons on the ice (Freeze Gun is rare balloon airdrop only!)
+      // Spawn 2 fun melee starter weapons on the ice (kept off center lane in Trophy Heist!)
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: -2.2, y: 0.9, z: 0 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.2, y: 0.9, z: 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: -2.0, y: 0.9, z: zSide ? -2.2 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: 2.0, y: 0.9, z: zSide ? 2.2 : 0 });
     } else if (this.mapId === 'office_desk') {
       // Spawn 2 office-themed starter weapons right on the giant desk!
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'keyboard', { x: -2.4, y: 0.9, z: 0.6 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'americano', { x: 2.4, y: 0.9, z: -0.6 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'keyboard', { x: -2.4, y: 0.9, z: zSide ? -2.8 : 0.6 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'americano', { x: 2.4, y: 0.9, z: zSide ? 2.8 : -0.6 });
     } else if (this.mapId === 'black_hole') {
       // Spawn 2 fun pillar-disruptor starter weapons in the sci-fi lab!
       const bridge = this.createWeaponBridge();
-      this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -2.2, y: 0.9, z: 0 });
-      this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 2.2, y: 0.9, z: 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -2.2, y: 0.9, z: zSide ? -2.5 : 0 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 2.2, y: 0.9, z: zSide ? 2.5 : 0 });
     }
   }
 
@@ -799,10 +972,37 @@ export class PhysicsWorld {
   ): PropEntity {
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
-      .setLinearDamping(kind === 'banana' ? 2.2 : kind === 'airdrop_crate' ? 2.0 : 1.0)
-      .setAngularDamping(kind === 'banana' ? 2.8 : 1.2)
+      .setLinearDamping(
+        kind === 'golden_trophy'
+          ? 4.4
+          : kind === 'slacker_pouch'
+            ? 2.1
+            : kind === 'banana'
+              ? 2.2
+              : kind === 'airdrop_crate'
+                ? 2.0
+                : 1.0
+      )
+      .setAngularDamping(
+        kind === 'golden_trophy'
+          ? 6.0
+          : kind === 'slacker_pouch'
+            ? 3.0
+            : kind === 'banana'
+              ? 2.8
+              : 1.2
+      )
       .setCanSleep(false)
-      .setCcdEnabled(kind === 'salted_fish' || kind === 'bomb' || isWeaponKind(kind));
+      .setCcdEnabled(
+        kind === 'salted_fish' ||
+          kind === 'bomb' ||
+          isWeaponKind(kind) ||
+          kind === 'golden_trophy' ||
+          kind === 'slacker_pouch'
+      );
+    if (kind === 'golden_trophy') {
+      rbDesc.enabledRotations(false, true, false);
+    }
     const body = this.world.createRigidBody(rbDesc);
 
     const groups = makeCollisionGroups(
@@ -813,10 +1013,33 @@ export class PhysicsWorld {
     const spec = isWeaponKind(kind) ? WEAPON_SPECS[kind] : null;
     // Keep ground weapons & airdrop props ultra-light (0.3~0.7kg) with low restitution (0.1~0.2)
     // so 18kg characters kick them aside instead of getting tripped or launched!
-    const propMass = spec ? clamp(spec.mass, 0.3, 0.7) : kind === 'ball' ? 0.55 : 0.7;
+    const propMass =
+      kind === 'golden_trophy'
+        ? GOLDEN_TROPHY_MASS
+        : kind === 'slacker_pouch'
+          ? SLACKER_POUCH_MASS
+          : spec
+            ? clamp(spec.mass, 0.3, 0.7)
+            : kind === 'ball'
+              ? 0.55
+              : 0.7;
 
     let colDesc: RAPIER.ColliderDesc;
-    if (kind === 'ball' || kind === 'bomb') {
+    if (kind === 'golden_trophy') {
+      colDesc = RAPIER.ColliderDesc.cylinder(0.46, 0.42)
+        .setMass(propMass)
+        .setFriction(0.72)
+        .setRestitution(0.1)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(groups);
+    } else if (kind === 'slacker_pouch') {
+      colDesc = RAPIER.ColliderDesc.ball(radius * 0.92)
+        .setMass(propMass)
+        .setFriction(0.65)
+        .setRestitution(0.24)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(groups);
+    } else if (kind === 'ball' || kind === 'bomb') {
       colDesc = RAPIER.ColliderDesc.ball(radius)
         .setMass(propMass)
         .setFriction(0.6)
@@ -1409,6 +1632,9 @@ export class PhysicsWorld {
       this.overtimeActive
     );
     this.updateProps(dt);
+    if (this.trophyHeistMode && this.stageMode === 'arena') {
+      this.updateTrophyProps(dt);
+    }
 
     // 4. Advance Rapier3D 60Hz world
     this.world.step();
@@ -1466,7 +1692,7 @@ export class PhysicsWorld {
       }
     }
     c.action = 'dead';
-    c.respawnTimer = RESPAWN_DELAY;
+    c.respawnTimer = this.respawnDelay;
     c.hp = 0;
     this.parkDeadBody(c);
     const killerId = c.lastHitTimer > 0 ? c.lastHitById : null;
@@ -1640,8 +1866,8 @@ export class PhysicsWorld {
       prop.age += dt;
       const p = prop.body.translation();
 
-      // Out of bounds / abyss handling (skip held or attached props)
-      if (!prop.heldById && !prop.attachedToId && p.y < ABYSS_Y) {
+      // Out of bounds / abyss handling (skip held, attached, or trophy props handled by updateTrophyProps)
+      if (!prop.heldById && !prop.attachedToId && !isTrophyPropKind(prop.kind) && p.y < ABYSS_Y) {
         if (prop.isTemporary) {
           toRemove.push(prop.id);
         } else {
@@ -1738,7 +1964,7 @@ export class PhysicsWorld {
       }
 
       // 3. Thrown Weapon / Salted Fish / Crate / Ball Mid-Air Impact!
-      if (prop.thrownTimer > 0) {
+      if (prop.thrownTimer > 0 && !isTrophyPropKind(prop.kind)) {
         prop.thrownTimer = Math.max(0, prop.thrownTimer - dt);
         const lv = prop.body.linvel();
         const speed = Math.hypot(lv.x, lv.y, lv.z);
@@ -1793,6 +2019,297 @@ export class PhysicsWorld {
 
     for (const id of toRemove) {
       this.removeProp(id);
+    }
+  }
+
+  private scheduleTrophyRespawn(
+    kind: 'golden_trophy' | 'slacker_pouch',
+    delaySec: number,
+    offsetZ?: number
+  ): void {
+    const key = `resp_${this.nextTrophySeq++}`;
+    const z =
+      offsetZ ??
+      (kind === 'golden_trophy'
+        ? this.trophyFrenzyActive
+          ? (Math.random() < 0.5 ? -1.4 : 0.4)
+          : -0.55
+        : 0.95);
+    const x = (Math.random() - 0.5) * 0.7;
+    this.trophyRespawnTimers.set(key, { kind, timer: delaySec, offsetX: x, offsetZ: z });
+  }
+
+  private updateTrophyProps(dt: number): void {
+    // 1. Tick pending trophy respawns at center spotlight pad
+    for (const [key, entry] of Array.from(this.trophyRespawnTimers.entries())) {
+      entry.timer -= dt;
+      if (entry.timer <= 0) {
+        this.trophyRespawnTimers.delete(key);
+        this.spawnTrophyProp(entry.kind, entry.offsetX, entry.offsetZ, 2.2);
+        this.emitEvent('trophy_respawn', { x: entry.offsetX, y: 1.5, z: entry.offsetZ }, 1.0, {
+          label: entry.kind === 'golden_trophy' ? '🏆 金杯已回归中央!' : '🧧 福袋已回归中央!',
+        });
+      }
+    }
+
+    // 2. Decay recent grabber attribution timers (for alley-oop thrown pouches)
+    for (const [propId, teamMap] of Array.from(this.trophyLastGrabbers.entries())) {
+      if (!this.props.has(propId)) {
+        this.trophyLastGrabbers.delete(propId);
+        continue;
+      }
+      for (const [tid, rec] of Array.from(teamMap.entries())) {
+        rec.timer -= dt;
+        if (rec.timer <= 0) teamMap.delete(tid);
+      }
+    }
+
+    const goalZones = this.getTrophyGoalZones();
+    const toRemove: string[] = [];
+    const fallThreshold =
+      this.mapId === 'office_desk'
+        ? -4.5
+        : this.mapId === 'black_hole'
+          ? -6.3
+          : this.mapId === 'broken_ice'
+            ? -3.2
+            : -6.5;
+
+    for (const prop of Array.from(this.props.values())) {
+      if (!isTrophyPropKind(prop.kind)) continue;
+      const pp = prop.body.translation();
+
+      // A. Fallen into abyss / shredder / icy depths / black hole singularity core!
+      const swallowedByBH =
+        this.mapId === 'black_hole' &&
+        this.blackHoleMap.isPulling() &&
+        Math.hypot(pp.x, pp.y - 2.7, pp.z) < 1.25;
+      if (pp.y < fallThreshold || swallowedByBH) {
+        for (const c of this.characters.values()) {
+          if (c.grabKind === 'prop' && c.grabTargetId === prop.id) {
+            this.releaseGrab(c);
+          }
+        }
+        this.scheduleTrophyRespawn(prop.kind, TROPHY_FALL_RESPAWN_DELAY);
+        this.emitEvent('trophy_respawn', { x: 0, y: 1.8, z: 0 }, 0.9, {
+          label: '✨ 奖杯掉落，1.5s后重置中央！',
+        });
+        toRemove.push(prop.id);
+        continue;
+      }
+
+      // B. Gather active grabbers & compute coop / tug-of-war state
+      const grabbers: CharacterEntity[] = [];
+      for (const c of this.characters.values()) {
+        if (c.action !== 'dead' && c.grabKind === 'prop' && c.grabTargetId === prop.id) {
+          grabbers.push(c);
+        }
+      }
+      const redGrabbers = grabbers.filter((g) => g.teamId === 0);
+      const blueGrabbers = grabbers.filter((g) => g.teamId === 1);
+      const tugOfWar = redGrabbers.length > 0 && blueGrabbers.length > 0;
+      const coopTeamId: number | null =
+        prop.kind === 'golden_trophy'
+          ? redGrabbers.length >= 2 && blueGrabbers.length === 0
+            ? 0
+            : blueGrabbers.length >= 2 && redGrabbers.length === 0
+              ? 1
+              : null
+          : null;
+
+      let meta = this.trophyLiveMeta.get(prop.id);
+      if (!meta) {
+        meta = { grabberCount: 0, coopTeamId: null, tugOfWar: false, coopEventCd: 0 };
+        this.trophyLiveMeta.set(prop.id, meta);
+      }
+      meta.coopEventCd = Math.max(0, meta.coopEventCd - dt);
+      const enteredCoop = coopTeamId !== null && meta.coopTeamId === null;
+      meta.grabberCount = grabbers.length;
+      meta.coopTeamId = coopTeamId;
+      meta.tugOfWar = tugOfWar;
+
+      // Record attribution for alley-oop thrown pouches / last carriers
+      if (grabbers.length > 0) {
+        let teamMap = this.trophyLastGrabbers.get(prop.id);
+        if (!teamMap) {
+          teamMap = new Map();
+          this.trophyLastGrabbers.set(prop.id, teamMap);
+        }
+        if (redGrabbers.length > 0) {
+          teamMap.set(0, { ids: redGrabbers.map((g) => g.id), timer: 5.0 });
+        }
+        if (blueGrabbers.length > 0) {
+          teamMap.set(1, { ids: blueGrabbers.map((g) => g.id), timer: 5.0 });
+        }
+      }
+
+      if (enteredCoop && meta.coopEventCd <= 0) {
+        meta.coopEventCd = 2.5;
+        this.emitEvent('trophy_coop', { x: pp.x, y: pp.y + 1.0, z: pp.z }, 0.9, {
+          attackerId: grabbers[0]?.id,
+          label: '🤝 合力狂奔!',
+        });
+      }
+
+      // C. Golden Trophy custom weighty drag / coop levitation / real tug-of-war physics!
+      if (prop.kind === 'golden_trophy') {
+        const plv = prop.body.linvel();
+        if (coopTeamId !== null) {
+          // 2+ same-team teammates lift the golden trophy slightly off the ground and sprint fast!
+          prop.body.setLinearDamping(1.65);
+          let avgX = 0;
+          let avgY = 0;
+          let avgZ = 0;
+          let avgFwdX = 0;
+          let avgFwdZ = 0;
+          for (const g of grabbers) {
+            const gp = g.body.translation();
+            const gf = forwardFromYaw(g.yaw);
+            avgX += gp.x;
+            avgY += gp.y;
+            avgZ += gp.z;
+            avgFwdX += gf.x;
+            avgFwdZ += gf.z;
+          }
+          const n = grabbers.length;
+          avgX /= n;
+          avgY /= n;
+          avgZ /= n;
+          const fLen = Math.hypot(avgFwdX, avgFwdZ);
+          const fx = fLen > 0.05 ? avgFwdX / fLen : 0;
+          const fz = fLen > 0.05 ? avgFwdZ / fLen : 0;
+          const desired = { x: avgX + fx * 0.65, y: Math.max(0.76, avgY + 0.16), z: avgZ + fz * 0.65 };
+          prop.body.applyImpulse(
+            {
+              x: clamp((desired.x - pp.x) * 195 - plv.x * 26, -240, 240) * dt,
+              y: clamp((desired.y - pp.y) * 260 - plv.y * 30 + Math.abs(this.getCurrentGravityY()) * GOLDEN_TROPHY_MASS, -220, 420) * dt,
+              z: clamp((desired.z - pp.z) * 195 - plv.z * 26, -240, 240) * dt,
+            },
+            true
+          );
+          // Gently keep teammates clustered alongside the cup so they feel locked in sync!
+          for (const g of grabbers) {
+            const gp = g.body.translation();
+            const dx = pp.x - gp.x;
+            const dz = pp.z - gp.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 1.35) {
+              g.body.applyImpulse({ x: (dx / d) * 65 * dt, y: 0, z: (dz / d) * 65 * dt }, true);
+            }
+          }
+        } else if (grabbers.length === 1) {
+          // Single grabber: heavy ground drag right ahead of them!
+          prop.body.setLinearDamping(4.0);
+          const g = grabbers[0];
+          const gp = g.body.translation();
+          const gf = forwardFromYaw(g.yaw);
+          const desired = { x: gp.x + gf.x * 0.92, y: Math.max(0.46, gp.y - 0.18), z: gp.z + gf.z * 0.92 };
+          const hulkMult = g.hulkTimer > 0 ? 1.28 : 1.0;
+          prop.body.applyImpulse(
+            {
+              x: clamp((desired.x - pp.x) * 125 * hulkMult - plv.x * 20, -165, 165) * dt,
+              y: clamp((desired.y - pp.y) * 90 - plv.y * 14, -90, 140) * dt,
+              z: clamp((desired.z - pp.z) * 125 * hulkMult - plv.z * 20, -165, 165) * dt,
+            },
+            true
+          );
+        } else if (grabbers.length >= 2) {
+          // Multi-team tug-of-war! Each grabber tugs the cup toward their facing/move direction!
+          prop.body.setLinearDamping(3.6);
+          for (const g of grabbers) {
+            const gp = g.body.translation();
+            const gf = forwardFromYaw(g.yaw);
+            const mvLen = Math.hypot(g.input.moveX, g.input.moveZ);
+            const tx = mvLen > 0.15 ? g.input.moveX / mvLen : gf.x;
+            const tz = mvLen > 0.15 ? g.input.moveZ / mvLen : gf.z;
+            const pullStr = (g.hulkTimer > 0 ? 1.3 : 1.0) * (this.activeMutator === 'giant_sumo' ? 1.15 : 1.0);
+            const desiredX = gp.x + tx * 1.05;
+            const desiredZ = gp.z + tz * 1.05;
+            prop.body.applyImpulse(
+              {
+                x: clamp((desiredX - pp.x) * 98 * pullStr, -140, 140) * dt,
+                y: 0,
+                z: clamp((desiredZ - pp.z) * 98 * pullStr, -140, 140) * dt,
+              },
+              true
+            );
+            // Counter-pull on grabber so tug-of-war feels genuinely weighty!
+            const dx = pp.x - gp.x;
+            const dz = pp.z - gp.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 1.2) {
+              g.body.applyImpulse({ x: (dx / d) * 58 * dt, y: 0, z: (dz / d) * 58 * dt }, true);
+            }
+          }
+        } else {
+          prop.body.setLinearDamping(4.4);
+        }
+      }
+
+      // D. Check Scoring inside Red / Blue Team Goal Zones!
+      if (!this.hazardsActive) continue;
+      for (const zone of goalZones) {
+        const dXZ = Math.hypot(pp.x - zone.x, pp.z - zone.z);
+        if (dXZ <= zone.radius + prop.radius * 0.28 && pp.y >= zone.y - 0.65 && pp.y <= zone.y + 3.2) {
+          const points = prop.kind === 'golden_trophy' ? GOLDEN_TROPHY_POINTS : SLACKER_POUCH_POINTS;
+          const teamGrabbers = grabbers.filter((g) => g.teamId === zone.teamId).map((g) => g.id);
+          const recentTeamIds = this.trophyLastGrabbers.get(prop.id)?.get(zone.teamId)?.ids ?? [];
+          const scorerIds = teamGrabbers.length > 0 ? teamGrabbers : recentTeamIds;
+
+          // Release everyone holding this trophy
+          for (const c of grabbers) {
+            this.releaseGrab(c);
+          }
+
+          // Gentle celebratory shockwave pushing opposing defenders away from the goal circle!
+          for (const other of this.characters.values()) {
+            if (other.action === 'dead' || other.teamId === zone.teamId) continue;
+            const op = other.body.translation();
+            const dx = op.x - zone.x;
+            const dz = op.z - zone.z;
+            const d = Math.hypot(dx, dz);
+            if (d < TROPHY_GOAL_SHOCKWAVE_RADIUS) {
+              const safeD = Math.max(0.1, d);
+              const falloff = clamp(1 - d / TROPHY_GOAL_SHOCKWAVE_RADIUS, 0.35, 1);
+              other.body.applyImpulse(
+                {
+                  x: (dx / safeD) * 95 * falloff,
+                  y: 34 * falloff,
+                  z: (dz / safeD) * 95 * falloff,
+                },
+                true
+              );
+            }
+          }
+
+          const scoreLabel =
+            prop.kind === 'golden_trophy' ? '🏆 +2 金杯打卡!' : '🧧 +1 福袋入账!';
+          this.emitEvent('trophy_score', { x: zone.x, y: zone.y + 1.0, z: zone.z }, 1.5, {
+            attackerId: scorerIds[0],
+            tx: zone.teamId, // Encode scoring teamId for red/blue confetti VFX!
+            ty: zone.y + 1.0,
+            tz: points,
+            label: scoreLabel,
+          });
+
+          const respawnDelay =
+            prop.kind === 'golden_trophy'
+              ? this.trophyFrenzyActive || this.goldenOvertime
+                ? 1.4
+                : 1.8
+              : 2.0;
+          this.scheduleTrophyRespawn(prop.kind, respawnDelay);
+          toRemove.push(prop.id);
+          this.onTrophyScored?.(zone.teamId, points, scorerIds, prop.kind);
+          break;
+        }
+      }
+    }
+
+    for (const id of toRemove) {
+      this.removeProp(id);
+      this.trophyLiveMeta.delete(id);
+      this.trophyLastGrabbers.delete(id);
     }
   }
 
@@ -1927,12 +2444,23 @@ export class PhysicsWorld {
       if (c.lastHitTimer === 0) c.lastHitById = null;
     }
 
-    // Dead / respawn loop (autoRespawn is false during Last Stand fighting!)
+    // Dead / respawn loop (autoRespawn is true in lobby & Trophy Heist!)
     if (c.action === 'dead') {
       if (this.autoRespawn) {
         c.respawnTimer -= dt;
         if (c.respawnTimer <= 0) {
-          this.respawnCharacter(c.id);
+          if (this.trophyHeistMode && this.stageMode === 'arena') {
+            const basePos = this.getTeamBaseSpawnPos(c.teamId ?? 0, 0, 1);
+            const facingCenter = Math.atan2(-basePos.x, -basePos.z);
+            this.respawnCharacter(c.id, basePos, facingCenter);
+            c.immuneTimer = this.respawnImmunity;
+            this.emitEvent('wake', basePos, 0.75, {
+              targetId: c.id,
+              label: '🛡️ 满血复活!',
+            });
+          } else {
+            this.respawnCharacter(c.id);
+          }
         }
       }
       return;
@@ -2618,6 +3146,35 @@ export class PhysicsWorld {
         continue;
       }
 
+      // Golden Trophy is super heavy & high-damping — punches barely nudge it instead of punting it!
+      if (prop.kind === 'golden_trophy') {
+        prop.body.applyImpulse(
+          {
+            x: (dx / distXZ) * Math.min(1.8, cfg.impulseMag * 0.015),
+            y: 0,
+            z: (dz / distXZ) * Math.min(1.8, cfg.impulseMag * 0.015),
+          },
+          true
+        );
+        this.emitEvent(cfg.eventKind, pp, 0.5, { attackerId: attacker.id, label: '咚!' });
+        hitSomething = true;
+        continue;
+      }
+
+      if (prop.kind === 'slacker_pouch') {
+        prop.body.applyImpulse(
+          {
+            x: (dx / distXZ) * Math.min(3.4, cfg.impulseMag * 0.03),
+            y: Math.min(1.4, cfg.upImpulse * 0.03),
+            z: (dz / distXZ) * Math.min(3.4, cfg.impulseMag * 0.03),
+          },
+          true
+        );
+        this.emitEvent(cfg.eventKind, pp, 0.65, { attackerId: attacker.id, label: 'BOING!' });
+        hitSomething = true;
+        continue;
+      }
+
       prop.body.applyImpulse(
         {
           x: (dx / distXZ) * Math.min(4.8, cfg.impulseMag * 0.045),
@@ -2652,7 +3209,10 @@ export class PhysicsWorld {
     isSpectator = false
   ): void {
     const tp = target.body.translation();
-    target.hp = Math.max(0, target.hp - hit.damage);
+    const isSpawnProtected = this.trophyHeistMode && target.immuneTimer > 0;
+    if (!isSpawnProtected) {
+      target.hp = Math.max(0, target.hp - hit.damage);
+    }
     target.hurtTimer = 0.42;
     target.hitSquash = 1.0;
 
@@ -2663,10 +3223,17 @@ export class PhysicsWorld {
 
     const isFriendly = attacker ? this.isFriendlyPair(attacker.id, target) : false;
 
+    // Track Trophy Heist carrier interruptions (hitting/breaking/KOing enemy holding trophy or pouch!)
+    const targetGrabbedProp =
+      target.grabKind === 'prop' && target.grabTargetId
+        ? this.props.get(target.grabTargetId)
+        : undefined;
+    const wasCarryingTrophy = Boolean(targetGrabbedProp && isTrophyPropKind(targetGrabbedProp.kind));
+
     // Apply physical knockback + comical tip-over torque!
     // Ice shell grants 0.55x knockback armor (resists being shoved off-map); Hulk buff grants 0.72x!
     const wasFrozen = target.frozenTimer > 0;
-    const resist = wasFrozen ? 0.55 : target.hulkTimer > 0 ? 0.72 : 1.0;
+    const resist = isSpawnProtected ? 0.25 : wasFrozen ? 0.55 : target.hulkTimer > 0 ? 0.72 : 1.0;
     const scaledImp = {
       x: hit.impulse.x * resist,
       y: hit.impulse.y * resist,
@@ -2724,7 +3291,7 @@ export class PhysicsWorld {
     }
 
     // Interrupt target grab on heavy impacts
-    if (
+    const heavyBreaksGrab =
       hit.kind === 'dropkick' ||
       hit.kind === 'headbutt' ||
       hit.kind === 'crit' ||
@@ -2734,9 +3301,16 @@ export class PhysicsWorld {
       hit.kind === 'pan_clang' ||
       hit.kind === 'tomato_smash' ||
       hit.kind === 'taser_zap' ||
-      hit.kind === 'freeze_hit'
-    ) {
+      hit.kind === 'freeze_hit';
+    if (heavyBreaksGrab && !isSpawnProtected) {
       this.releaseGrab(target);
+      if (wasCarryingTrophy && attacker && attacker.id !== target.id && !isFriendly) {
+        this.onStatEvent?.({
+          type: 'carrier_interrupt',
+          attackerId: attacker.id,
+          targetId: target.id,
+        });
+      }
     }
 
     const intensity =
@@ -2778,6 +3352,13 @@ export class PhysicsWorld {
       target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
 
       if (target.dizzy >= MAX_DIZZY) {
+        if (wasCarryingTrophy && attacker && attacker.id !== target.id && !isFriendly && !heavyBreaksGrab) {
+          this.onStatEvent?.({
+            type: 'carrier_interrupt',
+            attackerId: attacker.id,
+            targetId: target.id,
+          });
+        }
         this.triggerKO(target, attacker);
       }
     }
@@ -3265,6 +3846,68 @@ export class PhysicsWorld {
         this.releaseGrab(c);
         return;
       }
+
+      // Golden Trophy: heavy multi-grabber carry! Cannot be lifted overhead or thrown solo.
+      if (prop.kind === 'golden_trophy') {
+        const meta = this.trophyLiveMeta.get(prop.id);
+        const isCoop = Boolean(meta && meta.coopTeamId !== null && meta.coopTeamId === c.teamId);
+        const stamCost = TROPHY_GRAB_STAMINA_COST * (isCoop ? GOLDEN_TROPHY_COOP_STAMINA_MULT : 1.0);
+        const hasStam = this.consumeStamina(c, stamCost * dt);
+        if (!hasStam) {
+          this.releaseGrab(c);
+          return;
+        }
+        const gp = c.body.translation();
+        const pp = prop.body.translation();
+        if (Math.hypot(pp.x - gp.x, pp.y - gp.y, pp.z - gp.z) > 2.85) {
+          this.releaseGrab(c);
+          return;
+        }
+        c.action = 'grab';
+        c.throwCharge = 0;
+        // Actual drag / coop levitation / tug-of-war forces are applied centrally in updateTrophyProps!
+        return;
+      }
+
+      // Slacker Pouch: medium weight, allows overhead charge-throw alley-oop pass!
+      if (prop.kind === 'slacker_pouch') {
+        const hasStam = this.consumeStamina(c, TROPHY_GRAB_STAMINA_COST * 0.85 * dt);
+        if (!hasStam) {
+          this.releaseGrab(c);
+          return;
+        }
+        const holdingPunch = this.isPressed(c, InputFlags.PUNCH);
+        if (holdingPunch) {
+          c.action = 'lift';
+          c.throwCharge = Math.min(1, c.throwCharge + dt / THROW_CHARGE_MAX);
+          this.applyOverheadLiftForce(c, prop.body, dt, SLACKER_POUCH_MASS / CHAR_MASS);
+        } else if (c.action === 'lift' && this.justReleased(c, InputFlags.PUNCH)) {
+          this.executeThrow(c);
+          return;
+        } else {
+          c.action = 'grab';
+          c.throwCharge = 0;
+          const gp = c.body.translation();
+          const pp = prop.body.translation();
+          if (Math.hypot(pp.x - gp.x, pp.y - gp.y, pp.z - gp.z) > 2.8) {
+            this.releaseGrab(c);
+            return;
+          }
+          const fwd = forwardFromYaw(c.yaw);
+          const desired = { x: gp.x + fwd.x * 0.88, y: gp.y + 0.16, z: gp.z + fwd.z * 0.88 };
+          const plv = prop.body.linvel();
+          prop.body.applyImpulse(
+            {
+              x: ((desired.x - pp.x) * 44 - plv.x * 7.5) * dt,
+              y: ((desired.y - pp.y) * 44 - plv.y * 7.5) * dt,
+              z: ((desired.z - pp.z) * 44 - plv.z * 7.5) * dt,
+            },
+            true
+          );
+        }
+        return;
+      }
+
       const holdingPunch = this.isPressed(c, InputFlags.PUNCH);
       if (holdingPunch) {
         c.action = 'lift';
@@ -3342,6 +3985,42 @@ export class PhysicsWorld {
     if (nearAnchor && this.blackHoleMap.isDangerActive()) {
       this.acquireAnchorGrab(c, nearAnchor, pos);
       return;
+    }
+
+    // Priority 1.8: Trophy Heist! Prefer grabbing golden_trophy / slacker_pouch over weapons & teammates
+    // so running up beside a teammate hauling a golden cup smoothly engages COOP LIFT!
+    if (this.trophyHeistMode) {
+      let bestTrophy: PropEntity | null = null;
+      let bestTrophyDist = Infinity;
+      for (const prop of this.props.values()) {
+        if (!isTrophyPropKind(prop.kind)) continue;
+        const pp = prop.body.translation();
+        const dist = Math.hypot(pp.x - pos.x, pp.y - pos.y, pp.z - pos.z);
+        if (dist <= GRAB_RANGE + prop.radius * 0.82 && dist < bestTrophyDist) {
+          bestTrophyDist = dist;
+          bestTrophy = prop;
+        }
+      }
+      if (bestTrophy) {
+        c.grabKind = 'prop';
+        c.grabTargetId = bestTrophy.id;
+        c.action = 'grab';
+        c.throwCharge = 0;
+        const isGold = bestTrophy.kind === 'golden_trophy';
+        const jointParams = RAPIER.JointData.spring(
+          isGold ? 0.96 : 0.86,
+          isGold ? 28.0 : 22.0,
+          isGold ? 6.0 : 4.0,
+          { x: 0, y: 0.12, z: 0.35 },
+          { x: 0, y: 0, z: 0 }
+        );
+        c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, bestTrophy.body, true);
+        this.emitEvent('grab', bestTrophy.body.translation(), 0.72, {
+          attackerId: c.id,
+          label: isGold ? '🏆 抓住金杯!' : '🧧 抓起福袋!',
+        });
+        return;
+      }
     }
 
     // Priority 2: Equip nearby wacky weapon (unless a KO'd enemy is right under our nose!)
@@ -3517,6 +4196,12 @@ export class PhysicsWorld {
 
     if (c.grabKind === 'prop' && c.grabTargetId) {
       const prop = this.props.get(c.grabTargetId);
+      // Heavy golden trophy can never be thrown solo!
+      if (prop?.kind === 'golden_trophy') {
+        c.throwCharge = 0;
+        c.action = 'grab';
+        return;
+      }
       this.releaseGrab(c);
       if (prop) {
         const cp = c.body.translation();
@@ -3525,14 +4210,22 @@ export class PhysicsWorld {
           { x: cp.x + fwd.x * safeDist, y: cp.y + 0.72, z: cp.z + fwd.z * safeDist },
           true
         );
-        const speed = lerp(9.5, 16.5, charge) * hulkMult;
-        const up = lerp(3.2, 6.0, charge);
+        const speed = lerp(prop.kind === 'slacker_pouch' ? 8.8 : 9.5, prop.kind === 'slacker_pouch' ? 14.8 : 16.5, charge) * hulkMult;
+        const up = lerp(prop.kind === 'slacker_pouch' ? 3.8 : 3.2, prop.kind === 'slacker_pouch' ? 6.8 : 6.0, charge);
         prop.body.setLinvel({ x: fwd.x * speed, y: up, z: fwd.z * speed }, true);
         prop.thrownById = c.id;
-        prop.thrownTimer = 2.0;
+        prop.thrownTimer = prop.kind === 'slacker_pouch' ? 0 : 2.0;
+        if (prop.kind === 'slacker_pouch' && c.teamId !== null) {
+          let tm = this.trophyLastGrabbers.get(prop.id);
+          if (!tm) {
+            tm = new Map();
+            this.trophyLastGrabbers.set(prop.id, tm);
+          }
+          tm.set(c.teamId, { ids: [c.id], timer: 5.0 });
+        }
         this.emitEvent('throw', prop.body.translation(), 0.9, {
           attackerId: c.id,
-          label: '丢!',
+          label: prop.kind === 'slacker_pouch' ? '🧧 抛传!' : '丢!',
         });
       }
     }
@@ -3551,8 +4244,19 @@ export class PhysicsWorld {
       c.stamina > 0.5 &&
       c.action !== 'lift';
 
+    const grabbedProp =
+      c.grabKind === 'prop' && c.grabTargetId ? this.props.get(c.grabTargetId) : undefined;
+    const isCoopTrophy = Boolean(
+      grabbedProp?.kind === 'golden_trophy' &&
+        this.trophyLiveMeta.get(grabbedProp.id)?.coopTeamId === c.teamId &&
+        c.teamId !== null
+    );
+
     if (wantsSprint && c.grounded) {
-      this.consumeStamina(c, SPRINT_STAMINA_COST * dt);
+      this.consumeStamina(
+        c,
+        SPRINT_STAMINA_COST * (isCoopTrophy ? GOLDEN_TROPHY_COOP_STAMINA_MULT : 1.0) * dt
+      );
     }
 
     const heldProp = c.heldWeaponId ? this.props.get(c.heldWeaponId) : undefined;
@@ -3562,8 +4266,18 @@ export class PhysicsWorld {
     const espressoSpeedMult =
       this.activeMutator === 'infinite_espresso' ? INFINITE_ESPRESSO_SPEED_MULT : 1.0;
 
-    const carrySlowdown =
-      (c.action === 'lift' ? 0.62 : c.grabKind === 'character' ? 0.72 : 1.0) * weaponSpeedMult;
+    let grabCarrySpeed = 1.0;
+    if (grabbedProp?.kind === 'golden_trophy') {
+      grabCarrySpeed = isCoopTrophy ? GOLDEN_TROPHY_COOP_SPEED_MULT : GOLDEN_TROPHY_SOLO_SPEED_MULT;
+    } else if (grabbedProp?.kind === 'slacker_pouch') {
+      grabCarrySpeed = SLACKER_POUCH_SPEED_MULT;
+    } else if (c.action === 'lift') {
+      grabCarrySpeed = 0.62;
+    } else if (c.grabKind === 'character') {
+      grabCarrySpeed = 0.72;
+    }
+
+    const carrySlowdown = grabCarrySpeed * weaponSpeedMult;
 
     const maxSpeed =
       (wantsSprint ? SPRINT_SPEED : WALK_SPEED) * carrySlowdown * hulkSpeedMult * espressoSpeedMult;
@@ -3804,6 +4518,23 @@ export class PhysicsWorld {
         z: c.ledgePoint.z - tz * 0.28,
       };
       stiffness = 135;
+    } else if (c.grabKind === 'prop' && c.grabTargetId && isTrophyPropKind(this.props.get(c.grabTargetId)?.kind ?? '')) {
+      // Both plush paws hug/lift the giant golden trophy or slacker pouch together!
+      const trophy = this.props.get(c.grabTargetId)!;
+      const tp = trophy.body.translation();
+      const left = leftFromYaw(c.yaw);
+      const sideOff = trophy.kind === 'golden_trophy' ? 0.36 : 0.24;
+      worldTargetL = {
+        x: tp.x + left.x * sideOff,
+        y: tp.y + (c.action === 'lift' ? 0.1 : 0.08),
+        z: tp.z + left.z * sideOff,
+      };
+      worldTargetR = {
+        x: tp.x - left.x * sideOff,
+        y: tp.y + (c.action === 'lift' ? 0.1 : 0.08),
+        z: tp.z - left.z * sideOff,
+      };
+      stiffness = 132;
     } else if (c.heldWeaponId) {
       // Authentic 1-Handed vs 2-Handed Weapon Grip Posture!
       const weapon = this.props.get(c.heldWeaponId);
@@ -3905,6 +4636,13 @@ export class PhysicsWorld {
       const rh = c.rightHand.translation();
       const heldProp = c.heldWeaponId ? this.props.get(c.heldWeaponId) : undefined;
       const heldWeaponKind = heldProp && isWeaponKind(heldProp.kind) ? heldProp.kind : null;
+      const grabbedProp =
+        c.grabKind === 'prop' && c.grabTargetId ? this.props.get(c.grabTargetId) : undefined;
+      const coopCarry = Boolean(
+        grabbedProp?.kind === 'golden_trophy' &&
+          this.trophyLiveMeta.get(grabbedProp.id)?.coopTeamId === c.teamId &&
+          c.teamId !== null
+      );
 
       list.push({
         id: c.id,
@@ -3948,6 +4686,8 @@ export class PhysicsWorld {
         bodyScale: round3((c.hulkTimer > 0 ? HULK_SCALE : 1.0) * this.getMutatorBodyScale()),
         headScale: this.getMutatorHeadScale(),
         plungerVictimId: c.plungerVictimId,
+        respawnTimer: c.action === 'dead' && this.autoRespawn ? Math.max(0, round3(c.respawnTimer)) : undefined,
+        coopCarry: coopCarry || undefined,
       });
     }
     return list;
@@ -3985,6 +4725,13 @@ export class PhysicsWorld {
       }
       if (prop.kind === 'airdrop_crate') {
         snap.balloonActive = prop.balloonActive;
+      }
+      if (isTrophyPropKind(prop.kind)) {
+        const meta = this.trophyLiveMeta.get(prop.id);
+        snap.grabberCount = meta?.grabberCount ?? 0;
+        snap.coopTeamId = meta?.coopTeamId ?? null;
+        snap.tugOfWar = Boolean(meta?.tugOfWar);
+        snap.points = prop.kind === 'golden_trophy' ? GOLDEN_TROPHY_POINTS : SLACKER_POUCH_POINTS;
       }
       list.push(snap);
     }

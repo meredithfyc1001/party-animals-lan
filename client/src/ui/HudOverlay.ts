@@ -4,13 +4,16 @@ import {
   BLACK_HOLE_ANCHOR_POSITIONS,
   TEAM_META,
   WEAPON_SPECS,
+  isTrophyPropKind,
 } from '@shared/constants';
 import type {
   CharacterSnapshot,
   ControlScheme,
+  GameMode,
   MapDynamicSnapshot,
   MapId,
   MatchPhase,
+  TrophyGoalZoneSnapshot,
   WeaponKind,
 } from '@shared/protocol';
 import type { InterpolatedCharacter, InterpolatedProp } from '../net/NetClient';
@@ -110,6 +113,8 @@ export class HudOverlay {
   private weaponPromptEl: HTMLDivElement;
   private koPromptEl: HTMLDivElement;
   private anchorPromptEl: HTMLDivElement;
+  private trophyPromptEl: HTMLDivElement;
+  private goalGuideEl: HTMLDivElement;
   private projVec = new THREE.Vector3();
 
   private controlsBarCollapsed = false;
@@ -138,6 +143,16 @@ export class HudOverlay {
     this.anchorPromptEl.className = 'proximity-prompt proximity-prompt--anchor';
     this.anchorPromptEl.style.display = 'none';
     this.worldOverlay.appendChild(this.anchorPromptEl);
+
+    this.trophyPromptEl = document.createElement('div');
+    this.trophyPromptEl.className = 'proximity-prompt proximity-prompt--trophy';
+    this.trophyPromptEl.style.display = 'none';
+    this.worldOverlay.appendChild(this.trophyPromptEl);
+
+    this.goalGuideEl = document.createElement('div');
+    this.goalGuideEl.className = 'trophy-goal-guide';
+    this.goalGuideEl.style.display = 'none';
+    this.worldOverlay.appendChild(this.goalGuideEl);
 
     this.renderGuide('mouse-keyboard');
     this.renderMuteState(Boolean(callbacks.initialMuted));
@@ -245,7 +260,9 @@ export class HudOverlay {
     self: CharacterSnapshot | null,
     scheme: ControlScheme,
     phase: MatchPhase,
-    mapState?: MapDynamicSnapshot
+    mapState?: MapDynamicSnapshot,
+    gameMode?: GameMode,
+    props?: InterpolatedProp[]
   ): void {
     if (phase !== this.lastTrackedPhase) {
       if (phase === 'fighting') {
@@ -257,6 +274,10 @@ export class HudOverlay {
       this.lastTrackedPhase = phase;
     }
 
+    const isTrophyHeist = gameMode === 'trophy_heist';
+    const isRespawningTrophy =
+      isTrophyHeist && phase === 'fighting' && Boolean(self && self.action === 'dead');
+
     const showVitals =
       Boolean(self) &&
       (phase === 'round_intro' || phase === 'fighting' || phase === 'podium_brawl') &&
@@ -265,6 +286,13 @@ export class HudOverlay {
     this.inMatchHudActive = showVitals;
     this.hudBottom.classList.toggle('hidden', !showVitals);
     this.syncQuickControlsVisibility();
+
+    if (isRespawningTrophy && self) {
+      const rem = (self.respawnTimer ?? 3.0).toFixed(1);
+      this.contextBanner.textContent = `⏳ 阵亡啦！${rem}s 后在己方基地满血复活（带 2s 复活保护）`;
+      this.contextBanner.classList.remove('hidden', 'is-gentle');
+      return;
+    }
 
     if (!self || !showVitals) {
       this.contextBanner.classList.add('hidden');
@@ -330,11 +358,31 @@ export class HudOverlay {
       const dropKey = scheme === 'mouse-keyboard' ? '轻点右键丢弃' : '轻点I丢弃';
       const ammoStr = spec.category === 'ranged' || spec.category === 'melee' ? ` (余${self.heldWeaponAmmo})` : '';
       prompt = `${spec.emoji} 手持【${spec.name}】${ammoStr} · ${useKey} · ${throwKey} · ${dropKey}`;
+    } else if (self.grabKind === 'prop' && self.grabTargetId && isTrophyHeist) {
+      const grabbed = props?.find((p) => p.id === self.grabTargetId);
+      const myTeamName = self.teamId === 1 ? '🔵蓝队打卡圈' : '🔴红队打卡圈';
+      if (grabbed?.kind === 'golden_trophy') {
+        if (self.coopCarry) {
+          prompt = `🤝 合力狂奔中！(0.92x 移速 · 体力消耗减半) 快冲向【${myTeamName}】+2 分！`;
+        } else if (grabbed.tugOfWar) {
+          prompt = `💪 红蓝拔河角力中！快叫队友飞踢/头槌打松敌军！`;
+        } else {
+          prompt = `🏆 独自拖金杯 (0.48x 慢速)！呼唤队友按住 [${grabKey}] 合力狂奔 → 送回【${myTeamName}】`;
+        }
+      } else if (grabbed?.kind === 'slacker_pouch') {
+        prompt = `🧧 搬运福袋 (+1分)！送回【${myTeamName}】，按住 [${grabKey}]+长按 [${punchKey}] 可抛传！`;
+      } else {
+        const key = scheme === 'mouse-keyboard' ? '长按左键' : '长按 J';
+        prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
+      }
     } else if (self.grabKind === 'character' || self.grabKind === 'prop') {
       const key = scheme === 'mouse-keyboard' ? '长按左键' : '长按 J';
       prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
     } else if (self.immuneTimer > 0) {
-      prompt = `🛡️ 苏醒免晕保护 (${self.immuneTimer.toFixed(1)}s)`;
+      prompt = `🛡️ 复活无敌保护 (${self.immuneTimer.toFixed(1)}s)`;
+    } else if (phase === 'round_intro' && isTrophyHeist) {
+      isGentle = true;
+      prompt = `🏆 抢杯贴士：按住 [${grabKey}] 搬运金杯(+2)或福袋(+1)，2名同队队友同抓金杯触发【合力狂奔】！`;
     } else if (phase === 'round_intro') {
       isGentle = true;
       prompt = `💡 新手贴士：先用 [${punchKey}] 打晕对手，再按住 [${grabKey}] 抓起 + 长按 [${punchKey}] 扔下悬崖！`;
@@ -363,8 +411,11 @@ export class HudOverlay {
     vh: number,
     hideAll = false,
     mapId?: MapId,
-    mapState?: MapDynamicSnapshot
+    mapState?: MapDynamicSnapshot,
+    trophyGoalZones?: TrophyGoalZoneSnapshot[],
+    charactersForCheck?: InterpolatedCharacter[]
   ): void {
+    void charactersForCheck;
     const aliveAwake =
       !hideAll &&
       Boolean(selfChar) &&
@@ -372,6 +423,35 @@ export class HudOverlay {
       selfChar!.snap.action !== 'ko' &&
       selfChar!.snap.action !== 'frozen' &&
       selfChar!.snap.action !== 'tased';
+
+    // -1. Trophy Heist Home-Goal Floating Arrow Guide when carrying a Trophy or Pouch!
+    const carryingTrophy =
+      aliveAwake &&
+      selfChar &&
+      selfChar.snap.grabKind === 'prop' &&
+      selfChar.snap.grabTargetId &&
+      props.some((p) => p.id === selfChar.snap.grabTargetId && isTrophyPropKind(p.kind));
+    if (carryingTrophy && selfChar && trophyGoalZones && trophyGoalZones.length === 2) {
+      const myTeam = selfChar.snap.teamId === 1 ? 1 : 0;
+      const myGoal = trophyGoalZones.find((z) => z.teamId === myTeam);
+      if (myGoal) {
+        this.projVec.set(myGoal.x, myGoal.y + 1.95, myGoal.z).project(camera);
+        if (this.projVec.z <= 1) {
+          const sx = Math.max(85, Math.min(vw - 85, (this.projVec.x * 0.5 + 0.5) * vw));
+          const sy = Math.max(92, Math.min(vh - 92, (-this.projVec.y * 0.5 + 0.5) * vh));
+          this.goalGuideEl.style.display = 'block';
+          this.goalGuideEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+          this.goalGuideEl.classList.toggle('is-red', myTeam === 0);
+          this.goalGuideEl.classList.toggle('is-blue', myTeam === 1);
+          this.goalGuideEl.textContent =
+            myTeam === 0 ? '⬇ 送进红队打卡圈！' : '⬇ 送进蓝队打卡圈！';
+        } else {
+          this.goalGuideEl.style.display = 'none';
+        }
+      }
+    } else {
+      this.goalGuideEl.style.display = 'none';
+    }
 
     // 0. Black Hole Anchor Pillar 3D Proximity Bubble during warning & pulling!
     const bhPhase = mapState?.blackHole?.phase;
@@ -420,11 +500,54 @@ export class HudOverlay {
     if (!canInteract || !selfChar) {
       this.weaponPromptEl.style.display = 'none';
       this.koPromptEl.style.display = 'none';
+      this.trophyPromptEl.style.display = 'none';
       return;
     }
 
     const grabKey = scheme === 'mouse-keyboard' ? '右键' : 'I';
     const punchKey = scheme === 'mouse-keyboard' ? '左键' : 'J';
+
+    // 0.5. Closest Golden Trophy / Slacker Pouch interaction prompt!
+    let bestTrophy: InterpolatedProp | null = null;
+    let bestTrophyDist = 3.8;
+    for (const prop of props) {
+      if (!isTrophyPropKind(prop.kind)) continue;
+      const d = Math.hypot(prop.pos.x - selfChar.pos.x, prop.pos.z - selfChar.pos.z);
+      if (d < bestTrophyDist) {
+        bestTrophyDist = d;
+        bestTrophy = prop;
+      }
+    }
+    if (bestTrophy) {
+      this.projVec.set(bestTrophy.pos.x, bestTrophy.pos.y + 1.25, bestTrophy.pos.z).project(camera);
+      if (this.projVec.z <= 1) {
+        const sx = (this.projVec.x * 0.5 + 0.5) * vw;
+        const sy = (-this.projVec.y * 0.5 + 0.5) * vh;
+        const isGold = bestTrophy.kind === 'golden_trophy';
+        const allyDragging =
+          isGold &&
+          characters.some(
+            (c) =>
+              c.id !== selfChar.id &&
+              c.snap.teamId === selfChar.snap.teamId &&
+              c.snap.grabKind === 'prop' &&
+              c.snap.grabTargetId === bestTrophy!.id
+          );
+        this.trophyPromptEl.style.display = 'flex';
+        this.trophyPromptEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+        this.trophyPromptEl.classList.toggle('in-range', bestTrophyDist <= 2.1);
+        this.trophyPromptEl.classList.toggle('is-coop', allyDragging);
+        this.trophyPromptEl.innerHTML = allyDragging
+          ? `🤝 按住 <kbd>${grabKey}</kbd> 合力抬杯狂奔！`
+          : isGold
+            ? `按住 <kbd>右键 / I</kbd> 搬运金杯 (+2分 · 双人合力飞快!)`
+            : `按住 <kbd>右键 / I</kbd> 搬运福袋 (+1分 · 可抛传!)`;
+      } else {
+        this.trophyPromptEl.style.display = 'none';
+      }
+    } else {
+      this.trophyPromptEl.style.display = 'none';
+    }
 
     // 1. Closest pickupable ground weapon
     let bestWeapon: InterpolatedProp | null = null;
@@ -497,7 +620,8 @@ export class HudOverlay {
     vw: number,
     vh: number,
     hideAll = false,
-    matchPointIds?: Set<string>
+    matchPointIds?: Set<string>,
+    props?: InterpolatedProp[]
   ): void {
     const activeIds = new Set<string>();
 
@@ -566,6 +690,20 @@ export class HudOverlay {
       } else if (ch.snap.grabKind === 'anchor') {
         tag.chip.style.display = 'block';
         tag.chip.textContent = '⛓️ 抱柱求生';
+      } else if (ch.snap.coopCarry) {
+        tag.chip.style.display = 'block';
+        tag.chip.textContent = '🤝 合力狂奔!';
+      } else if (ch.snap.grabKind === 'prop' && ch.snap.grabTargetId && props) {
+        const gp = props.find((p) => p.id === ch.snap.grabTargetId);
+        if (gp?.kind === 'golden_trophy') {
+          tag.chip.style.display = 'block';
+          tag.chip.textContent = '🏆 搬金杯';
+        } else if (gp?.kind === 'slacker_pouch') {
+          tag.chip.style.display = 'block';
+          tag.chip.textContent = '🧧 搬福袋';
+        } else {
+          tag.chip.style.display = 'none';
+        }
       } else if (ch.snap.heldWeaponKind) {
         const spec = WEAPON_SPECS[ch.snap.heldWeaponKind];
         tag.chip.style.display = 'block';

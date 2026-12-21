@@ -289,7 +289,26 @@ async function startClient(): Promise<void> {
       phase === 'podium_photo' ? 0 : effects.hitstopTimer > 0 ? rawDt * 0.12 : rawDt;
 
     if (phase !== 'podium_photo') {
-      arena.update(timeSec, worldDt, worldState?.mapState);
+      const myChar = worldState?.characters.find((c) => c.id === net.playerId);
+      const highlightGoalTeam =
+        worldState?.gameMode === 'trophy_heist' &&
+        myChar &&
+        myChar.snap.grabKind === 'prop' &&
+        myChar.snap.grabTargetId &&
+        worldState.props.some(
+          (p) =>
+            p.id === myChar.snap.grabTargetId &&
+            (p.kind === 'golden_trophy' || p.kind === 'slacker_pouch')
+        )
+          ? myChar.snap.teamId
+          : null;
+      arena.update(
+        timeSec,
+        worldDt,
+        worldState?.mapState,
+        worldState?.gameMode === 'trophy_heist' ? worldState.trophyGoalZones : undefined,
+        highlightGoalTeam
+      );
     }
 
     if (worldState) {
@@ -362,6 +381,9 @@ async function startClient(): Promise<void> {
             fuseRatio: prop.fuseRatio,
             balloonActive: prop.balloonActive,
             held: Boolean(prop.heldById),
+            coopTeamId: prop.coopTeamId,
+            tugOfWar: prop.tugOfWar,
+            grabberCount: prop.grabberCount,
           },
           timeSec
         );
@@ -374,8 +396,10 @@ async function startClient(): Promise<void> {
         }
       }
 
-      // Determine input suppression & Spectator Revenge mode
-      const isSpectating = phase === 'fighting' && Boolean(selfChar && selfChar.snap.action === 'dead');
+      // Determine input suppression & Spectator Revenge mode (never spectate in Trophy Heist — 3s auto-respawn!)
+      const isTrophyHeist = worldState.gameMode === 'trophy_heist';
+      const isSpectating =
+        !isTrophyHeist && phase === 'fighting' && Boolean(selfChar && selfChar.snap.action === 'dead');
       const specCooldown = (net.playerId ? worldState.spectatorCooldowns[net.playerId] : 0) ?? 0;
 
       input.inputSuppressed = phase === 'lobby' || phase === 'round_intro' || phase === 'podium_photo';
@@ -457,7 +481,14 @@ async function startClient(): Promise<void> {
       camera.lookAt(camTarget);
 
       const { bossIds } = lobbyUi.getMatchPointBossInfo(net.roomState);
-      hud.updateSelfVitals(selfChar?.snap ?? null, currentScheme, phase, worldState.mapState);
+      hud.updateSelfVitals(
+        selfChar?.snap ?? null,
+        currentScheme,
+        phase,
+        worldState.mapState,
+        worldState.gameMode,
+        worldState.props
+      );
       hud.updateWorldTags(
         worldState.characters,
         net.playerId,
@@ -465,7 +496,8 @@ async function startClient(): Promise<void> {
         window.innerWidth,
         window.innerHeight,
         phase === 'lobby' || phase === 'podium_photo',
-        phase === 'round_intro' || phase === 'fighting' || phase === 'round_end' ? bossIds : undefined
+        phase === 'round_intro' || phase === 'fighting' || phase === 'round_end' ? bossIds : undefined,
+        worldState.props
       );
       hud.updateProximityPrompts(
         selfChar,
@@ -477,7 +509,8 @@ async function startClient(): Promise<void> {
         window.innerHeight,
         phase === 'lobby' || phase === 'podium_photo' || isSpectating,
         worldState.mapId,
-        worldState.mapState
+        worldState.mapState,
+        worldState.gameMode === 'trophy_heist' ? worldState.trophyGoalZones : undefined
       );
       lobbyUi.updateLivePhaseHud(
         phase,
@@ -488,7 +521,8 @@ async function startClient(): Promise<void> {
         specCooldown,
         worldState.overtimeActive,
         worldState.mapState,
-        worldState.activeMutator
+        worldState.activeMutator,
+        worldState.goldenOvertime
       );
     }
 

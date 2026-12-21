@@ -2,8 +2,9 @@ import {
   BLACK_HOLE_ANCHOR_POSITIONS,
   PODIUM_BLOCKS,
   WEAPON_SPECS,
+  isTrophyPropKind,
 } from '../shared/constants.js';
-import { InputFlags, type MatchPhase } from '../shared/protocol.js';
+import { InputFlags, type GameMode, type MatchPhase } from '../shared/protocol.js';
 import type { CharacterEntity, PhysicsWorld, PropEntity } from './PhysicsWorld.js';
 import { isWeaponKind } from './WeaponSystem.js';
 
@@ -61,11 +62,13 @@ export class BotController {
     return this.brains.has(id);
   }
 
-  update(world: PhysicsWorld, dt: number, phase: MatchPhase): void {
+  update(world: PhysicsWorld, dt: number, phase: MatchPhase, mode: GameMode = 'ffa'): void {
     if (world.frozen || world.inputLocked) return;
 
     const all = world.getAllCharacters();
     const isPodium = world.getStageMode() === 'podium';
+    const isTrophyHeist = mode === 'trophy_heist' && !isPodium && world.trophyHeistMode;
+    const goalZones = isTrophyHeist ? world.getTrophyGoalZones() : [];
     const mapId = world.getMapId();
     const { hx: stageHX, hz: stageHZ } = world.getActiveStageBounds();
     const allProps = world.getAllProps();
@@ -307,8 +310,12 @@ export class BotController {
         continue;
       }
 
-      const margin = isPodium ? 0.95 : 1.45;
-      if (Math.abs(pos.x) > stageHX - margin || Math.abs(pos.z) > stageHZ - margin) {
+      const isCarryingTrophy =
+        isTrophyHeist &&
+        bot.grabKind === 'prop' &&
+        Boolean(bot.grabTargetId && allProps.find((p) => p.id === bot.grabTargetId && isTrophyPropKind(p.kind)));
+      const margin = isPodium ? 0.95 : isCarryingTrophy ? 0.45 : 1.45;
+      if (!isCarryingTrophy && (Math.abs(pos.x) > stageHX - margin || Math.abs(pos.z) > stageHZ - margin)) {
         const toCenterLen = Math.max(0.01, Math.hypot(pos.x, pos.z));
         moveX = -pos.x / toCenterLen;
         moveZ = -pos.z / toCenterLen;
@@ -393,6 +400,217 @@ export class BotController {
             world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
             continue;
           }
+        }
+      }
+
+      // 5.9. Special Trophy Heist AI: Coop Trophy Lifting, Scoring Dash & Dropkick Hijacking!
+      if (isTrophyHeist && phase === 'fighting' && goalZones.length === 2) {
+        const myTeam: 0 | 1 = bot.teamId === 1 ? 1 : 0;
+        const myGoal = goalZones.find((z) => z.teamId === myTeam) ?? goalZones[0];
+        const trophies = allProps.filter((p) => isTrophyPropKind(p.kind));
+
+        // A. Already carrying a Golden Trophy or Slacker Pouch -> haul it straight home to MY GOAL!
+        if (bot.grabKind === 'prop' && bot.grabTargetId) {
+          const carried = allProps.find((p) => p.id === bot.grabTargetId);
+          if (carried && isTrophyPropKind(carried.kind)) {
+            const dx = myGoal.x - pos.x;
+            const dz = myGoal.z - pos.z;
+            const distGoal = Math.hypot(dx, dz);
+            const dirX = distGoal > 0.05 ? dx / distGoal : myTeam === 0 ? -1 : 1;
+            const dirZ = distGoal > 0.05 ? dz / distGoal : 0;
+            moveX = dirX;
+            moveZ = dirZ;
+            aimYaw = Math.atan2(dirX, dirZ);
+            useAimYaw = true;
+            flags |= InputFlags.GRAB;
+
+            const meta = world.getTrophyMeta(carried.id);
+            const isCoop = meta?.coopTeamId === myTeam;
+            if (bot.stamina > (isCoop ? 12 : 28)) {
+              flags |= InputFlags.SPRINT;
+            }
+            // Jump cleanly over ice crack gap on Broken Ice when heading home!
+            if (
+              mapId === 'broken_ice' &&
+              bot.grounded &&
+              brain.jumpCooldown <= 0 &&
+              Math.abs(pos.x) > 2.7 &&
+              Math.abs(pos.x) < 3.6
+            ) {
+              flags |= InputFlags.JUMP;
+              brain.jumpCooldown = 1.0;
+            }
+            // Slacker Pouch trick-shot lob straight into goal circle from medium range!
+            if (
+              carried.kind === 'slacker_pouch' &&
+              distGoal > 2.4 &&
+              distGoal < 4.4 &&
+              bot.action !== 'lift'
+            ) {
+              flags |= InputFlags.PUNCH;
+            } else if (carried.kind === 'slacker_pouch' && bot.action === 'lift' && bot.throwCharge > 0.55) {
+              flags &= ~InputFlags.PUNCH;
+            }
+            if (mapId === 'office_desk') {
+              const av = world.officeDeskMap.getAvoidanceVector(pos.x, pos.z);
+              moveX += av.x * 0.55;
+              moveZ += av.z * 0.55;
+            }
+            world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+            continue;
+          }
+        }
+
+        // Map trophy grabbers
+        const trophyGrabbersMap = new Map<string, CharacterEntity[]>();
+        for (const t of trophies) {
+          trophyGrabbersMap.set(
+            t.id,
+            all.filter((c) => c.action !== 'dead' && c.grabKind === 'prop' && c.grabTargetId === t.id)
+          );
+        }
+
+        // B. Prioritize rushing to COOP-LIFT a teammate's solo Golden Trophy!
+        let coopTarget: PropEntity | null = null;
+        let coopDist = Infinity;
+        for (const t of trophies) {
+          if (t.kind !== 'golden_trophy') continue;
+          const grabbers = trophyGrabbersMap.get(t.id) ?? [];
+          const allyGrabbers = grabbers.filter((g) => g.teamId === myTeam);
+          if (allyGrabbers.length === 1) {
+            const tp = t.body.translation();
+            const myDist = Math.hypot(tp.x - pos.x, tp.z - pos.z);
+            // Check if I'm the closest free teammate!
+            const closerAllyExists = all.some((other) => {
+              if (
+                other.id === bot.id ||
+                other.action === 'dead' ||
+                other.teamId !== myTeam ||
+                other.grabKind === 'prop' ||
+                !other.isBot
+              ) {
+                return false;
+              }
+              const op = other.body.translation();
+              return Math.hypot(tp.x - op.x, tp.z - op.z) < myDist - 0.35;
+            });
+            if (!closerAllyExists && myDist < coopDist) {
+              coopDist = myDist;
+              coopTarget = t;
+            }
+          }
+        }
+
+        if (coopTarget && bot.stamina > 18) {
+          const tp = coopTarget.body.translation();
+          const dx = tp.x - pos.x;
+          const dz = tp.z - pos.z;
+          const d = Math.max(0.01, Math.hypot(dx, dz));
+          moveX = dx / d;
+          moveZ = dz / d;
+          aimYaw = Math.atan2(moveX, moveZ);
+          useAimYaw = true;
+          if (d <= 1.85) {
+            flags |= InputFlags.GRAB;
+          } else if (bot.stamina > 24) {
+            flags |= InputFlags.SPRINT;
+          }
+          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 2.7 && Math.abs(pos.x) < 3.6) {
+            flags |= InputFlags.JUMP;
+            brain.jumpCooldown = 1.0;
+          }
+          world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+          continue;
+        }
+
+        // C. Intercept an enemy carrying a Golden Trophy or Slacker Pouch with flying Dropkick / Headbutt!
+        let enemyCarrier: CharacterEntity | null = null;
+        let carrierDist = Infinity;
+        for (const t of trophies) {
+          const grabbers = trophyGrabbersMap.get(t.id) ?? [];
+          for (const g of grabbers) {
+            if (g.teamId !== myTeam && g.action !== 'dead') {
+              const gp = g.body.translation();
+              const d = Math.hypot(gp.x - pos.x, gp.z - pos.z);
+              if (d < carrierDist) {
+                carrierDist = d;
+                enemyCarrier = g;
+              }
+            }
+          }
+        }
+
+        if (enemyCarrier) {
+          const ep = enemyCarrier.body.translation();
+          const dx = ep.x - pos.x;
+          const dz = ep.z - pos.z;
+          const dist = Math.max(0.01, Math.hypot(dx, dz));
+          const dirX = dx / dist;
+          const dirZ = dz / dist;
+          moveX = dirX;
+          moveZ = dirZ;
+          aimYaw = Math.atan2(dirX, dirZ);
+          useAimYaw = true;
+
+          if (dist > 2.3 && dist < 4.4 && bot.grounded && bot.stamina > 30 && brain.attackCooldown <= 0) {
+            flags |= InputFlags.SPRINT | InputFlags.KICK;
+            brain.attackCooldown = 1.35;
+          } else if (dist <= 1.72 && brain.attackCooldown <= 0) {
+            const r = Math.random();
+            flags |= r < 0.48 ? InputFlags.HEADBUTT : r < 0.8 ? InputFlags.PUNCH : InputFlags.KICK;
+            brain.attackCooldown = 0.55;
+          } else if (dist > 1.8 && bot.stamina > 28) {
+            flags |= InputFlags.SPRINT;
+          }
+          if (mapId === 'office_desk') {
+            const av = world.officeDeskMap.getAvoidanceVector(pos.x, pos.z);
+            moveX += av.x * 0.5;
+            moveZ += av.z * 0.5;
+          }
+          world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+          continue;
+        }
+
+        // D. Rush toward the best available loose trophy/pouch (preferring Golden Trophy worth +2!)
+        let bestLoose: PropEntity | null = null;
+        let bestScore = Infinity;
+        for (const t of trophies) {
+          const grabbers = trophyGrabbersMap.get(t.id) ?? [];
+          const allyGrabbers = grabbers.filter((g) => g.teamId === myTeam);
+          if (t.kind === 'slacker_pouch' && allyGrabbers.length >= 1) continue;
+          const tp = t.body.translation();
+          const d = Math.hypot(tp.x - pos.x, tp.z - pos.z);
+          const score = d + (t.kind === 'slacker_pouch' ? 1.5 : 0);
+          if (score < bestScore) {
+            bestScore = score;
+            bestLoose = t;
+          }
+        }
+        if (bestLoose && bot.stamina > 20) {
+          const tp = bestLoose.body.translation();
+          const dx = tp.x - pos.x;
+          const dz = tp.z - pos.z;
+          const d = Math.max(0.01, Math.hypot(dx, dz));
+          moveX = dx / d;
+          moveZ = dz / d;
+          aimYaw = Math.atan2(moveX, moveZ);
+          useAimYaw = true;
+          if (d <= 1.82) {
+            flags |= InputFlags.GRAB;
+          } else if (bot.stamina > 28) {
+            flags |= InputFlags.SPRINT;
+          }
+          if (mapId === 'broken_ice' && bot.grounded && brain.jumpCooldown <= 0 && Math.abs(pos.x) > 2.7 && Math.abs(pos.x) < 3.6) {
+            flags |= InputFlags.JUMP;
+            brain.jumpCooldown = 1.0;
+          }
+          if (mapId === 'office_desk') {
+            const av = world.officeDeskMap.getAvoidanceVector(pos.x, pos.z);
+            moveX += av.x * 0.55;
+            moveZ += av.z * 0.55;
+          }
+          world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+          continue;
         }
       }
 

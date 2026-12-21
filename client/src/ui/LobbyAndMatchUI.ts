@@ -4,7 +4,9 @@ import {
   MIN_ROOM_PLAYERS,
   MUTATOR_BY_ID,
   SPECTATOR_THROW_COOLDOWN,
+  SURVIVAL_CROWN_OPTIONS,
   TEAM_META,
+  TROPHY_SCORE_OPTIONS,
 } from '@shared/constants';
 import {
   COSMETIC_BY_ID,
@@ -108,6 +110,7 @@ export class LobbyAndMatchUI {
   private rosterList = document.getElementById('roster-list')!;
   private hostTagMode = document.getElementById('host-tag-mode')!;
   private modeSelector = document.getElementById('mode-selector')!;
+  private targetScoreLabel = document.getElementById('target-score-label')!;
   private crownSelector = document.getElementById('crown-selector')!;
   private btnChaosToggle = document.getElementById('btn-chaos-toggle') as HTMLButtonElement;
   private mapSelector = document.getElementById('map-selector')!;
@@ -741,6 +744,7 @@ export class LobbyAndMatchUI {
 
   private renderLobby(room: RoomStateSnapshot, localPlayerId: string | null): void {
     const isHost = room.hostId === localPlayerId;
+    const isTrophyHeist = room.mode === 'trophy_heist';
     const isTeamMode = room.mode !== 'ffa';
     const teamCount = room.mode === 'team_2v2v2' ? 3 : isTeamMode ? 2 : 0;
 
@@ -750,6 +754,13 @@ export class LobbyAndMatchUI {
     const botCount = room.members.filter((m) => m.isBot).length;
     this.btnRemBot.disabled = botCount === 0;
     this.teamFfTip.classList.toggle('hidden', !isTeamMode);
+    if (isTrophyHeist) {
+      this.teamFfTip.innerHTML =
+        '🏆 <strong>金杯争夺战：红队 vs 蓝队</strong> · 3秒基地复活 · 双人合力抬金杯飞快！点击队员色标可换队';
+    } else if (isTeamMode) {
+      this.teamFfTip.innerHTML =
+        '⚠️ 小队模式保留<strong>友军真实物理碰撞与误伤</strong>！点击队员色标可切换队伍';
+    }
     this.hostTagMode.textContent = isHost ? '你是房主' : '房主配置中';
 
     for (const btn of Array.from(this.modeSelector.querySelectorAll<HTMLButtonElement>('[data-mode]'))) {
@@ -757,10 +768,17 @@ export class LobbyAndMatchUI {
       btn.disabled = !isHost;
     }
 
-    for (const btn of Array.from(this.crownSelector.querySelectorAll<HTMLButtonElement>('[data-crowns]'))) {
-      btn.classList.toggle('active', Number(btn.dataset.crowns) === room.crownsToWin);
+    // Dynamically switch target selector between Crowns (2/3/4/5) and Trophy Points (4/6/8/10)!
+    this.targetScoreLabel.textContent = isTrophyHeist ? '🏆 夺冠目标积分' : '👑 夺冠所需皇冠数';
+    const scoreOpts = isTrophyHeist ? TROPHY_SCORE_OPTIONS : SURVIVAL_CROWN_OPTIONS;
+    const crownBtns = Array.from(this.crownSelector.querySelectorAll<HTMLButtonElement>('[data-crowns]'));
+    crownBtns.forEach((btn, idx) => {
+      const val = scoreOpts[idx] ?? scoreOpts[scoreOpts.length - 1];
+      btn.dataset.crowns = String(val);
+      btn.textContent = isTrophyHeist ? `🏆 ${val} 分` : `👑 ${val} 颗`;
+      btn.classList.toggle('active', val === room.crownsToWin);
       btn.disabled = !isHost;
-    }
+    });
 
     const chaosOn = Boolean(room.chaosEnabled);
     this.btnChaosToggle.classList.toggle('active', chaosOn);
@@ -855,7 +873,9 @@ export class LobbyAndMatchUI {
         ? `🚀 开始派对！(${room.members.length} 只猛兽)`
         : '至少需要 2 只猛兽才能开局';
       this.lobbyHint.textContent = canStart
-        ? `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
+        ? isTrophyHeist
+          ? `红蓝抢杯对决！率先达成 ${room.crownsToWin} 分或 150 秒高分夺冠（双人合力抬大金杯飞快！），赛后领奖台互殴拍照！`
+          : `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
         : '点击上方「+ 添加 AI 猛兽」或邀请同事加入局域网房间！';
     } else {
       const me = room.members.find((m) => m.id === localPlayerId);
@@ -871,7 +891,7 @@ export class LobbyAndMatchUI {
   } {
     const bossIds = new Set<string>();
     const bossNames: string[] = [];
-    if (!room || room.crownsToWin < 2) return { bossIds, bossNames };
+    if (!room || room.crownsToWin < 2 || room.mode === 'trophy_heist') return { bossIds, bossNames };
     const threshold = room.crownsToWin - 1;
 
     if (room.mode !== 'ffa') {
@@ -898,7 +918,48 @@ export class LobbyAndMatchUI {
     return { bossIds, bossNames };
   }
 
-  renderScoreboard(room: RoomStateSnapshot, localPlayerId: string | null, liveTimer: number): void {
+  renderScoreboard(
+    room: RoomStateSnapshot,
+    localPlayerId: string | null,
+    liveTimer: number,
+    liveGoldenOt = false
+  ): void {
+    if (room.mode === 'trophy_heist') {
+      const redScore = room.teamScores.find((t) => t.teamId === 0)?.crowns ?? 0;
+      const blueScore = room.teamScores.find((t) => t.teamId === 1)?.crowns ?? 0;
+      const isGoldenOt = liveGoldenOt || Boolean(room.goldenOvertime);
+      const isFrenzy = room.phase === 'fighting' && !isGoldenOt && liveTimer <= 35.05;
+      const secTotal = Math.max(0, Math.ceil(liveTimer));
+      const mm = String(Math.floor(secTotal / 60)).padStart(2, '0');
+      const ss = String(secTotal % 60).padStart(2, '0');
+      const centerText =
+        room.phase === 'podium_brawl'
+          ? `📸 ${Math.max(1, Math.ceil(liveTimer))}s`
+          : isGoldenOt
+            ? '⚡ 黄金加时!'
+            : room.phase === 'fighting'
+              ? `${isFrenzy ? '🔥 ' : '⏱️ '}${mm}:${ss}`
+              : '🏆 金杯争夺战';
+
+      const parts: string[] = [
+        `
+        <div class="trophy-score-strip">
+          <div class="trophy-team-box is-red">🔴 红队 <span class="trophy-score-num">${redScore}/${room.crownsToWin}</span> 🏆</div>
+          <div class="trophy-timer-pill ${isGoldenOt ? 'is-golden-ot' : isFrenzy ? 'is-frenzy' : ''}">${centerText}</div>
+          <div class="trophy-team-box is-blue">🏆 <span class="trophy-score-num">${blueScore}/${room.crownsToWin}</span> 蓝队 🔵</div>
+        </div>
+      `,
+      ];
+      const mut = room.activeMutator && room.activeMutator !== 'none' ? MUTATOR_BY_ID[room.activeMutator] : null;
+      if (mut && (room.phase === 'round_intro' || room.phase === 'fighting' || room.phase === 'round_end')) {
+        parts.push(
+          `<div class="score-mutator-pill" style="--mut-color:${mut.color}" title="${mut.bannerDesc}">${mut.emoji} ${mut.name}</div>`
+        );
+      }
+      this.scoreboardBar.innerHTML = parts.join('');
+      return;
+    }
+
     const isOvertime = room.phase === 'fighting' && liveTimer <= 30.05;
     const timeText =
       room.phase === 'fighting'
@@ -962,14 +1023,16 @@ export class LobbyAndMatchUI {
     spectatorCooldown: number,
     overtimeActive = false,
     mapState?: MapDynamicSnapshot,
-    liveMutator?: MutatorId
+    liveMutator?: MutatorId,
+    liveGoldenOt = false
   ): void {
     if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
-      this.renderScoreboard(room, localPlayerId, phaseTimer);
+      this.renderScoreboard(room, localPlayerId, phaseTimer, liveGoldenOt);
     }
 
     const activeMutId: MutatorId = liveMutator ?? room?.activeMutator ?? 'none';
     const activeMut = activeMutId !== 'none' ? MUTATOR_BY_ID[activeMutId] : null;
+    const isTrophyHeist = room?.mode === 'trophy_heist';
 
     const { bossNames } = this.getMatchPointBossInfo(room);
     let sub = '';
@@ -979,21 +1042,37 @@ export class LobbyAndMatchUI {
     let podiumMode = false;
     let bossAlert = false;
     let overtimeMode = false;
+    let goldenOtMode = false;
     let blackHoleMode = false;
 
     if (phase === 'round_intro') {
       const sec = Math.ceil(phaseTimer);
-      if (bossNames.length > 0) {
+      if (isTrophyHeist) {
+        sub = '🏆 红蓝抢杯对决 · 双人合力抬金杯飞快！';
+        main = sec >= 1 ? String(Math.min(3, sec)) : '抢杯!';
+      } else if (bossNames.length > 0) {
         bossAlert = true;
         sub = `🎯 赛点大魔王【${bossNames.join(' / ')}】差 1 冠夺冠！全员集火围殴阻止！`;
+        main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
       } else {
         sub = `第 ${room?.roundNumber ?? 1} 回合 · 生存淘汰赛`;
+        main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
       }
-      main = sec >= 1 ? String(Math.min(3, sec)) : 'FIGHT!';
       if (activeMut) {
         mutatorLine = `🎲 胡闹词条 ${activeMut.title} · ${activeMut.bannerDesc}`;
       }
-    } else if (phase === 'fighting' && phaseTimer > 88.8) {
+    } else if (isTrophyHeist && phase === 'fighting' && phaseTimer > 148.2 && !liveGoldenOt) {
+      sub = '把 🏆巨型金杯(+2分) / 🧧摸鱼福袋(+1分) 搬进自家打卡圈！';
+      main = '抢杯!';
+      if (activeMut) {
+        mutatorLine = `🎲 ${activeMut.title} · ${activeMut.shortDesc}`;
+      }
+    } else if (isTrophyHeist && phase === 'fighting' && liveGoldenOt) {
+      goldenOtMode = true;
+      compact = true;
+      sub = '双方平分！不设上限 · 哪队先再得任意分数立刻绝杀！';
+      main = '⚡ 黄金加时 · 突然死亡！';
+    } else if (!isTrophyHeist && phase === 'fighting' && phaseTimer > 88.8) {
       if (bossNames.length > 0) {
         bossAlert = true;
         sub = `🎯 围殴【${bossNames.join(' / ')}】！别让赛点大魔王拿冠！`;
@@ -1010,13 +1089,24 @@ export class LobbyAndMatchUI {
       const remain = Math.max(0.1, (1 - mapState.blackHole.phaseProgress) * 3.2);
       sub = `⚠️ 深空反应堆奇点启动 · ${remain.toFixed(1)}s 后爆发强引力！`;
       main = '🌀 黑洞引力预警！快按住 [右键 / I] 抱紧四周铁链柱！';
-    } else if (phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
+    } else if (
+      isTrophyHeist &&
+      phase === 'fighting' &&
+      !liveGoldenOt &&
+      (overtimeActive || phaseTimer <= 35.0) &&
+      phaseTimer > 30.2
+    ) {
+      overtimeMode = true;
+      compact = true;
+      sub = '最后 35 秒狂暴冲刺！中央同时存在 2 座巨型金杯！';
+      main = '🔥 加班狂暴冲刺！中央双金杯空降！';
+    } else if (!isTrophyHeist && phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
       overtimeMode = true;
       compact = true;
       sub = '最后 30 秒 · 炸弹咸鱼空投狂飙 · 机关全开加速决胜！';
       main = '🔥 加班狂暴时刻！';
     } else if (phase === 'round_end' && room?.roundWinnerText) {
-      sub = '回合结算';
+      sub = isTrophyHeist ? '比赛结束' : '回合结算';
       main = room.roundWinnerText;
       compact = true;
     } else if (phase === 'podium_brawl') {
@@ -1031,6 +1121,7 @@ export class LobbyAndMatchUI {
       this.matchBanner.classList.toggle('compact', compact);
       this.matchBanner.classList.toggle('podium-mode', podiumMode);
       this.matchBanner.classList.toggle('overtime-mode', overtimeMode);
+      this.matchBanner.classList.toggle('golden-ot-mode', goldenOtMode);
       this.matchBanner.classList.toggle('blackhole-mode', blackHoleMode);
       this.matchBannerSub.classList.toggle('boss-alert', bossAlert);
       this.matchBannerSub.textContent = sub;
@@ -1050,7 +1141,7 @@ export class LobbyAndMatchUI {
       }
     } else {
       this.matchBanner.classList.add('hidden');
-      this.matchBanner.classList.remove('overtime-mode', 'blackhole-mode');
+      this.matchBanner.classList.remove('overtime-mode', 'golden-ot-mode', 'blackhole-mode');
       this.matchBannerSub.classList.remove('boss-alert');
       this.matchBannerMutator.classList.add('hidden');
       this.lastBannerText = '';

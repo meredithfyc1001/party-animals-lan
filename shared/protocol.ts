@@ -25,7 +25,7 @@ export type ActionState =
 
 export type GrabKind = 'none' | 'character' | 'ledge' | 'prop' | 'weapon' | 'anchor';
 
-export type GameMode = 'ffa' | 'team_2v2' | 'team_2v2v2' | 'team_4v4';
+export type GameMode = 'ffa' | 'team_2v2' | 'team_2v2v2' | 'team_4v4' | 'trophy_heist';
 
 export type MapId = 'cliffside' | 'broken_ice' | 'office_desk' | 'black_hole';
 
@@ -60,7 +60,13 @@ export type WeaponKind =
   | 'bomb'
   | 'americano';
 
-export type PropKind = 'crate' | 'ball' | 'airdrop_crate' | WeaponKind;
+export type PropKind =
+  | 'crate'
+  | 'ball'
+  | 'airdrop_crate'
+  | 'golden_trophy'
+  | 'slacker_pouch'
+  | WeaponKind;
 
 export interface Vec3 {
   x: number;
@@ -250,6 +256,10 @@ export interface CharacterSnapshot {
   bodyScale: number;
   headScale: number;
   plungerVictimId: string | null;
+  /** Trophy Heist: remaining respawn countdown when eliminated */
+  respawnTimer?: number;
+  /** Trophy Heist: true when cooperatively lifting a golden trophy with teammate(s) */
+  coopCarry?: boolean;
 }
 
 export interface PropSnapshot {
@@ -274,6 +284,22 @@ export interface PropSnapshot {
   balloonActive?: boolean;
   /** True for two-handed heavy weapons */
   twoHanded?: boolean;
+  /** Trophy Heist: live grabber count for cooperative lift / tug-of-war */
+  grabberCount?: number;
+  /** Trophy Heist: team ID currently achieving >=2 same-team coop lift on a golden trophy */
+  coopTeamId?: number | null;
+  /** Trophy Heist: true when red and blue teams simultaneously contest this trophy */
+  tugOfWar?: boolean;
+  /** Trophy Heist: point value when delivered to a goal zone */
+  points?: number;
+}
+
+export interface TrophyGoalZoneSnapshot {
+  teamId: 0 | 1;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
 }
 
 export interface IceFloeSnapshot {
@@ -392,7 +418,11 @@ export type CombatEventKind =
   | 'black_hole_warning'
   | 'black_hole_pull'
   | 'black_hole_swallow'
-  | 'black_hole_collapse';
+  | 'black_hole_collapse'
+  | 'trophy_score'
+  | 'trophy_respawn'
+  | 'trophy_coop'
+  | 'golden_overtime';
 
 export interface CombatEvent {
   id: number;
@@ -463,6 +493,7 @@ export interface RoomStateSnapshot {
   phaseTimer: number;
   roundWinnerText: string | null;
   championText: string | null;
+  goldenOvertime?: boolean;
   members: RoomMemberInfo[];
   teamScores: TeamScoreInfo[];
   podiumOrder: string[];
@@ -492,7 +523,10 @@ export interface SnapshotPacket {
   serverTime: number;
   phase: MatchPhase;
   phaseTimer: number;
+  gameMode?: GameMode;
   overtimeActive?: boolean;
+  goldenOvertime?: boolean;
+  trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator?: MutatorId;
   mapId: MapId;
   mapState?: MapDynamicSnapshot;

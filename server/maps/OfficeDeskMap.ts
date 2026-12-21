@@ -337,11 +337,13 @@ export class OfficeDeskMap {
         if (along < 0.5 || along > 18.0) continue;
         const perp = Math.abs(-rx * windDirZ + rz * windDirX);
         if (perp <= 1.85 + along * 0.34) {
+          const trophyResist =
+            p.kind === 'golden_trophy' ? 0.22 : p.kind === 'slacker_pouch' ? 0.5 : 1.0;
           p.body.applyImpulse(
             {
-              x: windDirX * 7.5 * this.fanStrength * dt,
-              y: 0.6 * dt,
-              z: windDirZ * 7.5 * this.fanStrength * dt,
+              x: windDirX * 7.5 * this.fanStrength * trophyResist * dt,
+              y: 0.6 * trophyResist * dt,
+              z: windDirZ * 7.5 * this.fanStrength * trophyResist * dt,
             },
             true
           );

@@ -329,6 +329,30 @@ export class SoundSynth {
         this.playPop(now, 180, 64, 0.32, 'triangle', 0.26);
         this.playPop(now + 0.08, 523, 784, 0.22, 'sine', 0.16);
         break;
+      case 'trophy_score':
+        // Celebratory jackpot ding + fanfare chord + crowd cheer!
+        this.playPop(now, 587, 587, 0.11, 'triangle', 0.26);
+        this.playPop(now + 0.07, 784, 784, 0.11, 'triangle', 0.26);
+        this.playPop(now + 0.14, 1046, 1046, 0.14, 'triangle', 0.28);
+        this.playPop(now + 0.22, 1318, 1318, 0.38, 'sine', 0.26);
+        this.playCheer(now + 0.1, 1.05, 0.22);
+        break;
+      case 'trophy_coop':
+        // Upbeat teamwork power-up chime!
+        this.playPop(now, 523, 659, 0.09, 'triangle', 0.2);
+        this.playPop(now + 0.075, 659, 988, 0.14, 'triangle', 0.22);
+        break;
+      case 'trophy_respawn':
+        // Magical golden sparkle chime!
+        this.playPop(now, 784, 1174, 0.13, 'sine', 0.18);
+        this.playPop(now + 0.08, 1046, 1568, 0.18, 'sine', 0.16);
+        break;
+      case 'golden_overtime':
+        // Electrifying Golden Overtime sudden-death horn!
+        this.playPop(now, 392, 587, 0.16, 'sawtooth', 0.26);
+        this.playPop(now + 0.16, 587, 880, 0.18, 'sawtooth', 0.28);
+        this.playPop(now + 0.32, 880, 1174, 0.38, 'triangle', 0.3);
+        break;
     }
   }
 

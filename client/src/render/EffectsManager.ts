@@ -126,9 +126,39 @@ export class EffectsManager {
       return;
     }
 
-    if (evt.kind === 'overtime') {
+    if (evt.kind === 'overtime' || evt.kind === 'golden_overtime') {
       this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
-      this.shakeAmount = Math.min(0.6, this.shakeAmount + 0.32);
+      if (evt.kind === 'golden_overtime') {
+        this.spawnPuffs(pos, 14, this.puffMatVoid, 1.85);
+      }
+      this.shakeAmount = Math.min(0.65, this.shakeAmount + 0.36);
+      return;
+    }
+
+    if (evt.kind === 'trophy_score') {
+      const teamColor = evt.tx === 1 ? '#35A7FF' : '#FF4D5E';
+      this.spawnTeamConfetti(pos, teamColor, 34);
+      this.spawnPuffs(pos, 16, this.puffMatGold, 1.9);
+      this.shakeAmount = Math.min(0.7, this.shakeAmount + 0.32);
+      if (evt.label) {
+        this.spawnBubble(pos, evt.label, 'bubble-crit', 1.45, 0.95);
+      }
+      return;
+    }
+
+    if (evt.kind === 'trophy_coop') {
+      this.spawnPuffs(pos, 10, this.puffMatGold, 1.25);
+      if (evt.label) {
+        this.spawnBubble(pos, evt.label, 'bubble-crit', 1.15, 0.85);
+      }
+      return;
+    }
+
+    if (evt.kind === 'trophy_respawn') {
+      this.spawnPuffs(pos, 12, this.puffMatGold, 1.4);
+      if (evt.label) {
+        this.spawnBubble(pos, evt.label, 'bubble-whiff', 1.1, 0.8);
+      }
       return;
     }
 
@@ -265,6 +295,36 @@ export class EffectsManager {
         age: 0,
         life: 0.65 + Math.random() * 0.35,
         startScale: 1.0,
+      });
+    }
+  }
+
+  private spawnTeamConfetti(origin: THREE.Vector3, teamColor: string, count: number): void {
+    const palette = [teamColor, '#FFE066', '#FFFFFF', teamColor];
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: palette[i % palette.length],
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(this.paperGeo, mat);
+      mesh.position.copy(origin);
+      const theta = Math.random() * Math.PI * 2;
+      const radial = 2.0 + Math.random() * 4.8;
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(
+          Math.cos(theta) * radial,
+          4.5 + Math.random() * 5.2,
+          Math.sin(theta) * radial
+        ),
+        rotVel: new THREE.Vector3(Math.random() * 14, Math.random() * 14, Math.random() * 14),
+        gravity: 9.0,
+        age: 0,
+        life: 0.95 + Math.random() * 0.55,
+        startScale: 1.35,
       });
     }
   }

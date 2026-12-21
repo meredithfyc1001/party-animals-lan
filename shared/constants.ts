@@ -605,6 +605,38 @@ export const ALL_WEAPON_KINDS: WeaponSpec['kind'][] = [
   'americano',
 ];
 
+// =========================================================================
+// Feature E: Trophy Heist (摸鱼金杯争夺战) Team Objective Mode
+// =========================================================================
+export const SURVIVAL_CROWN_OPTIONS = [2, 3, 4, 5] as const;
+export const TROPHY_SCORE_OPTIONS = [4, 6, 8, 10] as const;
+export const DEFAULT_TROPHY_TARGET_SCORE = 6;
+export const TROPHY_HEIST_TIME_LIMIT = 150.0;
+export const TROPHY_FRENZY_REMAINING_THRESHOLD = 35.0; // Final 35s: double golden trophies!
+export const TROPHY_RESPAWN_DELAY = 3.0;
+export const TROPHY_SPAWN_IMMUNITY = 2.0;
+export const TROPHY_FALL_RESPAWN_DELAY = 1.5;
+
+export const TROPHY_GOAL_RADIUS = 1.68;
+export const GOLDEN_TROPHY_RADIUS = 0.54;
+export const GOLDEN_TROPHY_POINTS = 2;
+export const GOLDEN_TROPHY_MASS = 9.0;
+export const GOLDEN_TROPHY_SOLO_SPEED_MULT = 0.48;
+export const GOLDEN_TROPHY_COOP_SPEED_MULT = 0.92;
+export const GOLDEN_TROPHY_COOP_STAMINA_MULT = 0.5;
+
+export const SLACKER_POUCH_RADIUS = 0.42;
+export const SLACKER_POUCH_POINTS = 1;
+export const SLACKER_POUCH_MASS = 2.4;
+export const SLACKER_POUCH_SPEED_MULT = 0.78;
+
+export const TROPHY_GRAB_STAMINA_COST = 7.5;
+export const TROPHY_GOAL_SHOCKWAVE_RADIUS = 3.4;
+
+export function isTrophyPropKind(kind: string): kind is 'golden_trophy' | 'slacker_pouch' {
+  return kind === 'golden_trophy' || kind === 'slacker_pouch';
+}
+
 // Three-tier Podium Stage Geometry (shared between Rapier3D physics & Three.js visuals)
 export const PODIUM_STAGE_HALF_X = 6.2;
 export const PODIUM_STAGE_HALF_Z = 4.2;
