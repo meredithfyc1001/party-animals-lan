@@ -48,6 +48,11 @@ export interface InterpolatedProp {
   coopTeamId?: number | null;
   tugOfWar?: boolean;
   points?: number;
+  warnX?: number;
+  warnZ?: number;
+  warnProgress?: number;
+  warnRadius?: number;
+  isGoldenBomb?: boolean;
 }
 
 export interface InterpolatedWorld {
@@ -61,6 +66,7 @@ export interface InterpolatedWorld {
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;
+  spectatorStatus: Record<string, { hits: number; goldenReady: boolean }>;
   characters: InterpolatedCharacter[];
   props: InterpolatedProp[];
 }
@@ -282,6 +288,11 @@ export class NetClient {
         coopTeamId: pb.coopTeamId,
         tugOfWar: pb.tugOfWar,
         points: pb.points,
+        warnX: pb.warnX,
+        warnZ: pb.warnZ,
+        warnProgress: pb.warnProgress,
+        warnRadius: pb.warnRadius,
+        isGoldenBomb: pb.isGoldenBomb,
       };
     });
 
@@ -377,6 +388,7 @@ export class NetClient {
       mapId: newer.packet.mapId,
       mapState,
       spectatorCooldowns: newer.packet.spectatorCooldowns ?? {},
+      spectatorStatus: newer.packet.spectatorStatus ?? {},
       characters,
       props,
     };

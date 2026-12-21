@@ -47,8 +47,8 @@
           <span class="help-mode-badge" id="help-mode-badge">当前：键鼠标准模式</span>
         </div>
         <div class="help-grid" id="help-grid"></div>
-        <div class="help-tip">
-          💡 <strong>连招技巧：</strong>打晕对手（头冒金星）→ 按住抓取靠近 → 长按攻击举过头顶蓄力 → 松开扔下悬崖！掉下悬崖时按住抓取扒边，连按 <code>Space</code> 翻身上岸！
+        <div class="help-tip" id="help-tip">
+          💡 <strong>连招技巧：</strong>轻点左键快拳、<strong>长按左键蓄力破防重勾拳</strong>；抓住清醒对手可轻点左键捣拳或按 Q <strong>过肩背摔</strong>；掉下悬崖时按住右键扒边，<strong>连点左键</strong>安静翻身上岸！
         </div>
       </div>
 
@@ -102,8 +102,11 @@
       <div class="spectator-hud hidden" id="spectator-hud">
         <div class="glass-card spectator-card">
           <div class="spectator-head">
-            <span class="spectator-title">👻 场外复仇视角 · 瞄准场内点击左键或按 Space 扔道具干扰存活者！</span>
-            <span class="spectator-cd-badge" id="spec-cd-badge">✅ 已就绪</span>
+            <span class="spectator-title">👻 场外复仇视角 · 瞄准场内点击左键扔道具干扰存活者！（命中 +5🍪，连中3发解锁🌟黄金巨弹）</span>
+            <div class="spectator-badges">
+              <span class="spectator-streak-badge" id="spec-streak-badge">🎯 狙击充能 0/3</span>
+              <span class="spectator-cd-badge" id="spec-cd-badge">✅ 已就绪</span>
+            </div>
           </div>
           <div class="spec-items-row">
             <button class="spec-item-btn active" data-item="banana">
@@ -260,8 +263,8 @@
                 <div class="onboarding-step-card">
                   <span class="onboarding-step-num">③</span>
                   <div class="onboarding-step-text">
-                    <div class="onboarding-step-title">🧗 掉下边缘按住右键扒边 + 狂按空格爬回场内</div>
-                    <div class="onboarding-step-sub">悬崖边绝地求生，反杀逆转夺冠</div>
+                    <div class="onboarding-step-title" id="onboarding-step3-title">🧗 掉下边缘按住右键扒边 + 狂点左键爬回场内</div>
+                    <div class="onboarding-step-sub">悬崖边静音求生，上岸瞬间按 Q/左键还可反扑撞人</div>
                   </div>
                 </div>
               </div>

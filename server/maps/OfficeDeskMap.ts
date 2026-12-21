@@ -210,6 +210,41 @@ export class OfficeDeskMap {
     return this.deskBody;
   }
 
+  /** Returns active coffee puddle containing (x, z), if any (used for Taser water/coffee conduction) */
+  isInActiveCoffeePuddle(x: number, z: number, pad = 0.25): { x: number; z: number; radius: number } | null {
+    for (const p of this.coffeePuddles) {
+      if (p.state !== 'active') continue;
+      if (Math.hypot(x - p.x, z - p.z) <= p.radius + pad) {
+        return { x: p.x, z: p.z, radius: p.radius };
+      }
+    }
+    return null;
+  }
+
+  /** Checks whether a forward ray (e.g. Taser beam) passes over an active coffee puddle */
+  findCoffeePuddleAlongRay(
+    origin: Vec3,
+    dirX: number,
+    dirZ: number,
+    maxDist: number
+  ): { x: number; z: number; radius: number } | null {
+    let best: { x: number; z: number; radius: number } | null = null;
+    let bestAlong = Infinity;
+    for (const p of this.coffeePuddles) {
+      if (p.state !== 'active') continue;
+      const dx = p.x - origin.x;
+      const dz = p.z - origin.z;
+      const along = dx * dirX + dz * dirZ;
+      if (along < 0.2 || along > maxDist + p.radius) continue;
+      const perp = Math.abs(-dx * dirZ + dz * dirX);
+      if (perp <= p.radius + 0.35 && along < bestAlong) {
+        bestAlong = along;
+        best = { x: p.x, z: p.z, radius: p.radius };
+      }
+    }
+    return best;
+  }
+
   step(
     dt: number,
     hazardsActive: boolean,
@@ -225,7 +260,8 @@ export class OfficeDeskMap {
       label: string,
       breaksGrab: boolean
     ) => void,
-    overtimeActive = false
+    overtimeActive = false,
+    onCoffeeThaw?: (target: CharacterEntity) => void
   ): void {
     const charList = Array.from(characters);
     const propList = Array.from(props);
@@ -326,24 +362,30 @@ export class OfficeDeskMap {
         }
       }
 
-      // Also blow dynamic loose props & weapons across the desk!
+      // Also blow dynamic loose props, weapons & airborne projectiles across the desk!
       for (const p of propList) {
         if (p.heldById || p.kind === 'airdrop_crate') continue;
         const pp = p.body.translation();
-        if (pp.y < -0.5 || pp.y > 4.5) continue;
+        if (pp.y < -0.5 || pp.y > 7.5) continue;
         const rx = pp.x - fanOriginX;
         const rz = pp.z - fanOriginZ;
         const along = rx * windDirX + rz * windDirZ;
-        if (along < 0.5 || along > 18.0) continue;
+        if (along < 0.5 || along > 18.5) continue;
         const perp = Math.abs(-rx * windDirZ + rz * windDirX);
-        if (perp <= 1.85 + along * 0.34) {
+        if (perp <= 2.0 + along * 0.36) {
+          const isTrophy = p.kind === 'golden_trophy' || p.kind === 'slacker_pouch';
           const trophyResist =
             p.kind === 'golden_trophy' ? 0.22 : p.kind === 'slacker_pouch' ? 0.5 : 1.0;
+          const isAirborneProj =
+            !isTrophy && (pp.y > 0.55 || p.thrownTimer > 0 || p.isSpectatorProp);
+          // Strong aerodynamic deflection on flying bombs, bananas, salted fish & thrown weapons!
+          const windMag = isAirborneProj ? 16.5 : 8.5;
+          const upLift = isAirborneProj ? 1.8 : 0.6;
           p.body.applyImpulse(
             {
-              x: windDirX * 7.5 * this.fanStrength * trophyResist * dt,
-              y: 0.6 * trophyResist * dt,
-              z: windDirZ * 7.5 * this.fanStrength * trophyResist * dt,
+              x: windDirX * windMag * this.fanStrength * trophyResist * dt,
+              y: upLift * this.fanStrength * trophyResist * dt,
+              z: windDirZ * windMag * this.fanStrength * trophyResist * dt,
             },
             true
           );
@@ -391,6 +433,12 @@ export class OfficeDeskMap {
           const dz = cp.z - p.z;
           const dist = Math.hypot(dx, dz);
           if (dist < p.radius + 0.15) {
+            if (c.frozenTimer > 0 && onCoffeeThaw) {
+              // Hot coffee instantly thaws frozen ice-cube characters with scald immunity!
+              this.scaldCooldowns.set(c.id, 1.25);
+              onCoffeeThaw(c);
+              continue;
+            }
             this.scaldCooldowns.set(c.id, 0.7);
             const nx = dist > 0.05 ? dx / dist : Math.cos(Math.random() * Math.PI * 2);
             const nz = dist > 0.05 ? dz / dist : Math.sin(Math.random() * Math.PI * 2);

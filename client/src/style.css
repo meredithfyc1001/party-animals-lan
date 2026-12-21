@@ -253,7 +253,7 @@ body,
   position: fixed;
   top: 60px;
   right: 14px;
-  width: 344px;
+  width: min(416px, calc(100vw - 28px));
   padding: 10px 12px;
   border-radius: 18px;
   z-index: 47;
@@ -591,6 +591,31 @@ body,
   font-size: 13px;
   font-weight: 800;
   color: #ffe699;
+}
+
+.spectator-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.spectator-streak-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffe699;
+  border: 1.5px solid rgba(255, 224, 102, 0.45);
+  white-space: nowrap;
+}
+
+.spectator-streak-badge.golden-ready {
+  background: linear-gradient(135deg, #ffd23f 0%, #ff9f1c 100%);
+  color: #361e00;
+  border-color: #fff6c2;
+  box-shadow: 0 0 14px rgba(255, 210, 63, 0.72);
 }
 
 .spectator-cd-badge {

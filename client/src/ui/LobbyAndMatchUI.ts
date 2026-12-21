@@ -124,6 +124,7 @@ export class LobbyAndMatchUI {
   private matchBannerMutator = document.getElementById('match-banner-mutator')!;
 
   private spectatorHud = document.getElementById('spectator-hud')!;
+  private specStreakBadge = document.getElementById('spec-streak-badge');
   private specCdBadge = document.getElementById('spec-cd-badge')!;
   private specCdFill = document.getElementById('spec-cd-fill')!;
   private specItemButtons = Array.from(
@@ -1024,7 +1025,8 @@ export class LobbyAndMatchUI {
     overtimeActive = false,
     mapState?: MapDynamicSnapshot,
     liveMutator?: MutatorId,
-    liveGoldenOt = false
+    liveGoldenOt = false,
+    spectatorStatus?: { hits: number; goldenReady: boolean }
   ): void {
     if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
       this.renderScoreboard(room, localPlayerId, phaseTimer, liveGoldenOt);
@@ -1150,6 +1152,8 @@ export class LobbyAndMatchUI {
     this.spectatorHud.classList.toggle('hidden', !isSpectating);
     if (isSpectating) {
       const ready = spectatorCooldown <= 0.05;
+      const goldenReady = Boolean(spectatorStatus?.goldenReady);
+      const streakHits = spectatorStatus?.hits ?? 0;
       const pct = ready
         ? 100
         : Math.max(
@@ -1162,8 +1166,16 @@ export class LobbyAndMatchUI {
       this.specCdFill.style.width = `${pct}%`;
       this.specCdBadge.classList.toggle('cooling', !ready);
       this.specCdBadge.textContent = ready
-        ? '✅ 已就绪 · 点击/Space 投掷'
+        ? goldenReady
+          ? '🌟 左键发射黄金巨弹!'
+          : '✅ 已就绪 · 左键投掷'
         : `⏳ 冷却 ${spectatorCooldown.toFixed(1)}s`;
+      if (this.specStreakBadge) {
+        this.specStreakBadge.classList.toggle('golden-ready', goldenReady);
+        this.specStreakBadge.textContent = goldenReady
+          ? '🌟 超级黄金巨弹就绪!'
+          : `🎯 狙击充能 ${streakHits}/3`;
+      }
     }
   }
 

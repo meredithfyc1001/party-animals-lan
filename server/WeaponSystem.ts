@@ -5,9 +5,11 @@ import {
   AIRDROP_INTERVAL,
   ALL_WEAPON_KINDS,
   BANANA_LIFETIME,
+  BOBA_TEA_HEAL_HP,
   BOMB_PARTY_AIRDROP_INTERVAL,
   BOMB_WEAPON_FUSE,
   CHAR_TORSO_RADIUS,
+  DEFLECT_MIN_BOMB_FUSE,
   FREEZE_GUN_DURATION,
   GROUP_CHAR_BODY,
   GROUP_CHAR_HAND,
@@ -22,6 +24,7 @@ import {
   PLUNGER_ATTACH_DURATION,
   TASER_DURATION,
   WEAPON_SPECS,
+  isTrophyPropKind,
   makeCollisionGroups,
 } from '../shared/constants.js';
 import type { CombatEventKind, PropKind, Quat, Vec3, WeaponKind } from '../shared/protocol.js';
@@ -110,6 +113,15 @@ export interface WeaponHostBridge {
   triggerKO: (target: CharacterEntity, attacker: CharacterEntity | null) => void;
   setCharacterFrozen: (target: CharacterEntity, duration: number, attacker: CharacterEntity | null) => void;
   setCharacterTased: (target: CharacterEntity, duration: number, attacker: CharacterEntity | null) => void;
+  tryRollEvade: (target: CharacterEntity, attacker: CharacterEntity | null) => boolean;
+  triggerWetElectricConduction: (
+    shooter: CharacterEntity,
+    primaryTarget: CharacterEntity | null,
+    muzzle: Vec3,
+    dirX: number,
+    dirZ: number,
+    range: number
+  ) => { hitPuddlePos?: Vec3 };
 }
 
 /**
@@ -655,6 +667,28 @@ export class WeaponSystem {
       return true;
     }
 
+    // 1b. Consumable: Slacker Boba Tea (摸鱼珍珠奶茶)! +45 HP, clears non-KO dizzy & chill!
+    if (prop.kind === 'boba_tea') {
+      c.heldWeaponId = null;
+      prop.heldById = null;
+      host.removeProp(prop.id);
+
+      c.hp = Math.min(MAX_HP, c.hp + BOBA_TEA_HEAL_HP);
+      if (c.action !== 'ko') {
+        c.dizzy = 0;
+      }
+      c.chillRatio = 0;
+      c.hitSquash = 0.72;
+      c.punchCooldown = spec.cooldown;
+
+      host.emitEvent('boba_drink', c.body.translation(), 1.15, {
+        attackerId: c.id,
+        targetId: c.id,
+        label: '🧋 续命奶茶! +45HP',
+      });
+      return true;
+    }
+
     // 2. Trap: Banana Peel -> drop/toss right onto the floor!
     if (prop.kind === 'banana') {
       const fwd = forwardFromYaw(c.yaw);
@@ -744,14 +778,73 @@ export class WeaponSystem {
     const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
     let hitAny = false;
 
-    // Also allow smashing airdrop crates open early!
+    // Also allow smashing airdrop crates open early & Baseball Home-Run Deflect!
+    const canDeflect =
+      prop.kind === 'frying_pan' || prop.kind === 'keyboard' || prop.kind === 'salted_fish';
     for (const otherProp of Array.from(host.props.values())) {
+      if (otherProp.id === prop.id || otherProp.heldById || otherProp.attachedToId) continue;
       if (otherProp.kind === 'airdrop_crate' && !otherProp.triggered) {
         const op = otherProp.body.translation();
         if (Math.hypot(op.x - ap.x, op.y - ap.y, op.z - ap.z) < spec.range + 0.8) {
           this.popAirdropCrate(host, otherProp);
           hitAny = true;
         }
+        continue;
+      }
+      if (canDeflect && !isTrophyPropKind(otherProp.kind)) {
+        const op = otherProp.body.translation();
+        const olv = otherProp.body.linvel();
+        const oSpeed = Math.hypot(olv.x, olv.y, olv.z);
+        const isBomb = otherProp.kind === 'bomb';
+        const isIncoming =
+          isBomb || otherProp.thrownTimer > 0 || otherProp.isSpectatorProp || oSpeed > 3.0;
+        if (!isIncoming) continue;
+
+        const dx = op.x - ap.x;
+        const dy = op.y - ap.y;
+        const dz = op.z - ap.z;
+        const distXZ = Math.hypot(dx, dz);
+        const dist3D = Math.hypot(dx, dy, dz);
+        if (dist3D > spec.range + otherProp.radius + 0.85) continue;
+
+        const dirX = distXZ > 0.01 ? dx / distXZ : fwd.x;
+        const dirZ = distXZ > 0.01 ? dz / distXZ : fwd.z;
+        const dot = dirX * fwd.x + dirZ * fwd.z;
+        if (distXZ > 0.72 && dot < -0.05) continue;
+
+        // Home-Run Deflect along batter's facing direction!
+        const deflectSpeed = (prop.kind === 'salted_fish' ? 17.5 : 16.5) * Math.min(1.25, hulkMult);
+        const deflectUp = isBomb ? 5.2 : 4.2;
+        otherProp.body.setLinvel(
+          { x: fwd.x * deflectSpeed, y: deflectUp, z: fwd.z * deflectSpeed },
+          true
+        );
+        otherProp.body.setAngvel({ x: fwd.z * 14, y: 10, z: -fwd.x * 14 }, true);
+        otherProp.thrownById = c.id;
+        otherProp.ownerId = c.id;
+        otherProp.isSpectatorProp = false;
+        otherProp.thrownTimer = 2.8;
+        otherProp.triggered = false;
+        otherProp.landingDuration = 0;
+
+        if (isBomb) {
+          if (otherProp.fuseDuration <= 0) {
+            otherProp.fuseDuration = BOMB_WEAPON_FUSE;
+            otherProp.fuseTimer = BOMB_WEAPON_FUSE;
+          } else if (otherProp.fuseTimer < DEFLECT_MIN_BOMB_FUSE) {
+            otherProp.fuseTimer = DEFLECT_MIN_BOMB_FUSE;
+          }
+          otherProp.lifetime = Math.max(otherProp.lifetime, otherProp.age + otherProp.fuseTimer + 1.0);
+        }
+
+        host.emitEvent('deflect', op, 1.55, {
+          attackerId: c.id,
+          tx: op.x + fwd.x * 2.0,
+          ty: op.y + 0.6,
+          tz: op.z + fwd.z * 2.0,
+          label: '⚾ 本垒打回击!',
+        });
+        hitAny = true;
       }
     }
 
@@ -769,6 +862,11 @@ export class WeaponSystem {
       const dirZ = distXZ > 0.01 ? dz / distXZ : fwd.z;
       const dot = dirX * fwd.x + dirZ * fwd.z;
       if (distXZ > 0.55 && dot < 0.12) continue;
+
+      // True Roll Invincibility Frame check -> Perfect Dodge!
+      if (host.tryRollEvade(target, c)) {
+        continue;
+      }
 
       hitAny = true;
 
@@ -889,29 +987,43 @@ export class WeaponSystem {
     // Recoil on shooter
     shooter.body.applyImpulse({ x: -fwd.x * 16, y: 2, z: -fwd.z * 16 }, true);
 
+    // Check if target cleanly roll-dodged the ranged beam during their 0.20s i-frame window!
+    const evadedByRoll = Boolean(bestTarget && host.tryRollEvade(bestTarget, shooter));
+    const effectiveTarget = evadedByRoll ? null : bestTarget;
+
     if (kind === 'taser') {
+      const conduction = host.triggerWetElectricConduction(
+        shooter,
+        effectiveTarget,
+        muzzle,
+        fwd.x,
+        fwd.z,
+        spec.range
+      );
+      const beamEnd = !effectiveTarget && conduction.hitPuddlePos ? conduction.hitPuddlePos : endPos;
+
       host.emitEvent('taser_zap', muzzle, 1.15, {
         attackerId: shooter.id,
-        targetId: bestTarget?.id,
-        tx: endPos.x,
-        ty: endPos.y,
-        tz: endPos.z,
-        label: bestTarget ? '⚡ 电麻了!' : undefined,
+        targetId: effectiveTarget?.id,
+        tx: beamEnd.x,
+        ty: beamEnd.y,
+        tz: beamEnd.z,
+        label: effectiveTarget ? '⚡ 电麻了!' : undefined,
       });
 
-      if (bestTarget) {
-        // Force drop weapon & break ledge/character grab + 2.5s twitching paralysis!
-        this.dropWeapon(host, bestTarget);
-        host.releaseGrab(bestTarget);
-        host.setCharacterTased(bestTarget, TASER_DURATION, shooter);
-        host.applyHit(shooter, bestTarget, {
+      if (effectiveTarget) {
+        // Force drop weapon & break ledge/character grab + twitching paralysis!
+        this.dropWeapon(host, effectiveTarget);
+        host.releaseGrab(effectiveTarget);
+        host.setCharacterTased(effectiveTarget, TASER_DURATION, shooter);
+        host.applyHit(shooter, effectiveTarget, {
           damage: spec.damage,
           dizzy: spec.dizzy,
           impulse: { x: fwd.x * spec.impulse, y: spec.upImpulse, z: fwd.z * spec.impulse },
           kind: 'taser_zap',
-          tx: endPos.x,
-          ty: endPos.y,
-          tz: endPos.z,
+          tx: beamEnd.x,
+          ty: beamEnd.y,
+          tz: beamEnd.z,
           breaksGrab: true,
           forceDropWeapon: true,
           suppressEvent: true,
@@ -919,26 +1031,26 @@ export class WeaponSystem {
       }
     } else {
       // Freeze Gun! Respect target's post-unfreeze 2.5s freeze immunity
-      const isImmune = Boolean(bestTarget && bestTarget.freezeImmuneTimer > 0);
+      const isImmune = Boolean(effectiveTarget && effectiveTarget.freezeImmuneTimer > 0);
       host.emitEvent('freeze_hit', muzzle, 1.1, {
         attackerId: shooter.id,
-        targetId: bestTarget?.id,
+        targetId: effectiveTarget?.id,
         tx: endPos.x,
         ty: endPos.y,
         tz: endPos.z,
-        label: !bestTarget
+        label: !effectiveTarget
           ? undefined
           : isImmune
             ? '🛡️ 冰冻免疫!'
-            : '🧊 冻住 1.7s! 狂按空格破冰!',
+            : '🧊 冻住 1.7s! 狂点左键破冰!',
       });
 
-      if (bestTarget) {
+      if (effectiveTarget) {
         if (!isImmune) {
-          host.releaseGrab(bestTarget);
-          host.setCharacterFrozen(bestTarget, FREEZE_GUN_DURATION, shooter);
+          host.releaseGrab(effectiveTarget);
+          host.setCharacterFrozen(effectiveTarget, FREEZE_GUN_DURATION, shooter);
         }
-        host.applyHit(shooter, bestTarget, {
+        host.applyHit(shooter, effectiveTarget, {
           damage: spec.damage,
           dizzy: isImmune ? 0 : spec.dizzy,
           impulse: { x: fwd.x * spec.impulse, y: spec.upImpulse, z: fwd.z * spec.impulse },
@@ -1081,12 +1193,16 @@ export class WeaponSystem {
     const dirX = lv.x / dirLen;
     const dirZ = lv.z / dirLen;
     const attacker = prop.thrownById ? host.characters.get(prop.thrownById) ?? null : null;
+    if (host.tryRollEvade(target, attacker)) {
+      return false;
+    }
 
     if (prop.kind === 'plunger') {
       this.attachPlungerToTarget(host, prop, attacker, target);
       return true;
     }
 
+    const isSpec = prop.isSpectatorProp;
     // Dampen prop & residual rigidbody collision push BEFORE applying controlled applyHit impulse
     // to completely eliminate "rigidbody collision impulse + code applyHit impulse" double-stacking!
     prop.thrownTimer = 0;
@@ -1105,50 +1221,70 @@ export class WeaponSystem {
     }
 
     if (prop.kind === 'keyboard') {
-      host.applyHit(attacker, target, {
-        damage: 14,
-        dizzy: 66,
-        impulse: { x: dirX * 110, y: 42, z: dirZ * 110 },
-        kind: 'keyboard_smash',
-        label: '⌨️ 飞来键盘!',
-        breaksGrab: true,
-      });
+      host.applyHit(
+        attacker,
+        target,
+        {
+          damage: 14,
+          dizzy: 66,
+          impulse: { x: dirX * 110, y: 42, z: dirZ * 110 },
+          kind: 'keyboard_smash',
+          label: '⌨️ 飞来键盘!',
+          breaksGrab: true,
+        },
+        isSpec
+      );
       return true;
     }
 
     if (prop.kind === 'frying_pan') {
       const isCrit = Math.random() < 0.72;
-      host.applyHit(attacker, target, {
-        damage: 14,
-        dizzy: isCrit ? 105 : 64,
-        impulse: { x: dirX * 92, y: 36, z: dirZ * 92 },
-        kind: 'pan_clang',
-        label: isCrit ? '🍳 飞锅拍晕!' : '🍳 当!',
-        breaksGrab: true,
-      });
+      host.applyHit(
+        attacker,
+        target,
+        {
+          damage: 14,
+          dizzy: isCrit ? 105 : 64,
+          impulse: { x: dirX * 92, y: 36, z: dirZ * 92 },
+          kind: 'pan_clang',
+          label: isCrit ? '🍳 飞锅拍晕!' : '🍳 当!',
+          breaksGrab: true,
+        },
+        isSpec
+      );
       return true;
     }
 
     if (prop.kind === 'salted_fish') {
-      host.applyHit(attacker, target, {
-        damage: 4,
-        dizzy: 44,
-        impulse: { x: dirX * 135, y: 50, z: dirZ * 135 },
-        kind: 'fish_slap',
-        label: '🐟 咸鱼飞击!',
-        breaksGrab: true,
-      });
+      host.applyHit(
+        attacker,
+        target,
+        {
+          damage: 4,
+          dizzy: 44,
+          impulse: { x: dirX * 135, y: 50, z: dirZ * 135 },
+          kind: 'fish_slap',
+          label: '🐟 咸鱼飞击!',
+          breaksGrab: true,
+        },
+        isSpec
+      );
       return true;
     }
 
-    // Generic thrown weapon bonk (taser, freeze_gun, americano, bomb)
-    host.applyHit(attacker, target, {
-      damage: Math.max(6, spec.damage * 0.7),
-      dizzy: 38,
-      impulse: { x: dirX * 82, y: 30, z: dirZ * 82 },
-      kind: 'punch',
-      label: `${spec.emoji} BONK!`,
-    });
+    // Generic thrown weapon bonk (taser, freeze_gun, americano, boba_tea, bomb)
+    host.applyHit(
+      attacker,
+      target,
+      {
+        damage: Math.max(6, spec.damage * 0.7),
+        dizzy: 38,
+        impulse: { x: dirX * 82, y: 30, z: dirZ * 82 },
+        kind: 'punch',
+        label: `${spec.emoji} BONK!`,
+      },
+      isSpec
+    );
     return true;
   }
 }

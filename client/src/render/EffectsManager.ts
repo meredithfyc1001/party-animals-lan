@@ -165,6 +165,10 @@ export class EffectsManager {
     const isHeavy =
       evt.kind === 'crit' ||
       evt.kind === 'dropkick' ||
+      evt.kind === 'heavy_punch' ||
+      evt.kind === 'back_throw' ||
+      evt.kind === 'edge_stomp' ||
+      evt.kind === 'deflect' ||
       evt.kind === 'ko' ||
       evt.kind === 'headbutt' ||
       evt.kind === 'explosion' ||
@@ -172,6 +176,7 @@ export class EffectsManager {
       evt.kind === 'keyboard_smash' ||
       evt.kind === 'pan_clang' ||
       evt.kind === 'taser_zap' ||
+      evt.kind === 'electric_chain' ||
       evt.kind === 'tomato_smash' ||
       evt.kind === 'ice_split' ||
       evt.kind === 'black_hole_swallow' ||
@@ -179,10 +184,29 @@ export class EffectsManager {
     const involvesLocal = evt.attackerId === localPlayerId || evt.targetId === localPlayerId;
 
     // Specialized VFX per weapon & hazard
-    if (evt.kind === 'keyboard_smash') {
+    if (evt.kind === 'perfect_dodge') {
+      this.spawnPuffs(pos, 10, this.puffMatIce, 1.35);
+      this.spawnPuffs(pos, 6, this.puffMatGold, 1.1);
+    } else if (evt.kind === 'spectator_bounty') {
+      this.spawnPuffs(pos, 12, this.puffMatGold, 1.45);
+    } else if (evt.kind === 'boba_drink') {
+      this.spawnPuffs(pos, 14, this.puffMatGold, 1.35);
+      this.spawnPuffs(pos, 8, this.puffMatWhite, 1.05);
+    } else if (evt.kind === 'coffee_thaw') {
+      this.spawnPuffs(pos, 12, this.puffMatWhite, 1.35);
+      this.spawnPuffs(pos, 10, this.puffMatIce, 1.45);
+    } else if (evt.kind === 'deflect') {
+      this.spawnPuffs(pos, 16, this.puffMatGold, 1.75);
+      this.spawnPuffs(pos, 8, this.puffMatWhite, 1.35);
+    } else if (evt.kind === 'keyboard_smash') {
       this.spawnKeycaps(pos, 20);
       this.spawnPuffs(pos, 9, this.puffMatGold, 1.38);
-    } else if (evt.kind === 'taser_zap' && evt.tx !== undefined && evt.ty !== undefined && evt.tz !== undefined) {
+    } else if (
+      (evt.kind === 'taser_zap' || evt.kind === 'electric_chain') &&
+      evt.tx !== undefined &&
+      evt.ty !== undefined &&
+      evt.tz !== undefined
+    ) {
       this.spawnBeam(pos, new THREE.Vector3(evt.tx, evt.ty, evt.tz), '#FFE74C', true);
       this.spawnPuffs(new THREE.Vector3(evt.tx, evt.ty, evt.tz), 10, this.puffMatGold, 1.15);
     } else if (evt.kind === 'freeze_hit' && evt.tx !== undefined && evt.ty !== undefined && evt.tz !== undefined) {
@@ -255,10 +279,18 @@ export class EffectsManager {
         evt.kind === 'shredder' ||
         evt.kind === 'freeze_death' ||
         evt.kind === 'tomato_smash' ||
-        evt.kind === 'black_hole_swallow'
+        evt.kind === 'black_hole_swallow' ||
+        evt.kind === 'edge_stomp'
           ? 'bubble-ko'
           : evt.kind === 'crit' ||
               evt.kind === 'dropkick' ||
+              evt.kind === 'heavy_punch' ||
+              evt.kind === 'back_throw' ||
+              evt.kind === 'deflect' ||
+              evt.kind === 'perfect_dodge' ||
+              evt.kind === 'boba_drink' ||
+              evt.kind === 'coffee_thaw' ||
+              evt.kind === 'spectator_bounty' ||
               evt.kind === 'fish_slap' ||
               evt.kind === 'keyboard_smash' ||
               evt.kind === 'pan_clang' ||
@@ -268,12 +300,39 @@ export class EffectsManager {
                 evt.kind === 'slip' ||
                 evt.kind === 'spectator_throw' ||
                 evt.kind === 'taser_zap' ||
+                evt.kind === 'electric_chain' ||
                 evt.kind === 'freeze_hit' ||
                 evt.kind === 'ice_shatter'
               ? 'bubble-whiff'
               : 'bubble-hit';
       this.spawnBubble(pos, evt.label, styleClass);
     }
+  }
+
+  /** Cartoon blue sweat drops for injured characters (HP <= 45) */
+  spawnSweatDrop(charPos: THREE.Vector3): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#5CD6FF',
+      transparent: true,
+      opacity: 0.92,
+    });
+    const mesh = new THREE.Mesh(this.puffGeo, mat);
+    const angle = Math.random() * Math.PI * 2;
+    mesh.position.set(
+      charPos.x + Math.cos(angle) * 0.38,
+      charPos.y + 0.78,
+      charPos.z + Math.sin(angle) * 0.38
+    );
+    mesh.scale.set(0.38, 0.56, 0.38);
+    this.scene.add(mesh);
+    this.particles.push({
+      mesh,
+      vel: new THREE.Vector3(Math.cos(angle) * 1.45, 2.25 + Math.random() * 0.8, Math.sin(angle) * 1.45),
+      gravity: 11.5,
+      age: 0,
+      life: 0.42 + Math.random() * 0.16,
+      startScale: 0.45,
+    });
   }
 
   private spawnKeycaps(origin: THREE.Vector3, count: number): void {

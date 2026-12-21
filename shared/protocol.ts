@@ -9,6 +9,8 @@ export type ActionState =
   | 'move'
   | 'punch_l'
   | 'punch_r'
+  | 'charge_punch'
+  | 'heavy_punch'
   | 'ground_kick'
   | 'dropkick'
   | 'headbutt'
@@ -58,7 +60,8 @@ export type WeaponKind =
   | 'freeze_gun'
   | 'banana'
   | 'bomb'
-  | 'americano';
+  | 'americano'
+  | 'boba_tea';
 
 export type PropKind =
   | 'crate'
@@ -260,6 +263,12 @@ export interface CharacterSnapshot {
   respawnTimer?: number;
   /** Trophy Heist: true when cooperatively lifting a golden trophy with teammate(s) */
   coopCarry?: boolean;
+  /** Charged Haymaker charge ratio 0..1 */
+  punchCharge?: number;
+  /** True during the first 0.20s invincibility window of Roll */
+  rollIframe?: boolean;
+  /** True when grabbing an awake opponent (enables Collar Jab / Back Throw HUD hint) */
+  grabbingAwake?: boolean;
 }
 
 export interface PropSnapshot {
@@ -292,6 +301,13 @@ export interface PropSnapshot {
   tugOfWar?: boolean;
   /** Trophy Heist: point value when delivered to a goal zone */
   points?: number;
+  /** Spectator landing warning target & shrinking progress (0..1 while in flight) */
+  warnX?: number;
+  warnZ?: number;
+  warnProgress?: number;
+  warnRadius?: number;
+  /** True when this bomb is a Spectator 3-Hit Golden Mega Bomb */
+  isGoldenBomb?: boolean;
 }
 
 export interface TrophyGoalZoneSnapshot {
@@ -422,7 +438,16 @@ export type CombatEventKind =
   | 'trophy_score'
   | 'trophy_respawn'
   | 'trophy_coop'
-  | 'golden_overtime';
+  | 'golden_overtime'
+  | 'perfect_dodge'
+  | 'heavy_punch'
+  | 'back_throw'
+  | 'edge_stomp'
+  | 'deflect'
+  | 'electric_chain'
+  | 'coffee_thaw'
+  | 'boba_drink'
+  | 'spectator_bounty';
 
 export interface CombatEvent {
   id: number;
@@ -531,6 +556,7 @@ export interface SnapshotPacket {
   mapId: MapId;
   mapState?: MapDynamicSnapshot;
   spectatorCooldowns: Record<string, number>;
+  spectatorStatus?: Record<string, { hits: number; goldenReady: boolean }>;
   characters: CharacterSnapshot[];
   props: PropSnapshot[];
   events: CombatEvent[];

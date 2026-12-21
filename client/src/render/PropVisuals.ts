@@ -12,6 +12,7 @@ export interface PropVisual {
       coopTeamId?: number | null;
       tugOfWar?: boolean;
       grabberCount?: number;
+      isGoldenBomb?: boolean;
     },
     time: number
   ) => void;
@@ -509,6 +510,77 @@ export function createPropVisual(kind: PropKind, radius: number): PropVisual {
     };
   }
 
+  // 6b. 摸鱼珍珠奶茶 (Slacker Boba Milk Tea Cup with Tapioca Pearls & Thick Straw!)
+  if (kind === 'boba_tea') {
+    const cupOuterMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#FFFDF8',
+        roughness: 0.14,
+        transparent: true,
+        opacity: 0.42,
+      })
+    );
+    const teaMat = trackMat(new THREE.MeshStandardMaterial({ color: '#DFAF7C', roughness: 0.28 }));
+    const foamMat = trackMat(new THREE.MeshStandardMaterial({ color: '#FFF7E6', roughness: 0.35 }));
+    const pearlMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#1F130D', roughness: 0.18, metalness: 0.12 })
+    );
+    const lidMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#FFE8F0', roughness: 0.25 })
+    );
+    const strawMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#FF5D8F',
+        emissive: '#FF5D8F',
+        emissiveIntensity: 0.15,
+        roughness: 0.32,
+      })
+    );
+
+    const teaFill = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.162, 0.124, 0.34, 18)), teaMat);
+    teaFill.position.y = -0.02;
+    teaFill.castShadow = true;
+
+    const foam = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.168, 0.162, 0.08, 18)), foamMat);
+    foam.position.y = 0.17;
+
+    const outerCup = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.138, 0.44, 18)), cupOuterMat);
+    outerCup.position.y = 0.01;
+
+    const lidRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.182, 0.022, 8, 20)), lidMat);
+    lidRim.rotation.x = Math.PI / 2;
+    lidRim.position.y = 0.22;
+
+    const straw = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.46, 10)), strawMat);
+    straw.position.set(0.03, 0.28, 0);
+    straw.rotation.z = -0.16;
+    straw.castShadow = true;
+
+    group.add(teaFill, foam, outerCup, lidRim, straw);
+
+    // Visible black tapioca pearls clustered at the bottom!
+    const pearlGeo = trackGeo(new THREE.SphereGeometry(0.032, 10, 8));
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const r = i % 2 === 0 ? 0.095 : 0.065;
+      const py = -0.15 + (i % 3) * 0.042;
+      const pearl = new THREE.Mesh(pearlGeo, pearlMat);
+      pearl.position.set(Math.cos(a) * r, py, Math.sin(a) * r);
+      group.add(pearl);
+    }
+
+    return {
+      root: group,
+      kind,
+      updateVisual: (opts, time) => {
+        if (!opts.held) {
+          group.rotation.y = time * 1.4;
+        }
+      },
+      dispose: () => disposables.forEach((d) => d.dispose()),
+    };
+  }
+
   // 7. 香蕉皮 (Banana Peel)
   if (kind === 'banana') {
     const peelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#FFE03D', roughness: 0.38 }));
@@ -589,20 +661,28 @@ export function createPropVisual(kind: PropKind, radius: number): PropVisual {
       updateVisual: (opts, time) => {
         const fuseRatio = opts.fuseRatio ?? 0;
         const lit = fuseRatio > 0.001;
+        const isGolden = Boolean(opts.isGoldenBomb);
+        if (isGolden) {
+          bombMat.color.set('#FFD23F');
+          bombMat.emissive.set('#FF9F1C');
+          bombMat.metalness = 0.85;
+          bombMat.roughness = 0.16;
+          ringMat.color.set('#FFD23F');
+        }
         spark.visible = lit;
         ring.visible = lit;
         if (lit) {
           const freq = 8 + fuseRatio * 26;
           const pulse = 0.5 + 0.5 * Math.sin(time * freq);
-          bombMat.emissiveIntensity = 0.12 + fuseRatio * 1.15 * pulse;
-          const s = 1 + fuseRatio * 0.2 * pulse;
+          bombMat.emissiveIntensity = (isGolden ? 0.35 : 0.12) + fuseRatio * 1.15 * pulse;
+          const s = 1 + fuseRatio * 0.22 * pulse;
           sphere.scale.setScalar(s);
-          spark.scale.setScalar(0.8 + pulse * 0.7);
+          spark.scale.setScalar((isGolden ? 1.25 : 0.8) + pulse * 0.75);
           spark.rotation.y = time * 12;
-          ring.scale.setScalar(1 + fuseRatio * 3.8);
-          ringMat.opacity = 0.18 + fuseRatio * 0.35 * pulse;
+          ring.scale.setScalar((isGolden ? 1.35 : 1.0) + fuseRatio * (isGolden ? 4.8 : 3.8));
+          ringMat.opacity = 0.22 + fuseRatio * 0.38 * pulse;
         } else {
-          bombMat.emissiveIntensity = 0.05;
+          bombMat.emissiveIntensity = isGolden ? 0.32 : 0.05;
           sphere.scale.setScalar(1);
         }
       },
@@ -697,6 +777,110 @@ export function createSpectatorReticle(): {
       group.scale.setScalar(pulse);
       ringMat.color.set(ready ? '#FFE047' : '#FF7B7B');
       ringMat.opacity = ready ? 0.92 : 0.45;
+    },
+  };
+}
+
+export interface LandingWarningVisual {
+  group: THREE.Group;
+  update: (x: number, z: number, progress: number, radius: number, isGolden: boolean, time: number) => void;
+  dispose: () => void;
+}
+
+/**
+ * Dynamic shrinking red/gold ground warning ring + drop shadow for incoming Spectator throwables!
+ */
+export function createLandingWarningRing(): LandingWarningVisual {
+  const group = new THREE.Group();
+
+  const shadowGeo = new THREE.CircleGeometry(1.0, 28);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: '#190E16',
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+
+  const outerGeo = new THREE.RingGeometry(0.88, 1.0, 36);
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: '#FF3B4E',
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const outerRing = new THREE.Mesh(outerGeo, outerMat);
+  outerRing.rotation.x = -Math.PI / 2;
+  outerRing.position.y = 0.045;
+
+  const fillGeo = new THREE.CircleGeometry(0.88, 32);
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: '#FF3B4E',
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const fillDisc = new THREE.Mesh(fillGeo, fillMat);
+  fillDisc.rotation.x = -Math.PI / 2;
+  fillDisc.position.y = 0.038;
+
+  const innerGeo = new THREE.RingGeometry(0.76, 0.92, 32);
+  const innerMat = new THREE.MeshBasicMaterial({
+    color: '#FFE066',
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const innerRing = new THREE.Mesh(innerGeo, innerMat);
+  innerRing.rotation.x = -Math.PI / 2;
+  innerRing.position.y = 0.052;
+
+  group.add(shadow, fillDisc, outerRing, innerRing);
+
+  return {
+    group,
+    update(x, z, progress, radius, isGolden, time) {
+      const p = THREE.MathUtils.clamp(progress, 0, 1);
+      const r = Math.max(0.65, radius);
+      group.position.set(x, 0, z);
+
+      const pulse = 0.5 + 0.5 * Math.sin(time * 24);
+      outerRing.scale.setScalar(r * (1 + pulse * 0.04));
+      fillDisc.scale.setScalar(r);
+      // Inner ring contracts cleanly from outer edge to center right as item impacts!
+      const shrink = Math.max(0.14, 1 - p * 0.86);
+      innerRing.scale.setScalar(r * shrink);
+      // Drop shadow tightens and darkens as projectile falls closer to ground
+      shadow.scale.setScalar(r * (0.28 + p * 0.45));
+      shadowMat.opacity = 0.14 + p * 0.34;
+
+      if (isGolden) {
+        outerMat.color.set(pulse > 0.5 ? '#FFD23F' : '#FF3B4E');
+        fillMat.color.set('#FFB703');
+        fillMat.opacity = 0.18 + p * 0.22;
+        innerMat.color.set('#FFF8B8');
+      } else {
+        outerMat.color.set('#FF3B4E');
+        fillMat.color.set('#FF3B4E');
+        fillMat.opacity = 0.12 + p * 0.2;
+        innerMat.color.set('#FFE066');
+      }
+      outerMat.opacity = 0.72 + pulse * 0.28;
+    },
+    dispose() {
+      shadowGeo.dispose();
+      shadowMat.dispose();
+      outerGeo.dispose();
+      outerMat.dispose();
+      fillGeo.dispose();
+      fillMat.dispose();
+      innerGeo.dispose();
+      innerMat.dispose();
     },
   };
 }

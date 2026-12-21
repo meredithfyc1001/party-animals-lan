@@ -276,6 +276,7 @@ async function bootstrap(): Promise<void> {
           mapId: room.getMapId(),
           mapState: physics.buildMapDynamicSnapshot(),
           spectatorCooldowns: room.getSpectatorCooldownMap(),
+          spectatorStatus: room.getSpectatorStatusMap(),
           characters: physics.buildCharacterSnapshots(),
           props: physics.buildPropSnapshots(),
           events: physics.drainEvents(),

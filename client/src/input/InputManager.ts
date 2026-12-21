@@ -61,8 +61,8 @@ export class InputManager {
       if (e.code === 'Digit1') this.onSpectatorSelectItem?.(0);
       else if (e.code === 'Digit2') this.onSpectatorSelectItem?.(1);
       else if (e.code === 'Digit3') this.onSpectatorSelectItem?.(2);
-      else if (e.code === 'Space' && !e.repeat) {
-        e.preventDefault();
+      else if ((e.code === 'KeyJ' || e.code === 'Space') && !e.repeat) {
+        if (e.code === 'Space') e.preventDefault();
         this.onSpectatorFire?.();
       }
       return;

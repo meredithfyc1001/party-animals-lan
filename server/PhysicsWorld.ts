@@ -5,6 +5,10 @@ import {
   ARENA_HALF_SIZE,
   ARENA_THICKNESS,
   ARENA_TOP_Y,
+  BACK_THROW_COOLDOWN,
+  BACK_THROW_DAMAGE,
+  BACK_THROW_DIZZY,
+  BACK_THROW_STAMINA,
   BANANA_LIFETIME,
   BANANA_SLIP_STUN,
   BIG_HEAD_CRIT_CHANCE,
@@ -32,6 +36,10 @@ import {
   CHAR_TORSO_RADIUS,
   CLIMB_LEDGE_STAMINA_COST,
   CLIMB_MASH_REQUIRED,
+  COLLAR_JAB_COOLDOWN,
+  COLLAR_JAB_DAMAGE,
+  COLLAR_JAB_DIZZY,
+  COLLAR_JAB_STAMINA,
   DEFAULT_GRAVITY_Y,
   DIZZY_DECAY_DELAY,
   DIZZY_DECAY_RATE,
@@ -44,6 +52,10 @@ import {
   DROPKICK_LAUNCH_UP,
   DROPKICK_STAMINA,
   DROPKICK_WHIFF_STUN,
+  EDGE_STOMP_CLIMB_REDUCTION,
+  EDGE_STOMP_STAMINA_DRAIN,
+  ELECTRIC_CONDUCTION_DURATION,
+  ELECTRIC_CONDUCTION_RADIUS,
   EMOTE_COOLDOWN,
   EMOTE_TAUNTS,
   EXHAUST_LOCKOUT,
@@ -51,6 +63,9 @@ import {
   FREEZE_IMMUNE_DURATION,
   FREEZE_MASH_REDUCTION,
   GIANT_SUMO_SCALE,
+  GOLDEN_BOMB_BLAST_RADIUS_MULT,
+  GOLDEN_BOMB_POWER_MULT,
+  GOLDEN_BOMB_RADIUS,
   GOLDEN_TROPHY_COOP_SPEED_MULT,
   GOLDEN_TROPHY_COOP_STAMINA_MULT,
   GOLDEN_TROPHY_MASS,
@@ -69,6 +84,17 @@ import {
   GROUP_CHAR_HAND,
   GROUP_PROP,
   GROUP_WORLD,
+  HAYMAKER_CHARGE_MAX,
+  HAYMAKER_COOLDOWN,
+  HAYMAKER_DAMAGE_MAX,
+  HAYMAKER_DAMAGE_MIN,
+  HAYMAKER_DIZZY_MAX,
+  HAYMAKER_DIZZY_MIN,
+  HAYMAKER_HOLD_THRESHOLD,
+  HAYMAKER_IMPULSE_MAX,
+  HAYMAKER_IMPULSE_MIN,
+  HAYMAKER_RANGE,
+  HAYMAKER_STAMINA,
   HEADBUTT_ACTIVE,
   HEADBUTT_COOLDOWN,
   HEADBUTT_DAMAGE,
@@ -79,8 +105,14 @@ import {
   HEADBUTT_STAMINA,
   HULK_IMPULSE_MULT,
   HULK_SCALE,
+  ICE_WATER_FLAP_COOLDOWN,
+  ICE_WATER_FLAP_VY,
   ICE_WATER_Y,
   INFINITE_ESPRESSO_SPEED_MULT,
+  INJURY_TIER1_HP,
+  INJURY_TIER1_MULT,
+  INJURY_TIER2_HP,
+  INJURY_TIER2_MULT,
   JUMP_COOLDOWN,
   JUMP_SPEED,
   KO_BASE_DURATION,
@@ -107,6 +139,7 @@ import {
   OFFICE_DESK_HALF_X,
   OFFICE_DESK_HALF_Z,
   OFFICE_SHREDDER_Y,
+  PERFECT_DODGE_STAMINA_REFUND,
   PODIUM_BLOCKS,
   PODIUM_STAGE_HALF_X,
   PODIUM_STAGE_HALF_Z,
@@ -123,6 +156,7 @@ import {
   RESPAWN_DELAY,
   ROLL_COOLDOWN,
   ROLL_DURATION,
+  ROLL_IFRAME_DURATION,
   ROLL_SPEED,
   ROLL_STAMINA,
   SALTED_FISH_IMPULSE,
@@ -131,6 +165,7 @@ import {
   SLACKER_POUCH_POINTS,
   SLACKER_POUCH_RADIUS,
   SLACKER_POUCH_SPEED_MULT,
+  SPECTATOR_FLIGHT_TIME,
   SPRINT_SPEED,
   SPRINT_STAMINA_COST,
   STAMINA_REGEN_DELAY,
@@ -315,6 +350,16 @@ export interface CharacterEntity {
   mantleStart: Vec3 | null;
   mantleEnd: Vec3 | null;
   mantleNormal: Vec3 | null;
+  mantleCounterIntent: boolean;
+  // Quiet water flap, roll i-frames, charged haymaker, clinch & edge stomp
+  waterFlapCooldown: number;
+  rollPerfectTriggered: boolean;
+  punchHoldTimer: number;
+  punchCharge: number;
+  heavyPunchPower: number;
+  collarJabCooldown: number;
+  collarJabAnimTimer: number;
+  edgeStompTargetId: string | null;
 }
 
 export interface PropEntity {
@@ -342,6 +387,12 @@ export interface PropEntity {
   ammo: number;
   maxAmmo: number;
   balloonActive: boolean;
+  /** Spectator landing warning ring & Golden Mega Bomb metadata */
+  landingX: number;
+  landingZ: number;
+  landingDuration: number;
+  landingRadius: number;
+  isGoldenBomb: boolean;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -731,6 +782,9 @@ export class PhysicsWorld {
         this.setCharacterFrozen(target, duration, attacker),
       setCharacterTased: (target, duration, attacker) =>
         this.setCharacterTased(target, duration, attacker),
+      tryRollEvade: (target, attacker) => this.tryRollEvade(target, attacker),
+      triggerWetElectricConduction: (shooter, primaryTarget, muzzle, dirX, dirZ, range) =>
+        this.triggerWetElectricConduction(shooter, primaryTarget, muzzle, dirX, dirZ, range),
     };
   }
 
@@ -767,6 +821,15 @@ export class PhysicsWorld {
       c.mantleStart = null;
       c.mantleEnd = null;
       c.mantleNormal = null;
+      c.mantleCounterIntent = false;
+      c.waterFlapCooldown = 0;
+      c.rollPerfectTriggered = false;
+      c.punchHoldTimer = 0;
+      c.punchCharge = 0;
+      c.heavyPunchPower = 0;
+      c.collarJabCooldown = 0;
+      c.collarJabAnimTimer = 0;
+      c.edgeStompTargetId = null;
       c.torsoCollider.setFriction(0.78);
       c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
       c.headCollider.setFriction(0.45);
@@ -968,6 +1031,11 @@ export class PhysicsWorld {
       balloonActive?: boolean;
       ammo?: number;
       maxAmmo?: number;
+      landingX?: number;
+      landingZ?: number;
+      landingDuration?: number;
+      landingRadius?: number;
+      isGoldenBomb?: boolean;
     }
   ): PropEntity {
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
@@ -1092,8 +1160,8 @@ export class PhysicsWorld {
         .setRestitution(0.12)
         .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
         .setCollisionGroups(groups);
-    } else if (kind === 'americano') {
-      colDesc = RAPIER.ColliderDesc.cylinder(0.22, 0.15)
+    } else if (kind === 'americano' || kind === 'boba_tea') {
+      colDesc = RAPIER.ColliderDesc.cylinder(0.22, kind === 'boba_tea' ? 0.16 : 0.15)
         .setMass(propMass)
         .setFriction(0.58)
         .setRestitution(0.12)
@@ -1145,6 +1213,11 @@ export class PhysicsWorld {
       ammo: opts?.ammo ?? spec?.maxAmmo ?? 1,
       maxAmmo: opts?.maxAmmo ?? spec?.maxAmmo ?? 1,
       balloonActive: Boolean(opts?.balloonActive),
+      landingX: opts?.landingX ?? pos.x,
+      landingZ: opts?.landingZ ?? pos.z,
+      landingDuration: opts?.landingDuration ?? 0,
+      landingRadius: opts?.landingRadius ?? 0,
+      isGoldenBomb: Boolean(opts?.isGoldenBomb),
     };
     this.props.set(id, prop);
     return prop;
@@ -1154,9 +1227,11 @@ export class PhysicsWorld {
     ownerId: string,
     item: SpectatorItemKind,
     rawTargetX: number,
-    rawTargetZ: number
+    rawTargetZ: number,
+    isGoldenBomb = false
   ): void {
     if (this.stageMode !== 'arena') return;
+    const effectiveItem: SpectatorItemKind = isGoldenBomb ? 'bomb' : item;
     const { hx, hz } = this.getActiveStageBounds();
     const tx = clamp(rawTargetX, -(hx - 0.35), hx - 0.35);
     const tz = clamp(rawTargetZ, -(hz - 0.35), hz - 0.35);
@@ -1168,42 +1243,59 @@ export class PhysicsWorld {
     const launchDist = Math.max(hx, hz) + 2.8;
     const startPos: Vec3 = {
       x: outDirX * launchDist,
-      y: item === 'salted_fish' ? 4.6 : 6.2,
+      y: effectiveItem === 'salted_fish' ? 4.8 : 6.4,
       z: outDirZ * launchDist,
     };
 
-    const flightTime = item === 'salted_fish' ? 0.56 : 0.72;
+    const flightTime = SPECTATOR_FLIGHT_TIME;
     const g = Math.abs(this.getCurrentGravityY());
-    const targetY = item === 'salted_fish' ? 0.7 : 0.25;
+    const targetY = effectiveItem === 'salted_fish' ? 0.7 : 0.25;
     const vx = (tx - startPos.x) / flightTime;
     const vz = (tz - startPos.z) / flightTime;
     const vy = (targetY - startPos.y + 0.5 * g * flightTime * flightTime) / flightTime;
 
-    const id = `spec_${item}_${this.nextTempPropSeq++}`;
-    const radius = item === 'banana' ? 0.32 : item === 'bomb' ? 0.36 : 0.42;
+    const id = `spec_${effectiveItem}_${this.nextTempPropSeq++}`;
+    const radius = isGoldenBomb
+      ? GOLDEN_BOMB_RADIUS
+      : effectiveItem === 'banana'
+        ? 0.32
+        : effectiveItem === 'bomb'
+          ? 0.36
+          : 0.42;
     const lifetime =
-      item === 'banana'
+      effectiveItem === 'banana'
         ? BANANA_LIFETIME
-        : item === 'salted_fish'
+        : effectiveItem === 'salted_fish'
           ? SALTED_FISH_LIFETIME
           : BOMB_FUSE_TIME + 1.0;
+    const landingRadius = isGoldenBomb ? 2.4 : effectiveItem === 'bomb' ? 1.55 : 0.95;
 
-    this.createProp(id, item, startPos, radius, {
+    this.createProp(id, effectiveItem, startPos, radius, {
       isTemporary: true,
       isSpectatorProp: true,
       ownerId,
       lifetime,
-      fuseDuration: item === 'bomb' ? BOMB_FUSE_TIME : 0,
+      fuseDuration: effectiveItem === 'bomb' ? BOMB_FUSE_TIME : 0,
       linvel: { x: vx, y: vy, z: vz },
       angvel:
-        item === 'salted_fish'
+        effectiveItem === 'salted_fish'
           ? { x: 2.5, y: 12.0, z: 3.0 }
           : { x: (Math.random() - 0.5) * 6, y: 5.0, z: (Math.random() - 0.5) * 6 },
+      landingX: tx,
+      landingZ: tz,
+      landingDuration: flightTime,
+      landingRadius,
+      isGoldenBomb,
     });
 
-    const label =
-      item === 'banana' ? '🍌 飞来香蕉皮!' : item === 'bomb' ? '💣 小心炸弹!' : '🐟 咸鱼来袭!';
-    this.emitEvent('spectator_throw', { x: tx, y: 1.5, z: tz }, 0.85, {
+    const label = isGoldenBomb
+      ? '🌟 超级黄金巨弹来袭!'
+      : effectiveItem === 'banana'
+        ? '🍌 飞来香蕉皮!'
+        : effectiveItem === 'bomb'
+          ? '💣 小心炸弹!'
+          : '🐟 咸鱼来袭!';
+    this.emitEvent('spectator_throw', { x: tx, y: 1.5, z: tz }, isGoldenBomb ? 1.35 : 0.85, {
       attackerId: ownerId,
       label,
     });
@@ -1370,6 +1462,15 @@ export class PhysicsWorld {
       mantleStart: null,
       mantleEnd: null,
       mantleNormal: null,
+      mantleCounterIntent: false,
+      waterFlapCooldown: 0,
+      rollPerfectTriggered: false,
+      punchHoldTimer: 0,
+      punchCharge: 0,
+      heavyPunchPower: 0,
+      collarJabCooldown: 0,
+      collarJabAnimTimer: 0,
+      edgeStompTargetId: null,
     };
 
     this.characters.set(id, entity);
@@ -1508,6 +1609,15 @@ export class PhysicsWorld {
     c.mantleStart = null;
     c.mantleEnd = null;
     c.mantleNormal = null;
+    c.mantleCounterIntent = false;
+    c.waterFlapCooldown = 0;
+    c.rollPerfectTriggered = false;
+    c.punchHoldTimer = 0;
+    c.punchCharge = 0;
+    c.heavyPunchPower = 0;
+    c.collarJabCooldown = 0;
+    c.collarJabAnimTimer = 0;
+    c.edgeStompTargetId = null;
     c.torsoCollider.setFriction(0.78);
     c.torsoCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
     c.headCollider.setFriction(0.45);
@@ -1601,7 +1711,8 @@ export class PhysicsWorld {
             }
             this.applyHit(null, target, { damage, dizzy, impulse, kind, label });
           },
-          this.overtimeActive
+          this.overtimeActive,
+          (target) => this.unfreezeCharacter(target, 'coffee')
         );
       } else if (this.mapId === 'black_hole') {
         this.blackHoleMap.step(
@@ -1743,6 +1854,7 @@ export class PhysicsWorld {
 
   setCharacterTased(target: CharacterEntity, duration: number, attacker: CharacterEntity | null): void {
     if (target.action === 'dead') return;
+    this.cancelPunchCharge(target);
     this.releaseGrab(target);
     this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
     target.tasedTimer = Math.max(target.tasedTimer, duration);
@@ -1765,6 +1877,7 @@ export class PhysicsWorld {
   ): void {
     if (target.action === 'dead') return;
     if (!ignoreImmunity && target.freezeImmuneTimer > 0) return;
+    this.cancelPunchCharge(target);
     this.releaseGrab(target);
     target.frozenTimer = Math.max(target.frozenTimer, duration);
     target.action = 'frozen';
@@ -1783,7 +1896,7 @@ export class PhysicsWorld {
 
   private unfreezeCharacter(
     c: CharacterEntity,
-    reason: 'expire' | 'mash' | 'shatter' | 'cliff'
+    reason: 'expire' | 'mash' | 'shatter' | 'cliff' | 'coffee'
   ): void {
     c.frozenTimer = 0;
     c.freezeImmuneTimer = FREEZE_IMMUNE_DURATION;
@@ -1800,18 +1913,122 @@ export class PhysicsWorld {
 
     const pos = c.body.translation();
     const label =
-      reason === 'mash'
-        ? '🧊 震碎冰块!'
-        : reason === 'shatter'
-          ? '💥 重击碎冰!'
-          : reason === 'cliff'
-            ? '🧊 破冰救命!'
-            : '🧊 解冻!';
-    const eventKind: CombatEventKind = reason === 'expire' ? 'wake' : 'ice_shatter';
+      reason === 'coffee'
+        ? '♨️ 热咖啡秒解冻!'
+        : reason === 'mash'
+          ? '🧊 震碎冰块!'
+          : reason === 'shatter'
+            ? '💥 重击碎冰!'
+            : reason === 'cliff'
+              ? '🧊 破冰救命!'
+              : '🧊 解冻!';
+    const eventKind: CombatEventKind =
+      reason === 'coffee' ? 'coffee_thaw' : reason === 'expire' ? 'wake' : 'ice_shatter';
     this.emitEvent(eventKind, { x: pos.x, y: pos.y + 0.5, z: pos.z }, reason === 'expire' ? 0.8 : 1.05, {
       targetId: c.id,
       label,
     });
+  }
+
+  isRollInvincible(target: CharacterEntity): boolean {
+    if (target.action !== 'roll') return false;
+    const elapsed = target.actionDuration - target.actionTimer;
+    return elapsed >= 0 && elapsed <= ROLL_IFRAME_DURATION;
+  }
+
+  tryRollEvade(target: CharacterEntity, attacker: CharacterEntity | null): boolean {
+    if (!this.isRollInvincible(target)) return false;
+    if (!target.rollPerfectTriggered) {
+      target.rollPerfectTriggered = true;
+      target.stamina = Math.min(MAX_STAMINA, target.stamina + PERFECT_DODGE_STAMINA_REFUND);
+      target.exhaustTimer = 0;
+      target.punchCooldown = 0;
+      target.hitSquash = 0.45;
+      const tp = target.body.translation();
+      this.emitEvent('perfect_dodge', { x: tp.x, y: tp.y + 0.55, z: tp.z }, 1.05, {
+        attackerId: attacker?.id,
+        targetId: target.id,
+        label: '✨ 极限闪避!',
+      });
+    }
+    return true;
+  }
+
+  private triggerWetElectricConduction(
+    shooter: CharacterEntity,
+    primaryTarget: CharacterEntity | null,
+    muzzle: Vec3,
+    dirX: number,
+    dirZ: number,
+    range: number
+  ): { hitPuddlePos?: Vec3 } {
+    if (this.stageMode !== 'arena') return {};
+
+    let conductOrigin: Vec3 | null = null;
+    let mode: 'coffee' | 'ice_wet' | null = null;
+    let hitPuddlePos: Vec3 | undefined;
+
+    if (this.mapId === 'office_desk') {
+      if (primaryTarget) {
+        const tp = primaryTarget.body.translation();
+        const puddle = this.officeDeskMap.isInActiveCoffeePuddle(tp.x, tp.z, 0.35);
+        if (puddle) {
+          conductOrigin = { x: tp.x, y: tp.y + 0.25, z: tp.z };
+          mode = 'coffee';
+        }
+      } else {
+        const puddle = this.officeDeskMap.findCoffeePuddleAlongRay(muzzle, dirX, dirZ, range);
+        if (puddle) {
+          conductOrigin = { x: puddle.x, y: 0.22, z: puddle.z };
+          hitPuddlePos = { x: puddle.x, y: 0.14, z: puddle.z };
+          mode = 'coffee';
+        }
+      }
+    } else if (this.mapId === 'broken_ice' && primaryTarget && primaryTarget.chillRatio > 0.15) {
+      const tp = primaryTarget.body.translation();
+      conductOrigin = { x: tp.x, y: tp.y + 0.25, z: tp.z };
+      mode = 'ice_wet';
+    }
+
+    if (!conductOrigin || !mode) return {};
+
+    let zappedAny = false;
+    for (const other of this.characters.values()) {
+      if (other.id === shooter.id || other.id === primaryTarget?.id) continue;
+      if (other.action === 'dead' || other.action === 'ko' || other.tasedTimer > 0) continue;
+      const op = other.body.translation();
+      const dist = Math.hypot(op.x - conductOrigin.x, op.z - conductOrigin.z);
+      if (dist > ELECTRIC_CONDUCTION_RADIUS) continue;
+
+      const isWet =
+        mode === 'coffee'
+          ? Boolean(this.officeDeskMap.isInActiveCoffeePuddle(op.x, op.z, 0.4))
+          : other.chillRatio > 0.15;
+      if (!isWet) continue;
+
+      this.setCharacterTased(other, ELECTRIC_CONDUCTION_DURATION, shooter);
+      this.emitEvent('electric_chain', conductOrigin, 1.15, {
+        attackerId: shooter.id,
+        targetId: other.id,
+        tx: op.x,
+        ty: op.y + 0.35,
+        tz: op.z,
+        label: '⚡ 水滩导电!',
+      });
+      zappedAny = true;
+    }
+
+    if (!zappedAny && hitPuddlePos) {
+      this.emitEvent('electric_chain', hitPuddlePos, 0.9, {
+        attackerId: shooter.id,
+        tx: hitPuddlePos.x + 0.6,
+        ty: hitPuddlePos.y + 0.35,
+        tz: hitPuddlePos.z + 0.6,
+        label: '⚡ 水滩导电!',
+      });
+    }
+
+    return { hitPuddlePos };
   }
 
   private isFriendlyPair(aId: string | null, b: CharacterEntity): boolean {
@@ -1822,9 +2039,13 @@ export class PhysicsWorld {
 
   private detonateBomb(prop: PropEntity): void {
     const bp = prop.body.translation();
-    this.emitEvent('explosion', { x: bp.x, y: bp.y + 0.4, z: bp.z }, 1.9, {
+    const isGolden = prop.isGoldenBomb;
+    const blastRadius = isGolden ? BOMB_BLAST_RADIUS * GOLDEN_BOMB_BLAST_RADIUS_MULT : BOMB_BLAST_RADIUS;
+    const powerMult = isGolden ? GOLDEN_BOMB_POWER_MULT : 1.0;
+
+    this.emitEvent('explosion', { x: bp.x, y: bp.y + 0.4, z: bp.z }, isGolden ? 2.35 : 1.9, {
       attackerId: prop.ownerId ?? undefined,
-      label: 'BOOM!',
+      label: isGolden ? '🌟 黄金大爆炸!' : 'BOOM!',
     });
 
     for (const target of this.characters.values()) {
@@ -1834,9 +2055,9 @@ export class PhysicsWorld {
       const dy = tp.y - bp.y;
       const dz = tp.z - bp.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist > BOMB_BLAST_RADIUS) continue;
+      if (dist > blastRadius) continue;
 
-      const falloff = clamp(1 - dist / BOMB_BLAST_RADIUS, 0.35, 1.0);
+      const falloff = clamp(1 - dist / blastRadius, 0.35, 1.0);
       const distXZ = Math.max(0.05, Math.hypot(dx, dz));
       const attacker = prop.ownerId ? this.characters.get(prop.ownerId) ?? null : null;
 
@@ -1844,15 +2065,15 @@ export class PhysicsWorld {
         attacker,
         target,
         {
-          damage: BOMB_BLAST_DAMAGE * falloff,
-          dizzy: BOMB_BLAST_DIZZY * falloff,
+          damage: BOMB_BLAST_DAMAGE * falloff * powerMult,
+          dizzy: BOMB_BLAST_DIZZY * falloff * powerMult,
           impulse: {
-            x: (dx / distXZ) * BOMB_BLAST_IMPULSE * falloff,
-            y: BOMB_BLAST_UP_IMPULSE * falloff,
-            z: (dz / distXZ) * BOMB_BLAST_IMPULSE * falloff,
+            x: (dx / distXZ) * BOMB_BLAST_IMPULSE * falloff * powerMult,
+            y: BOMB_BLAST_UP_IMPULSE * falloff * Math.min(1.3, powerMult),
+            z: (dz / distXZ) * BOMB_BLAST_IMPULSE * falloff * powerMult,
           },
           kind: 'explosion',
-          label: falloff > 0.6 ? '炸飞!' : undefined,
+          label: isGolden ? '🌟 黄金炸飞!' : falloff > 0.6 ? '炸飞!' : undefined,
         },
         prop.isSpectatorProp
       );
@@ -2436,6 +2657,9 @@ export class PhysicsWorld {
     c.emoteCooldown = Math.max(0, c.emoteCooldown - dt);
     c.ledgeCoyoteTimer = Math.max(0, c.ledgeCoyoteTimer - dt);
     c.ledgeGrabBufferTimer = Math.max(0, c.ledgeGrabBufferTimer - dt);
+    c.waterFlapCooldown = Math.max(0, c.waterFlapCooldown - dt);
+    c.collarJabCooldown = Math.max(0, c.collarJabCooldown - dt);
+    c.collarJabAnimTimer = Math.max(0, c.collarJabAnimTimer - dt);
     if (c.ledgeCoyoteTimer <= 0) {
       c.lastNearLedge = null;
     }
@@ -2515,9 +2739,10 @@ export class PhysicsWorld {
     }
 
     // Struggle / mash detection when KO'd, grabbed, or stuck with a toilet plunger!
+    // Left Click (PUNCH / J) is primary for quiet office play; Space (JUMP) remains silently compatible.
     const grabber = this.findGrabberOf(c.id);
     const mashPressed =
-      this.justPressed(c, InputFlags.JUMP) || this.justPressed(c, InputFlags.PUNCH);
+      this.justPressed(c, InputFlags.PUNCH) || this.justPressed(c, InputFlags.JUMP);
 
     // Check if stuck with a plunger -> mashing pops it off!
     let stuckPlunger: PropEntity | null = null;
@@ -2537,10 +2762,16 @@ export class PhysicsWorld {
       }
     }
 
-    // Smooth parabolic mantle arc over cliff rim (replaces jarring instant teleport!)
+    // Smooth parabolic mantle arc over cliff rim (immune to edge stomp; hold PUNCH/HEADBUTT for counter-ram!)
     if (c.mantleTimer > 0 && c.mantleStart && c.mantleEnd && c.mantleNormal) {
       c.mantleTimer = Math.max(0, c.mantleTimer - dt);
       const u = clamp(1 - c.mantleTimer / Math.max(0.05, c.mantleDuration), 0, 1);
+      if (
+        this.isPressed(c, InputFlags.HEADBUTT) ||
+        (u > 0.35 && this.isPressed(c, InputFlags.PUNCH))
+      ) {
+        c.mantleCounterIntent = true;
+      }
       const horizEase = 1 - Math.pow(1 - u, 2);
       const arcPeak = Math.sin(u * Math.PI) * 0.62;
       const nextPos: Vec3 = {
@@ -2552,10 +2783,50 @@ export class PhysicsWorld {
       c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       this.applyUprightPD(c, dt, 0.25 * (1 - u), 0);
       if (c.mantleTimer <= 0) {
-        c.body.setLinvel(
-          { x: -c.mantleNormal.x * 2.2, y: 0.6, z: -c.mantleNormal.z * 2.2 },
-          true
-        );
+        const ln = c.mantleNormal;
+        const doCounterRam = c.mantleCounterIntent;
+        c.mantleCounterIntent = false;
+        if (doCounterRam) {
+          // Forward vault-ram counter-slam! Shoves careless edge-guarders staggering back!
+          c.body.setLinvel({ x: -ln.x * 6.2, y: 1.5, z: -ln.z * 6.2 }, true);
+          c.hitSquash = 0.78;
+          const landPos = c.body.translation();
+          let slammedAny = false;
+          for (const other of this.characters.values()) {
+            if (other.id === c.id || other.action === 'dead') continue;
+            const op = other.body.translation();
+            const dx = op.x - landPos.x;
+            const dy = op.y - landPos.y;
+            const dz = op.z - landPos.z;
+            const distXZ = Math.hypot(dx, dz);
+            if (distXZ <= 1.95 && Math.abs(dy) <= 1.45) {
+              const pushX = distXZ > 0.05 ? dx / distXZ : -ln.x;
+              const pushZ = distXZ > 0.05 ? dz / distXZ : -ln.z;
+              // Angle slight deflection outward if enemy is hugging the rim, or stagger straight back
+              const outBlendX = pushX * 0.65 + ln.x * 0.35;
+              const outBlendZ = pushZ * 0.65 + ln.z * 0.35;
+              const bLen = Math.max(0.05, Math.hypot(outBlendX, outBlendZ));
+              this.releaseGrab(other);
+              this.applyHit(c, other, {
+                damage: 6,
+                dizzy: 34,
+                impulse: {
+                  x: (outBlendX / bLen) * 116,
+                  y: 44,
+                  z: (outBlendZ / bLen) * 116,
+                },
+                kind: 'headbutt',
+                label: '💥 翻身反扑!',
+              });
+              slammedAny = true;
+            }
+          }
+          if (!slammedAny) {
+            this.emitEvent('swing', landPos, 0.65, { attackerId: c.id });
+          }
+        } else {
+          c.body.setLinvel({ x: -ln.x * 2.2, y: 0.6, z: -ln.z * 2.2 }, true);
+        }
         c.mantleStart = null;
         c.mantleEnd = null;
         c.mantleNormal = null;
@@ -2566,12 +2837,16 @@ export class PhysicsWorld {
 
     // Frozen into a square ice cube (1.7s Freeze Gun with 3 active counterplay escapes!)
     if (c.frozenTimer > 0) {
-      // Counterplay 3: Falling off platform edge + pressing Grab/Jump auto-shatters ice for Ledge Grab!
+      c.punchHoldTimer = 0;
+      c.punchCharge = 0;
+      // Counterplay 3: Falling off platform edge + pressing Grab/Punch/Jump auto-shatters ice for Ledge Grab!
       if (
         !c.grounded &&
         pos.y < -0.1 &&
         c.chillRatio < 0.95 &&
-        (this.isPressed(c, InputFlags.GRAB) || this.justPressed(c, InputFlags.JUMP))
+        (this.isPressed(c, InputFlags.GRAB) ||
+          this.justPressed(c, InputFlags.PUNCH) ||
+          this.justPressed(c, InputFlags.JUMP))
       ) {
         this.unfreezeCharacter(c, 'cliff');
         c.ledgeGrabBufferTimer = LEDGE_COYOTE_WINDOW;
@@ -2772,37 +3047,159 @@ export class PhysicsWorld {
         c.stamina >= 6 &&
         c.exhaustTimer <= 0
       ) {
-        this.handleActionInputs(c);
+        this.handleActionInputs(c, dt);
       } else {
         this.applyUprightPD(c, dt, 0.14, 0);
         return;
       }
     }
 
-    // Handle active timed actions (punch, weapon_swing, kick, dropkick, headbutt, roll)
+    // Handle active timed actions (punch, heavy_punch, weapon_swing, kick, dropkick, headbutt, roll)
     this.updateActiveCombatAction(c, dt);
+
+    // Broken Ice quiet left-click water splash-hop survival when submerged and not holding a ledge!
+    const inIcyWater =
+      this.stageMode === 'arena' &&
+      this.mapId === 'broken_ice' &&
+      pos.y < ICE_WATER_Y + 0.35;
+    if (inIcyWater && mashPressed && c.waterFlapCooldown <= 0 && c.chillRatio < 0.98) {
+      c.waterFlapCooldown = ICE_WATER_FLAP_COOLDOWN;
+      const lv = c.body.linvel();
+      const fwd = forwardFromYaw(c.yaw);
+      c.body.setLinvel(
+        {
+          x: lv.x + fwd.x * 1.4,
+          y: Math.max(lv.y + 3.0, ICE_WATER_FLAP_VY),
+          z: lv.z + fwd.z * 1.4,
+        },
+        true
+      );
+      c.mashPulse++;
+      c.hitSquash = 0.45;
+      this.emitEvent('water_splash', { x: pos.x, y: ICE_WATER_Y + 0.16, z: pos.z }, 0.55, {
+        targetId: c.id,
+      });
+    }
 
     // Handle new action triggers if not locked in a strike/roll
     const inLockedMove =
       c.action === 'dropkick' ||
       c.action === 'headbutt' ||
       c.action === 'roll' ||
-      c.action === 'weapon_swing';
+      c.action === 'weapon_swing' ||
+      c.action === 'heavy_punch';
 
     if (!inLockedMove) {
-      this.handleActionInputs(c);
+      this.handleActionInputs(c, dt, inIcyWater, Boolean(grabber));
+    } else {
+      c.punchHoldTimer = 0;
+      c.punchCharge = 0;
     }
 
     // Locomotion & facing
     this.updateLocomotion(c, dt, groundInfo);
   }
 
-  private handleActionInputs(c: CharacterEntity): void {
+  private findEdgeStompTarget(c: CharacterEntity): CharacterEntity | null {
+    const ap = c.body.translation();
+    const fwd = forwardFromYaw(c.yaw);
+    let best: CharacterEntity | null = null;
+    let bestDist = Infinity;
+    for (const other of this.characters.values()) {
+      if (other.id === c.id || other.action === 'dead') continue;
+      if (other.grabKind !== 'ledge' || other.mantleTimer > 0) continue;
+      const tp = other.body.translation();
+      const dx = tp.x - ap.x;
+      const dz = tp.z - ap.z;
+      const dy = ap.y - tp.y; // stomper is above ledge-hanger
+      if (dy < -0.25 || dy > 2.2) continue;
+      const distXZ = Math.hypot(dx, dz);
+      if (distXZ > 1.95) continue;
+      const dot = distXZ > 0.05 ? (dx / distXZ) * fwd.x + (dz / distXZ) * fwd.z : 1;
+      if (distXZ > 0.9 && dot < 0.05) continue;
+      if (distXZ < bestDist) {
+        bestDist = distXZ;
+        best = other;
+      }
+    }
+    return best;
+  }
+
+  private performEdgeStomp(attacker: CharacterEntity, targetId: string): boolean {
+    const target = this.characters.get(targetId);
+    if (!target || target.action === 'dead' || target.grabKind !== 'ledge' || target.mantleTimer > 0) {
+      return false;
+    }
+    const ap = attacker.body.translation();
+    const tp = target.body.translation();
+    if (Math.hypot(tp.x - ap.x, tp.z - ap.z) > 2.25) return false;
+
+    const ledgeNormal = target.ledgeNormal ? { ...target.ledgeNormal } : null;
+    const isSpawnProtected = this.trophyHeistMode && target.immuneTimer > 0;
+    if (!isSpawnProtected) {
+      target.hp = Math.max(0, target.hp - 6);
+    }
+    target.hurtTimer = 0.42;
+    target.hitSquash = 0.95;
+    target.lastHitById = attacker.id;
+    target.lastHitTimer = 6.0;
+    target.climbProgress = Math.max(0, target.climbProgress - EDGE_STOMP_CLIMB_REDUCTION);
+    target.body.applyImpulse({ x: 0, y: -38, z: 0 }, true);
+
+    if (this.activeMutator !== 'infinite_espresso') {
+      target.stamina = Math.max(0, target.stamina - EDGE_STOMP_STAMINA_DRAIN);
+      target.staminaRegenDelay = STAMINA_REGEN_DELAY;
+    }
+
+    const evtPos = target.ledgePoint ?? { x: tp.x, y: tp.y + 0.4, z: tp.z };
+    this.emitEvent('edge_stomp', evtPos, 1.35, {
+      attackerId: attacker.id,
+      targetId: target.id,
+      label: '👟 踩手!',
+    });
+    this.onStatEvent?.({
+      type: 'hit',
+      attackerId: attacker.id,
+      targetId: target.id,
+      damage: 6,
+      isFriendly: this.isFriendlyPair(attacker.id, target),
+      isSpectator: false,
+    });
+
+    if (this.activeMutator !== 'infinite_espresso' && target.stamina <= 0.01) {
+      target.stamina = 0;
+      target.exhaustTimer = EXHAUST_LOCKOUT;
+      this.releaseGrab(target);
+      if (ledgeNormal) {
+        target.body.applyImpulse(
+          { x: ledgeNormal.x * 38, y: -26, z: ledgeNormal.z * 38 },
+          true
+        );
+      }
+    }
+    return true;
+  }
+
+  private cancelPunchCharge(c: CharacterEntity): void {
+    c.punchHoldTimer = 0;
+    c.punchCharge = 0;
+    if (c.action === 'charge_punch') {
+      c.action = 'idle';
+    }
+  }
+
+  private handleActionInputs(
+    c: CharacterEntity,
+    dt: number,
+    inIcyWater = false,
+    isBeingGrabbed = false
+  ): void {
     const isLifting = c.action === 'lift';
     const isGrabbingEntity = c.grabKind === 'character' || c.grabKind === 'prop';
 
     // Jump
     if (this.justPressed(c, InputFlags.JUMP) && c.grounded && c.jumpCooldown <= 0 && !isLifting) {
+      this.cancelPunchCharge(c);
       const lv = c.body.linvel();
       c.body.setLinvel({ x: lv.x, y: JUMP_SPEED, z: lv.z }, true);
       c.jumpCooldown = JUMP_COOLDOWN;
@@ -2810,7 +3207,7 @@ export class PhysicsWorld {
       c.hitSquash = 0.55;
     }
 
-    // Roll (dodge forward)
+    // Roll (dodge forward with 0.20s true i-frame window!)
     if (
       this.justPressed(c, InputFlags.ROLL) &&
       c.rollCooldown <= 0 &&
@@ -2818,6 +3215,7 @@ export class PhysicsWorld {
       c.stamina >= 6 &&
       c.exhaustTimer <= 0
     ) {
+      this.cancelPunchCharge(c);
       this.consumeStamina(c, ROLL_STAMINA);
       const fwd = forwardFromYaw(c.yaw);
       const lv = c.body.linvel();
@@ -2829,6 +3227,7 @@ export class PhysicsWorld {
       c.actionTimer = ROLL_DURATION;
       c.actionDuration = ROLL_DURATION;
       c.rollCooldown = ROLL_COOLDOWN;
+      c.rollPerfectTriggered = false;
       c.actionHitApplied = false;
       this.emitEvent('roll', c.body.translation(), 0.7, { attackerId: c.id });
       return;
@@ -2842,6 +3241,7 @@ export class PhysicsWorld {
       c.stamina >= 6 &&
       c.exhaustTimer <= 0
     ) {
+      this.cancelPunchCharge(c);
       this.releaseGrab(c);
       this.consumeStamina(c, HEADBUTT_STAMINA);
       const fwd = forwardFromYaw(c.yaw);
@@ -2859,8 +3259,29 @@ export class PhysicsWorld {
       return;
     }
 
-    // Dropkick (airborne kick or sprinting kick -> jump+dropkick!) vs Ground Kick
+    // Edge Stomp / Dropkick / Ground Kick
     if (this.justPressed(c, InputFlags.KICK) && c.kickCooldown <= 0 && !isGrabbingEntity) {
+      this.cancelPunchCharge(c);
+      // Priority: if standing near cliff rim with a ledge-hanging opponent right below, do Edge Stomp!
+      if (c.grounded && c.exhaustTimer <= 0) {
+        const stompTarget = this.findEdgeStompTarget(c);
+        if (stompTarget) {
+          this.consumeStamina(c, GROUND_KICK_STAMINA);
+          c.action = 'ground_kick';
+          c.actionTimer = 0.24;
+          c.actionDuration = 0.24;
+          c.kickCooldown = GROUND_KICK_COOLDOWN;
+          c.actionHitApplied = false;
+          c.edgeStompTargetId = stompTarget.id;
+          // Face down toward the hanging foe without lunging off the cliff!
+          const tp = stompTarget.body.translation();
+          const ap = c.body.translation();
+          c.yaw = Math.atan2(tp.x - ap.x, tp.z - ap.z);
+          this.emitEvent('swing', ap, 0.45, { attackerId: c.id });
+          return;
+        }
+      }
+
       const sprinting = this.isPressed(c, InputFlags.SPRINT) && c.stamina > 8;
       const shouldDropkick = !c.grounded || sprinting;
 
@@ -2881,6 +3302,7 @@ export class PhysicsWorld {
         c.actionDuration = DROPKICK_ACTIVE;
         c.kickCooldown = DROPKICK_COOLDOWN;
         c.actionHitApplied = false;
+        c.edgeStompTargetId = null;
         c.grounded = false;
         this.emitEvent('swing', c.body.translation(), 0.5, { attackerId: c.id });
         return;
@@ -2891,38 +3313,92 @@ export class PhysicsWorld {
         c.actionDuration = 0.22;
         c.kickCooldown = GROUND_KICK_COOLDOWN;
         c.actionHitApplied = false;
+        c.edgeStompTargetId = null;
         const fwd = forwardFromYaw(c.yaw);
         c.body.applyImpulse({ x: fwd.x * 40, y: 12, z: fwd.z * 40 }, true);
         return;
       }
     }
 
-    // Punch OR Equipped Weapon Use (skipped if currently grabbing/charging a throw)
-    if (
-      this.justPressed(c, InputFlags.PUNCH) &&
-      c.punchCooldown <= 0 &&
+    // Equipped Weapon Use (instant on press!)
+    if (c.heldWeaponId) {
+      this.cancelPunchCharge(c);
+      if (
+        this.justPressed(c, InputFlags.PUNCH) &&
+        c.punchCooldown <= 0 &&
+        !isGrabbingEntity &&
+        !this.isPressed(c, InputFlags.GRAB) &&
+        c.action !== 'weapon_swing'
+      ) {
+        this.weaponSystem.triggerWeaponUse(this.createWeaponBridge(), c);
+      }
+      return;
+    }
+
+    // Unarmed Punch (<0.20s tap) vs Charged Haymaker (hold >=0.20s, max 0.85s)
+    // Zero conflict with grabbing, water flapping, or struggling free when grabbed!
+    const eligibleForUnarmedPunch =
       !isGrabbingEntity &&
       !this.isPressed(c, InputFlags.GRAB) &&
-      c.action !== 'punch_l' &&
-      c.action !== 'punch_r' &&
-      c.action !== 'weapon_swing'
-    ) {
-      if (c.heldWeaponId) {
-        this.weaponSystem.triggerWeaponUse(this.createWeaponBridge(), c);
-        return;
+      !inIcyWater &&
+      !isBeingGrabbed &&
+      (c.action === 'idle' || c.action === 'move' || c.action === 'charge_punch');
+
+    if (!eligibleForUnarmedPunch) {
+      this.cancelPunchCharge(c);
+      return;
+    }
+
+    const holdingPunch = this.isPressed(c, InputFlags.PUNCH);
+    if (holdingPunch && (c.punchHoldTimer > 0 || c.punchCooldown <= 0)) {
+      c.punchHoldTimer += dt;
+      if (c.punchHoldTimer >= HAYMAKER_HOLD_THRESHOLD) {
+        c.action = 'charge_punch';
+        c.punchCharge = clamp(
+          (c.punchHoldTimer - HAYMAKER_HOLD_THRESHOLD) /
+            (HAYMAKER_CHARGE_MAX - HAYMAKER_HOLD_THRESHOLD),
+          0,
+          1
+        );
       }
+    } else if (c.punchHoldTimer > 0) {
+      const held = c.punchHoldTimer;
+      c.punchHoldTimer = 0;
+      c.punchCharge = 0;
 
-      c.action = c.nextPunchLeft ? 'punch_l' : 'punch_r';
-      c.nextPunchLeft = !c.nextPunchLeft;
-      c.actionTimer = PUNCH_WINDUP + PUNCH_ACTIVE;
-      c.actionDuration = PUNCH_WINDUP + PUNCH_ACTIVE;
-      c.punchCooldown = PUNCH_COOLDOWN;
-      c.actionHitApplied = false;
+      if (held >= HAYMAKER_HOLD_THRESHOLD) {
+        // Release Charged Haymaker!
+        const power = clamp(
+          (held - HAYMAKER_HOLD_THRESHOLD) / (HAYMAKER_CHARGE_MAX - HAYMAKER_HOLD_THRESHOLD),
+          0,
+          1
+        );
+        if (c.stamina > 0) {
+          this.consumeStamina(c, Math.min(c.stamina, HAYMAKER_STAMINA));
+        }
+        c.heavyPunchPower = power;
+        c.action = 'heavy_punch';
+        c.actionTimer = 0.28;
+        c.actionDuration = 0.28;
+        c.punchCooldown = HAYMAKER_COOLDOWN;
+        c.actionHitApplied = false;
+        const fwd = forwardFromYaw(c.yaw);
+        const stepImpulse = 54 + power * 42;
+        c.body.applyImpulse({ x: fwd.x * stepImpulse, y: 10, z: fwd.z * stepImpulse }, true);
+        this.emitEvent('swing', c.body.translation(), 0.75 + power * 0.3, { attackerId: c.id });
+      } else {
+        // Snappy alternating light punch!
+        c.action = c.nextPunchLeft ? 'punch_l' : 'punch_r';
+        c.nextPunchLeft = !c.nextPunchLeft;
+        c.actionTimer = PUNCH_WINDUP + PUNCH_ACTIVE;
+        c.actionDuration = PUNCH_WINDUP + PUNCH_ACTIVE;
+        c.punchCooldown = PUNCH_COOLDOWN;
+        c.actionHitApplied = false;
 
-      // Subtle forward momentum step on punch + airy whoosh SFX
-      const fwd = forwardFromYaw(c.yaw);
-      c.body.applyImpulse({ x: fwd.x * 24, y: 0, z: fwd.z * 24 }, true);
-      this.emitEvent('swing', c.body.translation(), 0.35, { attackerId: c.id });
+        const fwd = forwardFromYaw(c.yaw);
+        c.body.applyImpulse({ x: fwd.x * 24, y: 0, z: fwd.z * 24 }, true);
+        this.emitEvent('swing', c.body.translation(), 0.35, { attackerId: c.id });
+      }
     }
   }
 
@@ -2930,6 +3406,7 @@ export class PhysicsWorld {
     if (
       c.action !== 'punch_l' &&
       c.action !== 'punch_r' &&
+      c.action !== 'heavy_punch' &&
       c.action !== 'weapon_swing' &&
       c.action !== 'ground_kick' &&
       c.action !== 'dropkick' &&
@@ -2960,19 +3437,41 @@ export class PhysicsWorld {
           eventKind: 'punch',
         });
         if (hit) c.actionHitApplied = true;
-      } else if (c.action === 'ground_kick' && elapsed >= 0.06) {
+      } else if (c.action === 'heavy_punch' && elapsed >= 0.06) {
+        const power = clamp(c.heavyPunchPower, 0, 1);
         const hit = this.performMeleeHitCheck(c, {
-          range: GROUND_KICK_RANGE,
-          coneCos: 0.2,
-          damage: GROUND_KICK_DAMAGE,
-          dizzy: GROUND_KICK_DIZZY,
-          impulseMag: GROUND_KICK_IMPULSE,
-          upImpulse: 28,
+          range: HAYMAKER_RANGE,
+          coneCos: 0.15,
+          damage: lerp(HAYMAKER_DAMAGE_MIN, HAYMAKER_DAMAGE_MAX, power),
+          dizzy: lerp(HAYMAKER_DIZZY_MIN, HAYMAKER_DIZZY_MAX, power),
+          impulseMag: lerp(HAYMAKER_IMPULSE_MIN, HAYMAKER_IMPULSE_MAX, power),
+          upImpulse: lerp(30, 48, power),
           canHeadshotCrit: false,
-          breaksGrab: false,
-          eventKind: 'kick',
+          breaksGrab: true,
+          forceDropWeapon: true,
+          eventKind: 'heavy_punch',
+          customLabel: power >= 0.85 ? '💥 满蓄重勾拳!' : '👊 重勾拳!',
         });
         if (hit) c.actionHitApplied = true;
+      } else if (c.action === 'ground_kick' && elapsed >= 0.06) {
+        if (c.edgeStompTargetId) {
+          this.performEdgeStomp(c, c.edgeStompTargetId);
+          c.edgeStompTargetId = null;
+          c.actionHitApplied = true;
+        } else {
+          const hit = this.performMeleeHitCheck(c, {
+            range: GROUND_KICK_RANGE,
+            coneCos: 0.2,
+            damage: GROUND_KICK_DAMAGE,
+            dizzy: GROUND_KICK_DIZZY,
+            impulseMag: GROUND_KICK_IMPULSE,
+            upImpulse: 28,
+            canHeadshotCrit: false,
+            breaksGrab: false,
+            eventKind: 'kick',
+          });
+          if (hit) c.actionHitApplied = true;
+        }
       } else if (c.action === 'headbutt' && elapsed >= 0.05) {
         const bhMult = this.activeMutator === 'big_head' ? BIG_HEAD_HEADBUTT_MULT : 1.0;
         const hit = this.performMeleeHitCheck(c, {
@@ -3041,7 +3540,9 @@ export class PhysicsWorld {
       upImpulse: number;
       canHeadshotCrit: boolean;
       breaksGrab: boolean;
+      forceDropWeapon?: boolean;
       eventKind: CombatEventKind;
+      customLabel?: string;
     }
   ): boolean {
     const ap = attacker.body.translation();
@@ -3053,6 +3554,8 @@ export class PhysicsWorld {
     const sumoImpulseMult = this.activeMutator === 'giant_sumo' ? 1.12 : 1.0;
     for (const target of this.characters.values()) {
       if (target.id === attacker.id || target.action === 'dead') continue;
+      // Mantling climbers are immune to edge-interrupt strikes during their brief vault!
+      if (target.mantleTimer > 0) continue;
       const tp = target.body.translation();
       const dx = tp.x - ap.x;
       const dy = tp.y - ap.y;
@@ -3066,8 +3569,8 @@ export class PhysicsWorld {
       const dot = dirX * fwd.x + dirZ * fwd.z;
       if (distXZ > 0.55 && dot < cfg.coneCos) continue;
 
-      // Roll dodge gives small evasion window against punches
-      if (target.action === 'roll' && cfg.eventKind === 'punch' && distXZ > 0.85) {
+      // True Roll Invincibility Window (0.20s) + Perfect Dodge reward!
+      if (this.tryRollEvade(target, attacker)) {
         continue;
       }
 
@@ -3090,8 +3593,10 @@ export class PhysicsWorld {
 
       if (cfg.breaksGrab) {
         this.releaseGrab(target);
-        // Headbutt & dropkick also knock weapons out of opponent's hands!
-        if (cfg.eventKind === 'headbutt' && target.heldWeaponId && Math.random() < 0.72) {
+        // Charged Haymaker & Headbutt knock weapons out of opponent's hands!
+        if (cfg.forceDropWeapon && target.heldWeaponId) {
+          this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
+        } else if (cfg.eventKind === 'headbutt' && target.heldWeaponId && Math.random() < 0.72) {
           this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
         }
         if (target.grabTargetId === attacker.id) {
@@ -3099,19 +3604,21 @@ export class PhysicsWorld {
         }
       }
 
-      const label = isCrit
-        ? Math.random() < 0.5
-          ? '暴击!'
-          : 'BONK!'
-        : cfg.eventKind === 'dropkick'
-          ? '飞踢 POW!'
-          : cfg.eventKind === 'headbutt'
-            ? 'BONK!'
-            : cfg.eventKind === 'kick'
-              ? '啪!'
-              : Math.random() < 0.55
+      const label =
+        cfg.customLabel ??
+        (isCrit
+          ? Math.random() < 0.5
+            ? '暴击!'
+            : 'BONK!'
+          : cfg.eventKind === 'dropkick'
+            ? '飞踢 POW!'
+            : cfg.eventKind === 'headbutt'
+              ? 'BONK!'
+              : cfg.eventKind === 'kick'
                 ? '啪!'
-                : undefined;
+                : Math.random() < 0.55
+                  ? '啪!'
+                  : undefined);
 
       this.applyHit(attacker, target, {
         damage: cfg.damage * mult,
@@ -3232,12 +3739,21 @@ export class PhysicsWorld {
 
     // Apply physical knockback + comical tip-over torque!
     // Ice shell grants 0.55x knockback armor (resists being shoved off-map); Hulk buff grants 0.72x!
+    // Smash-style Injury Scaling: low HP amplifies incoming knockback & dizzy (safely clamped!)
     const wasFrozen = target.frozenTimer > 0;
     const resist = isSpawnProtected ? 0.25 : wasFrozen ? 0.55 : target.hulkTimer > 0 ? 0.72 : 1.0;
+    const injuryMult =
+      isSpawnProtected
+        ? 1.0
+        : target.hp <= INJURY_TIER2_HP
+          ? INJURY_TIER2_MULT
+          : target.hp <= INJURY_TIER1_HP
+            ? INJURY_TIER1_MULT
+            : 1.0;
     const scaledImp = {
-      x: hit.impulse.x * resist,
-      y: hit.impulse.y * resist,
-      z: hit.impulse.z * resist,
+      x: hit.impulse.x * resist * injuryMult,
+      y: hit.impulse.y * resist * Math.min(1.18, injuryMult),
+      z: hit.impulse.z * resist * injuryMult,
     };
     target.body.applyImpulse(scaledImp, true);
     target.body.applyTorqueImpulse(
@@ -3254,7 +3770,8 @@ export class PhysicsWorld {
       hit.kind === 'explosion' ||
       hit.kind === 'tomato_smash' ||
       hit.kind === 'fish_slap' ||
-      hit.kind === 'dropkick';
+      hit.kind === 'dropkick' ||
+      hit.kind === 'heavy_punch';
     const hulkBonus = attacker && attacker.hulkTimer > 0 ? 0.5 : 0;
     const maxHoriz =
       (isHeavyKnockback ? MAX_KNOCKBACK_HORIZ_HEAVY : MAX_KNOCKBACK_HORIZ_NORMAL) +
@@ -3279,6 +3796,7 @@ export class PhysicsWorld {
       hit.kind === 'kick' ||
       hit.kind === 'headbutt' ||
       hit.kind === 'dropkick' ||
+      hit.kind === 'heavy_punch' ||
       hit.kind === 'keyboard_smash' ||
       hit.kind === 'pan_clang' ||
       hit.kind === 'fish_slap' ||
@@ -3290,10 +3808,11 @@ export class PhysicsWorld {
       exemptDizzy = true;
     }
 
-    // Interrupt target grab on heavy impacts
+    // Interrupt target grab & punch charge on heavy impacts
     const heavyBreaksGrab =
       hit.kind === 'dropkick' ||
       hit.kind === 'headbutt' ||
+      hit.kind === 'heavy_punch' ||
       hit.kind === 'crit' ||
       hit.kind === 'explosion' ||
       hit.kind === 'fish_slap' ||
@@ -3303,6 +3822,7 @@ export class PhysicsWorld {
       hit.kind === 'taser_zap' ||
       hit.kind === 'freeze_hit';
     if (heavyBreaksGrab && !isSpawnProtected) {
+      this.cancelPunchCharge(target);
       this.releaseGrab(target);
       if (wasCarryingTrophy && attacker && attacker.id !== target.id && !isFriendly) {
         this.onStatEvent?.({
@@ -3316,7 +3836,10 @@ export class PhysicsWorld {
     const intensity =
       hit.kind === 'explosion' || hit.kind === 'tomato_smash'
         ? 1.65
-        : hit.kind === 'dropkick' || hit.kind === 'keyboard_smash' || hit.kind === 'pan_clang'
+        : hit.kind === 'dropkick' ||
+            hit.kind === 'heavy_punch' ||
+            hit.kind === 'keyboard_smash' ||
+            hit.kind === 'pan_clang'
           ? 1.45
           : hit.kind === 'crit'
             ? 1.25
@@ -3348,7 +3871,7 @@ export class PhysicsWorld {
 
     // Dizzy accumulation (blocked during wake immunity or when ice armor absorbs shatter!)
     if (!exemptDizzy && target.action !== 'ko' && target.immuneTimer <= 0) {
-      target.dizzy = Math.min(MAX_DIZZY, target.dizzy + hit.dizzy);
+      target.dizzy = Math.min(MAX_DIZZY, target.dizzy + hit.dizzy * injuryMult);
       target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
 
       if (target.dizzy >= MAX_DIZZY) {
@@ -3365,6 +3888,7 @@ export class PhysicsWorld {
   }
 
   private triggerKO(target: CharacterEntity, attacker: CharacterEntity | null): void {
+    this.cancelPunchCharge(target);
     this.releaseGrab(target);
     this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
     target.koCount++;
@@ -3678,8 +4202,8 @@ export class PhysicsWorld {
       const fz = (targetPos.z - pos.z) * 240 - lv.z * 28;
       c.body.applyImpulse({ x: fx * dt, y: fy * dt, z: fz * dt }, true);
 
-      // Mash Space to climb over the cliff edge!
-      if (this.justPressed(c, InputFlags.JUMP)) {
+      // Quiet Left-Click (PUNCH / J) primary climb mash (Space silently compatible)!
+      if (this.justPressed(c, InputFlags.PUNCH) || this.justPressed(c, InputFlags.JUMP)) {
         c.climbProgress += 1 / CLIMB_MASH_REQUIRED;
         c.mashPulse++;
         c.body.applyImpulse({ x: 0, y: 65, z: 0 }, true);
@@ -3689,7 +4213,7 @@ export class PhysicsWorld {
           const ln = { ...c.ledgeNormal };
           const startPos = { ...c.body.translation() };
           this.releaseGrab(c);
-          // Smooth upward-forward parabolic mantle vault onto the deck (zero jarring teleport!)
+          // Smooth upward-forward parabolic mantle vault onto the deck (immune to edge stomp!)
           c.action = 'climb';
           c.mantleDuration = MANTLE_DURATION;
           c.mantleTimer = MANTLE_DURATION;
@@ -3700,6 +4224,7 @@ export class PhysicsWorld {
             z: lp.z - ln.z * 0.72,
           };
           c.mantleNormal = ln;
+          c.mantleCounterIntent = this.isPressed(c, InputFlags.HEADBUTT);
           c.hitSquash = 0.6;
           this.emitEvent('climb_up', lp, 0.9, {
             attackerId: c.id,
@@ -3819,6 +4344,95 @@ export class PhysicsWorld {
           );
           c.yaw = lerpAngle(c.yaw, Math.atan2(tp.x - gp.x, tp.z - gp.z), 0.22);
         } else {
+          // Awake-opponent clinch derivatives: Back Throw (HEADBUTT) & Collar Jab (PUNCH)!
+          if (!canLift) {
+            // 1. Over-the-shoulder Back Throw (过肩背摔) on Headbutt key (Q / Middle Click / L)!
+            if (
+              this.justPressed(c, InputFlags.HEADBUTT) &&
+              c.headbuttCooldown <= 0 &&
+              c.stamina >= 8 &&
+              c.exhaustTimer <= 0
+            ) {
+              this.consumeStamina(c, BACK_THROW_STAMINA);
+              c.headbuttCooldown = BACK_THROW_COOLDOWN;
+              const fwd = forwardFromYaw(c.yaw);
+              const backX = -fwd.x;
+              const backZ = -fwd.z;
+              const hulkMult = c.hulkTimer > 0 ? HULK_IMPULSE_MULT : 1.0;
+
+              this.releaseGrab(c);
+              if (target.grabTargetId === c.id) {
+                this.releaseGrab(target);
+              }
+              this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
+
+              target.body.setTranslation(
+                { x: gp.x + backX * 0.78, y: gp.y + 0.82, z: gp.z + backZ * 0.78 },
+                true
+              );
+              target.body.setLinvel(
+                {
+                  x: backX * 8.6 * hulkMult,
+                  y: 5.7 * Math.min(1.2, hulkMult),
+                  z: backZ * 8.6 * hulkMult,
+                },
+                true
+              );
+              target.body.setAngvel(
+                { x: -backZ * 10, y: (Math.random() - 0.5) * 4, z: backX * 10 },
+                true
+              );
+              target.lastHitById = c.id;
+              target.lastHitTimer = 6.0;
+              target.hurtTimer = 0.55;
+              target.hitSquash = 0.95;
+              const isSpawnProt = this.trophyHeistMode && target.immuneTimer > 0;
+              if (!isSpawnProt) {
+                target.hp = Math.max(0, target.hp - BACK_THROW_DAMAGE);
+                if (target.action !== 'ko' && target.immuneTimer <= 0) {
+                  target.dizzy = Math.min(MAX_DIZZY, target.dizzy + BACK_THROW_DIZZY);
+                  target.dizzyDecayDelay = DIZZY_DECAY_DELAY;
+                  if (target.dizzy >= MAX_DIZZY) {
+                    this.triggerKO(target, c);
+                  }
+                }
+              }
+
+              c.body.applyImpulse({ x: fwd.x * 28, y: 12, z: fwd.z * 28 }, true);
+              c.hitSquash = 0.72;
+              this.emitEvent('back_throw', target.body.translation(), 1.4, {
+                attackerId: c.id,
+                targetId: target.id,
+                tx: gp.x + backX * 2.4,
+                ty: gp.y + 1.1,
+                tz: gp.z + backZ * 2.4,
+                label: '🤼 过肩背摔!',
+              });
+              this.onStatEvent?.({ type: 'throw', throwerId: c.id, targetId: target.id });
+              return;
+            }
+
+            // 2. Collar Jab (抓衣领捣拳) on light Left Click tap!
+            if (
+              this.justPressed(c, InputFlags.PUNCH) &&
+              c.collarJabCooldown <= 0 &&
+              c.stamina >= 6 &&
+              c.exhaustTimer <= 0
+            ) {
+              this.consumeStamina(c, COLLAR_JAB_STAMINA);
+              c.collarJabCooldown = COLLAR_JAB_COOLDOWN;
+              c.collarJabAnimTimer = 0.16;
+              const fwd = forwardFromYaw(c.yaw);
+              this.applyHit(c, target, {
+                damage: COLLAR_JAB_DAMAGE,
+                dizzy: COLLAR_JAB_DIZZY,
+                impulse: { x: fwd.x * 26, y: 12, z: fwd.z * 26 },
+                kind: 'punch',
+                label: '👊 捣拳揍脸!',
+              });
+            }
+          }
+
           // Pull grabbed target gently in front of grabber
           const fwd = forwardFromYaw(c.yaw);
           const desired = {
@@ -4277,7 +4891,8 @@ export class PhysicsWorld {
       grabCarrySpeed = 0.72;
     }
 
-    const carrySlowdown = grabCarrySpeed * weaponSpeedMult;
+    const chargeSlowdown = c.action === 'charge_punch' ? 0.68 : 1.0;
+    const carrySlowdown = grabCarrySpeed * weaponSpeedMult * chargeSlowdown;
 
     const maxSpeed =
       (wantsSprint ? SPRINT_SPEED : WALK_SPEED) * carrySlowdown * hulkSpeedMult * espressoSpeedMult;
@@ -4364,6 +4979,13 @@ export class PhysicsWorld {
     } else if (c.action === 'punch_r') {
       extraYaw = 0.36;
       targetPitch = 0.22;
+    } else if (c.action === 'charge_punch') {
+      // Lean back & wind up waist for Charged Haymaker!
+      extraYaw = -0.45 - c.punchCharge * 0.48;
+      targetPitch = -0.22 - c.punchCharge * 0.16;
+    } else if (c.action === 'heavy_punch') {
+      extraYaw = 0.65;
+      targetPitch = 0.34;
     } else if (c.action === 'headbutt') {
       targetPitch = 0.85;
     } else if (c.action === 'dropkick') {
@@ -4461,10 +5083,27 @@ export class PhysicsWorld {
       localL = { x: 0.46, y: 0.06, z: -0.12 };
       localR = { x: -0.22, y: 0.16, z: 0.92 };
       stiffness = 120;
+    } else if (c.action === 'charge_punch') {
+      // Left arm forward balance, right fist pulled far back coiled up!
+      localL = { x: 0.36, y: 0.18, z: 0.56 };
+      localR = { x: -0.58, y: 0.16, z: -0.36 - c.punchCharge * 0.24 };
+      stiffness = 115;
+    } else if (c.action === 'heavy_punch') {
+      // Wide roaring right haymaker hook!
+      localL = { x: 0.54, y: 0.04, z: -0.28 };
+      localR = { x: 0.14, y: 0.22, z: 1.04 };
+      stiffness = 155;
     } else if (c.action === 'grab') {
-      localL = { x: 0.30, y: 0.14, z: 0.72 };
-      localR = { x: -0.30, y: 0.14, z: 0.72 };
-      stiffness = 85;
+      if (c.collarJabAnimTimer > 0) {
+        // One-handed collar grip + right fist punching face!
+        localL = { x: 0.28, y: 0.16, z: 0.72 };
+        localR = { x: -0.14, y: 0.24, z: 0.96 };
+        stiffness = 130;
+      } else {
+        localL = { x: 0.30, y: 0.14, z: 0.72 };
+        localR = { x: -0.30, y: 0.14, z: 0.72 };
+        stiffness = 85;
+      }
     } else if (c.action === 'lift') {
       localL = { x: 0.34, y: 0.85, z: 0.18 };
       localR = { x: -0.34, y: 0.85, z: 0.18 };
@@ -4614,6 +5253,8 @@ export class PhysicsWorld {
     if (
       c.action === 'punch_l' ||
       c.action === 'punch_r' ||
+      c.action === 'charge_punch' ||
+      c.action === 'heavy_punch' ||
       c.action === 'weapon_swing' ||
       c.action === 'dropkick' ||
       c.action === 'headbutt' ||
@@ -4688,6 +5329,15 @@ export class PhysicsWorld {
         plungerVictimId: c.plungerVictimId,
         respawnTimer: c.action === 'dead' && this.autoRespawn ? Math.max(0, round3(c.respawnTimer)) : undefined,
         coopCarry: coopCarry || undefined,
+        punchCharge: c.punchCharge > 0.01 ? round3(c.punchCharge) : undefined,
+        rollIframe: this.isRollInvincible(c) || undefined,
+        grabbingAwake:
+          c.grabKind === 'character' && c.grabTargetId
+            ? (() => {
+                const gt = this.characters.get(c.grabTargetId!);
+                return Boolean(gt && gt.action !== 'ko' && gt.action !== 'whiff_stun' && gt.action !== 'dead');
+              })() || undefined
+            : undefined,
       });
     }
     return list;
@@ -4732,6 +5382,20 @@ export class PhysicsWorld {
         snap.coopTeamId = meta?.coopTeamId ?? null;
         snap.tugOfWar = Boolean(meta?.tugOfWar);
         snap.points = prop.kind === 'golden_trophy' ? GOLDEN_TROPHY_POINTS : SLACKER_POUCH_POINTS;
+      }
+      if (
+        prop.landingDuration > 0 &&
+        prop.age < prop.landingDuration &&
+        !prop.heldById &&
+        !prop.triggered
+      ) {
+        snap.warnX = round3(prop.landingX);
+        snap.warnZ = round3(prop.landingZ);
+        snap.warnProgress = round3(clamp(prop.age / prop.landingDuration, 0, 1));
+        snap.warnRadius = prop.landingRadius;
+      }
+      if (prop.isGoldenBomb) {
+        snap.isGoldenBomb = true;
       }
       list.push(snap);
     }

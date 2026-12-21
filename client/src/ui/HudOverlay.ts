@@ -35,54 +35,54 @@ interface TagElements {
 const MOUSE_KB_GUIDE: [string, string][] = [
   ['摇摆移动', 'W A S D'],
   ['冲刺加速', '按住 Shift'],
-  ['跳跃 / 爬墙', 'Space'],
-  ['左右挥拳', '鼠标左键'],
-  ['飞踢 / 踢击', '空中 E'],
-  ['猛磕头槌', 'Q / 中键'],
-  ['前扑翻滚', 'C / Ctrl'],
-  ['抓取 / 攀爬', '按住右键'],
-  ['举高蓄力扔', '右键+左键'],
-  ['昏迷/破冰', '狂按 Space'],
+  ['跳跃', 'Space'],
+  ['挥拳 / 蓄力重拳', '左键 / 长按左键'],
+  ['飞踢 / 踢 / 踩手', '空中 E / 崖边 E'],
+  ['头槌 / 过肩摔', 'Q / 中键'],
+  ['无敌闪避翻滚', 'C / Ctrl'],
+  ['抓人 / 捡 / 扒边', '按住右键'],
+  ['举扔 / 捣拳', '右键 + 左键'],
+  ['爬墙/挣脱/扑腾', '狂点左键'],
   ['表情嘲讽', '数字键 1-4'],
 ];
 
 const PURE_KB_GUIDE: [string, string][] = [
   ['摇摆移动', 'W A S D'],
   ['冲刺加速', '按住 Shift'],
-  ['跳跃 / 爬墙', 'Space'],
-  ['左右挥拳', 'J'],
-  ['飞踢 / 踢击', '空中K / K'],
-  ['猛磕头槌', 'L'],
-  ['前扑翻滚', 'U'],
-  ['抓取 / 攀爬', '按住 I'],
-  ['举高蓄力扔', 'I + 长按 J'],
-  ['昏迷/破冰', '狂按 Space'],
+  ['跳跃', 'Space'],
+  ['挥拳 / 蓄力重拳', 'J / 长按 J'],
+  ['飞踢 / 踢 / 踩手', '空中 K / 崖边 K'],
+  ['头槌 / 过肩摔', 'L'],
+  ['无敌闪避翻滚', 'U'],
+  ['抓人 / 捡 / 扒边', '按住 I'],
+  ['举扔 / 捣拳', 'I + J'],
+  ['爬墙/挣脱/扑腾', '连按 J'],
   ['表情嘲讽', '数字键 1-4'],
 ];
 
 const MOUSE_KB_BAR: [string, string][] = [
   ['WASD', '移动'],
   ['Shift', '冲刺'],
-  ['Space', '跳跃/连按爬墙'],
-  ['左键', '挥拳/用道具'],
+  ['Space', '跳跃'],
+  ['左键', '拳/长按重拳/连点爬墙挣脱'],
   ['按住右键', '抓人/捡道具/扒悬崖'],
-  ['右键+长按左键', '举高蓄力扔'],
-  ['空中E', '飞踢'],
-  ['Q', '头槌'],
-  ['C', '翻滚'],
+  ['右键+左键', '举扔/捣拳'],
+  ['E', '飞踢/踩手'],
+  ['Q', '头槌/背摔'],
+  ['C', '无敌翻滚'],
   ['1-4', '表情嘲讽'],
 ];
 
 const PURE_KB_BAR: [string, string][] = [
   ['WASD', '移动'],
   ['Shift', '冲刺'],
-  ['Space', '跳跃/连按爬墙'],
-  ['J', '挥拳/用道具'],
+  ['Space', '跳跃'],
+  ['J', '拳/长按重拳/连按爬墙挣脱'],
   ['按住I', '抓人/捡道具/扒悬崖'],
-  ['I+长按J', '举高蓄力扔'],
-  ['空中K', '飞踢'],
-  ['L', '头槌'],
-  ['U', '翻滚'],
+  ['I+J', '举扔/捣拳'],
+  ['K', '飞踢/踩手'],
+  ['L', '头槌/背摔'],
+  ['U', '无敌翻滚'],
   ['1-4', '表情嘲讽'],
 ];
 
@@ -96,6 +96,8 @@ export class HudOverlay {
   private helpPanel = document.getElementById('help-panel')!;
   private helpModeBadge = document.getElementById('help-mode-badge')!;
   private helpGrid = document.getElementById('help-grid')!;
+  private helpTipEl = document.getElementById('help-tip');
+  private onboardingStep3El = document.getElementById('onboarding-step3-title');
   private quickControlsBar = document.getElementById('quick-controls-bar')!;
   private quickControlsList = document.getElementById('quick-controls-list')!;
   private btnQuickControlsHide = document.getElementById('btn-quick-controls-hide') as HTMLButtonElement;
@@ -236,6 +238,17 @@ export class HudOverlay {
           `<div class="qc-chip"><kbd>${key}</kbd><span>${label}</span></div>`
       )
       .join('');
+
+    if (this.helpTipEl) {
+      this.helpTipEl.innerHTML = isMouse
+        ? '💡 <strong>连招技巧：</strong>轻点左键快拳、<strong>长按左键蓄力破防重勾拳</strong>；抓住清醒对手可轻点左键捣拳或按 <code>Q</code> <strong>过肩背摔</strong>；掉下悬崖时按住右键扒边，<strong>连点左键</strong>安静翻身上岸！'
+        : '💡 <strong>连招技巧：</strong>轻按 <code>J</code> 快拳、<strong>长按 J 蓄力破防重勾拳</strong>；抓住清醒对手可轻按 <code>J</code> 捣拳或按 <code>L</code> <strong>过肩背摔</strong>；掉下悬崖时按住 <code>I</code> 扒边，<strong>连按 J</strong> 翻身上岸！';
+    }
+    if (this.onboardingStep3El) {
+      this.onboardingStep3El.textContent = isMouse
+        ? '🧗 掉下边缘按住右键扒边 + 狂点左键爬回场内'
+        : '🧗 掉下边缘按住 I 扒边 + 连按 J 爬回场内';
+    }
   }
 
   setConnectionStatus(connected: boolean, lanUrl?: string): void {
@@ -310,24 +323,27 @@ export class HudOverlay {
 
     const punchKey = scheme === 'mouse-keyboard' ? '左键' : 'J';
     const grabKey = scheme === 'mouse-keyboard' ? '右键' : 'I';
+    const headbuttKey = scheme === 'mouse-keyboard' ? 'Q / 中键' : 'L';
+    const mashText = scheme === 'mouse-keyboard' ? '狂点左键' : '连按 J';
+    const tapText = scheme === 'mouse-keyboard' ? '连点左键' : '连按 J';
 
-    // Contextual action prompts (Phase 3 statuses & weapons included!)
+    // Contextual action prompts (quiet left-click office controls + Phase 3 statuses & weapons!)
     let prompt = '';
     let isGentle = false;
     if (self.frozenTimer > 0) {
-      prompt = `🧊 被冻住啦 (${self.frozenTimer.toFixed(1)}s)！狂按 Space 震碎冰块！`;
+      prompt = `🧊 被冻住啦 (${self.frozenTimer.toFixed(1)}s)！${mashText} 震碎冰块！（滑入热咖啡可秒解冻）`;
     } else if (self.tasedTimer > 0) {
-      prompt = `⚡ 遭电击抽搐 (${self.tasedTimer.toFixed(1)}s)！狂按 Space 加速恢复，贴近对手会连电！`;
+      prompt = `⚡ 遭电击抽搐 (${self.tasedTimer.toFixed(1)}s)！${mashText} 加速恢复，贴近对手会连电！`;
     } else if (self.chillRatio > 0.25) {
       const pct = Math.round(self.chillRatio * 100);
-      prompt = `🥶 落入刺骨冰海！体力急速流失，冻僵进度 ${pct}%！快扒冰边爬上去！`;
+      prompt = `🥶 落入刺骨冰海 (冻僵 ${pct}%)！${tapText} 扑腾求生，按住 [${grabKey}] 扒冰边！`;
     } else if (self.action === 'ko') {
-      prompt = `💫 昏迷瘫软中 (${self.koTimer.toFixed(1)}s)！狂按 Space / J 挣脱提前苏醒！`;
+      prompt = `💫 昏迷瘫软中 (${self.koTimer.toFixed(1)}s)！${mashText} 挣脱提前苏醒！`;
     } else if (self.action === 'whiff_stun') {
       prompt = '😵 滑倒/扑空重摔僵直中！';
     } else if (self.grabKind === 'ledge') {
       const pct = Math.round(self.climbProgress * 100);
-      prompt = `🧗 悬崖抓边求生 (${pct}%)！连按 Space 翻身上岸！`;
+      prompt = `🧗 悬崖抓边求生 (${pct}%)！${tapText} 翻身上岸！（上岸瞬间按 [${punchKey}/${headbuttKey}] 可反扑撞人）`;
     } else if (self.grabKind === 'anchor') {
       prompt = '⛓️ 已死死抱紧铁链柱！小心对手头槌/飞踢撞松手！';
     } else if (
@@ -336,8 +352,11 @@ export class HudOverlay {
     ) {
       prompt =
         mapState.blackHole.phase === 'pulling'
-          ? '🌀 黑洞引力风暴中！快按住 [右键 / I] 抱紧四周铁链柱或抱住队友！'
-          : '🌀 黑洞引力预警！快冲向四周铁链柱按住 [右键 / I] 抱紧！';
+          ? `🌀 黑洞引力风暴中！快按住 [${grabKey}] 抱紧四周铁链柱或抱住队友！`
+          : `🌀 黑洞引力预警！快冲向四周铁链柱按住 [${grabKey}] 抱紧！`;
+    } else if (self.action === 'charge_punch') {
+      const pct = Math.round((self.punchCharge ?? 0) * 100);
+      prompt = `💥 蓄力重勾拳 ${pct}%！松开 [${punchKey}] 踏步破防重击（震落对手武器）！`;
     } else if (self.action === 'lift' && self.heldWeaponKind) {
       const spec = WEAPON_SPECS[self.heldWeaponKind];
       const pct = Math.round(self.throwCharge * 100);
@@ -357,7 +376,13 @@ export class HudOverlay {
       const throwKey = scheme === 'mouse-keyboard' ? '右键+左键蓄力扔' : 'I+J蓄力扔';
       const dropKey = scheme === 'mouse-keyboard' ? '轻点右键丢弃' : '轻点I丢弃';
       const ammoStr = spec.category === 'ranged' || spec.category === 'melee' ? ` (余${self.heldWeaponAmmo})` : '';
-      prompt = `${spec.emoji} 手持【${spec.name}】${ammoStr} · ${useKey} · ${throwKey} · ${dropKey}`;
+      const deflectTip =
+        self.heldWeaponKind === 'frying_pan' ||
+        self.heldWeaponKind === 'keyboard' ||
+        self.heldWeaponKind === 'salted_fish'
+          ? ' · ⚾可抽飞炸弹/飞来道具'
+          : '';
+      prompt = `${spec.emoji} 手持【${spec.name}】${ammoStr} · ${useKey}${deflectTip} · ${throwKey} · ${dropKey}`;
     } else if (self.grabKind === 'prop' && self.grabTargetId && isTrophyHeist) {
       const grabbed = props?.find((p) => p.id === self.grabTargetId);
       const myTeamName = self.teamId === 1 ? '🔵蓝队打卡圈' : '🔴红队打卡圈';
@@ -375,6 +400,8 @@ export class HudOverlay {
         const key = scheme === 'mouse-keyboard' ? '长按左键' : '长按 J';
         prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
       }
+    } else if (self.grabKind === 'character' && self.grabbingAwake) {
+      prompt = `🤼 揪住衣领！轻点 [${punchKey}] 捣拳揍脸 · 按 [${headbuttKey}] 过肩背摔！`;
     } else if (self.grabKind === 'character' || self.grabKind === 'prop') {
       const key = scheme === 'mouse-keyboard' ? '长按左键' : '长按 J';
       prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
@@ -385,10 +412,10 @@ export class HudOverlay {
       prompt = `🏆 抢杯贴士：按住 [${grabKey}] 搬运金杯(+2)或福袋(+1)，2名同队队友同抓金杯触发【合力狂奔】！`;
     } else if (phase === 'round_intro') {
       isGentle = true;
-      prompt = `💡 新手贴士：先用 [${punchKey}] 打晕对手，再按住 [${grabKey}] 抓起 + 长按 [${punchKey}] 扔下悬崖！`;
+      prompt = `💡 新手贴士：轻点 [${punchKey}] 快拳 / 长按 [${punchKey}] 蓄力重拳，落崖按住 [${grabKey}] + ${tapText} 静音爬回！`;
     } else if (phase === 'fighting' && performance.now() - this.fightStartMs < 9000) {
       isGentle = true;
-      prompt = `💡 靠近地上道具按 [${grabKey}] 拾取，打晕对手后按住 [${grabKey}] 举起扔出场！（按 H 收起键位栏）`;
+      prompt = `💡 靠近道具按 [${grabKey}] 拾取，翻滚前0.2s无敌触发✨极限闪避，崖边按 E 可👟踩手！（按 H 收起键位栏）`;
     }
 
     if (prompt) {
@@ -481,7 +508,7 @@ export class HudOverlay {
           this.anchorPromptEl.style.display = 'flex';
           this.anchorPromptEl.style.transform = `translate(-50%, -100%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
           this.anchorPromptEl.classList.toggle('in-range', bestDist <= 1.9);
-          this.anchorPromptEl.innerHTML = '⛓️ 按住 <kbd>右键 / I</kbd> 抱紧铁链柱！';
+          this.anchorPromptEl.innerHTML = `⛓️ 按住 <kbd>${scheme === 'mouse-keyboard' ? '右键' : 'I'}</kbd> 抱紧铁链柱！`;
         } else {
           this.anchorPromptEl.style.display = 'none';
         }
@@ -540,8 +567,8 @@ export class HudOverlay {
         this.trophyPromptEl.innerHTML = allyDragging
           ? `🤝 按住 <kbd>${grabKey}</kbd> 合力抬杯狂奔！`
           : isGold
-            ? `按住 <kbd>右键 / I</kbd> 搬运金杯 (+2分 · 双人合力飞快!)`
-            : `按住 <kbd>右键 / I</kbd> 搬运福袋 (+1分 · 可抛传!)`;
+            ? `按住 <kbd>${grabKey}</kbd> 搬运金杯 (+2分 · 双人合力飞快!)`
+            : `按住 <kbd>${grabKey}</kbd> 搬运福袋 (+1分 · 可抛传!)`;
       } else {
         this.trophyPromptEl.style.display = 'none';
       }

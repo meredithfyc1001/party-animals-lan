@@ -353,6 +353,58 @@ export class SoundSynth {
         this.playPop(now + 0.16, 587, 880, 0.18, 'sawtooth', 0.28);
         this.playPop(now + 0.32, 880, 1174, 0.38, 'triangle', 0.3);
         break;
+      case 'perfect_dodge':
+        // Crisp sparkling Perfect Dodge chime + airy slip whoosh!
+        this.playWhoosh(now, 0.12, 800, 2600, 0.16);
+        this.playPop(now, 880, 1318, 0.12, 'sine', 0.22);
+        this.playPop(now + 0.055, 1318, 1760, 0.18, 'triangle', 0.2);
+        break;
+      case 'heavy_punch':
+        // Thundering Charged Haymaker slam!
+        this.playPop(now, 240, 44, 0.28, 'sawtooth', 0.34);
+        this.playSquish(now + 0.015, 520, 170, 88, 0.19, 0.28);
+        this.playNoise(now, 0.14, 1500, 0.26);
+        break;
+      case 'back_throw':
+        // Dramatic over-the-shoulder wrestling throw whoosh + thump!
+        this.playWhoosh(now, 0.18, 320, 1800, 0.22);
+        this.playPop(now + 0.04, 210, 58, 0.22, 'triangle', 0.28);
+        break;
+      case 'edge_stomp':
+        // Snappy downward foot stomp crunch!
+        this.playPop(now, 195, 52, 0.18, 'square', 0.26);
+        this.playNoise(now, 0.09, 1100, 0.24);
+        break;
+      case 'deflect':
+        // Iconic baseball home-run metallic bat CRACK-PING!
+        this.playMetallicPartial(now, 1080, 0.38, 0.28, 'triangle');
+        this.playMetallicPartial(now, 1690, 0.32, 0.22, 'sine');
+        this.playMetallicPartial(now, 2540, 0.22, 0.15, 'sine');
+        this.playBandNoise(now, 0.05, 3800, 2.2, 0.26);
+        break;
+      case 'electric_chain':
+        // Snappy electric puddle arc crackle!
+        for (let i = 0; i < 4; i++) {
+          this.playPop(now + i * 0.032, 160 + (i % 2) * 70, 105, 0.03, 'sawtooth', 0.2);
+          this.playBandNoise(now + i * 0.032, 0.028, 5600, 3.4, 0.2);
+        }
+        break;
+      case 'coffee_thaw':
+        // Warm steamy hiss + cheerful ice-break pop!
+        this.playBandNoise(now, 0.22, 3400, 1.4, 0.22);
+        this.playPop(now + 0.04, 520, 980, 0.16, 'sine', 0.22);
+        break;
+      case 'boba_drink':
+        // Happy bubbly boba straw slurp + healing sparkle chord!
+        this.playSquish(now, 240, 620, 380, 0.11, 0.2);
+        this.playPop(now + 0.09, 587, 784, 0.14, 'sine', 0.22);
+        this.playPop(now + 0.16, 784, 1174, 0.22, 'triangle', 0.24);
+        break;
+      case 'spectator_bounty':
+        // Rewarding biscuit coin ding-ding!
+        this.playPop(now, 988, 988, 0.09, 'sine', 0.22);
+        this.playPop(now + 0.075, 1318, 1318, 0.2, 'triangle', 0.24);
+        break;
     }
   }
 

@@ -1,5 +1,6 @@
 import {
   BLACK_HOLE_ANCHOR_POSITIONS,
+  ICE_WATER_Y,
   PODIUM_BLOCKS,
   WEAPON_SPECS,
   isTrophyPropKind,
@@ -90,24 +91,20 @@ export class BotController {
       let aimYaw = bot.yaw;
       let useAimYaw = false;
 
-      // 1. If knocked out, tased, or frozen -> mash Space when KO'd!
-      if (bot.action === 'ko') {
+      // 1. If knocked out, tased, or frozen -> mash PUNCH (quiet left click) to recover faster!
+      if (bot.action === 'ko' || bot.action === 'tased' || bot.action === 'frozen') {
         if (brain.mashTick % 14 === 0) {
-          flags |= InputFlags.JUMP;
+          flags |= InputFlags.PUNCH;
         }
         world.setInput(bot.id, { moveX: 0, moveZ: 0, aimYaw: bot.yaw, useAimYaw: false, flags });
         continue;
       }
-      if (bot.action === 'tased' || bot.action === 'frozen') {
-        world.setInput(bot.id, { moveX: 0, moveZ: 0, aimYaw: bot.yaw, useAimYaw: false, flags: 0 });
-        continue;
-      }
 
-      // 2. Ledge rescue: if hanging on a cliff ledge, keep holding GRAB & mash JUMP rapidly to climb up!
+      // 2. Ledge rescue: if hanging on a cliff ledge, keep holding GRAB & mash PUNCH rapidly to climb up!
       if (bot.grabKind === 'ledge') {
         flags |= InputFlags.GRAB;
         if (brain.mashTick % 10 === 0) {
-          flags |= InputFlags.JUMP;
+          flags |= InputFlags.PUNCH;
         }
         world.setInput(bot.id, { moveX: 0, moveZ: 0, aimYaw: bot.yaw, useAimYaw: false, flags });
         continue;
@@ -299,6 +296,9 @@ export class BotController {
         flags |= InputFlags.SPRINT;
         if (!bot.grounded && pos.y < 0.2 && pos.y > -1.8) {
           flags |= InputFlags.GRAB;
+          if (pos.y < ICE_WATER_Y + 0.35 && brain.mashTick % 18 === 0) {
+            flags |= InputFlags.PUNCH;
+          }
         }
         world.setInput(bot.id, {
           moveX,
@@ -334,8 +334,8 @@ export class BotController {
       if (!isPodium && bot.heldWeaponId) {
         const heldProp = allProps.find((p) => p.id === bot.heldWeaponId);
         if (heldProp && isWeaponKind(heldProp.kind)) {
-          // Immediately drink Iced Americano for Hulk Buff!
-          if (heldProp.kind === 'americano') {
+          // Immediately drink Iced Americano or Slacker Boba Tea!
+          if (heldProp.kind === 'americano' || heldProp.kind === 'boba_tea') {
             world.setInput(bot.id, { moveX: 0, moveZ: 0, aimYaw: bot.yaw, useAimYaw: false, flags: InputFlags.PUNCH });
             continue;
           }
@@ -790,8 +790,16 @@ export class BotController {
           moveZ = dirZ * 0.35;
         }
 
-        // Melee combo decisions at close range
-        if (brain.attackCooldown <= 0 && dist < 1.65) {
+        // Edge stomp if enemy is hanging on a ledge right below us!
+        if (
+          target.grabKind === 'ledge' &&
+          bot.grounded &&
+          dist < 1.9 &&
+          brain.attackCooldown <= 0
+        ) {
+          flags |= InputFlags.KICK;
+          brain.attackCooldown = 0.65;
+        } else if (brain.attackCooldown <= 0 && dist < 1.65) {
           const r = Math.random();
           if (r < 0.58) {
             flags |= InputFlags.PUNCH;

@@ -1,11 +1,25 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ARENA_HALF_SIZE, OFFICE_DESK_HALF_X, OFFICE_DESK_HALF_Z, PHYSICS_HZ } from '@shared/constants';
+import {
+  ARENA_HALF_SIZE,
+  INJURY_TIER1_HP,
+  INJURY_TIER2_HP,
+  OFFICE_DESK_HALF_X,
+  OFFICE_DESK_HALF_Z,
+  PHYSICS_HZ,
+  SPECTATOR_BOUNTY_BISCUITS,
+} from '@shared/constants';
 import type { CosmeticLoadout, SpeciesId } from '@shared/cosmetics';
 import type { ControlScheme, MatchPhase, SpectatorItemKind } from '@shared/protocol';
 import { createProceduralAnimal, type ProceduralAnimalRig } from './character/AnimalBuilder';
 import { buildTestArena } from './render/ArenaBuilder';
-import { createPropVisual, createSpectatorReticle, type PropVisual } from './render/PropVisuals';
+import {
+  createLandingWarningRing,
+  createPropVisual,
+  createSpectatorReticle,
+  type LandingWarningVisual,
+  type PropVisual,
+} from './render/PropVisuals';
 import { EffectsManager } from './render/EffectsManager';
 import { SoundSynth } from './audio/SoundSynth';
 import { InputManager } from './input/InputManager';
@@ -176,6 +190,8 @@ async function startClient(): Promise<void> {
   // 4. Dynamic Entity Visual Pools
   const rigs = new Map<string, ProceduralAnimalRig>();
   const propVisuals = new Map<string, PropVisual>();
+  const landingWarnings = new Map<string, LandingWarningVisual>();
+  const sweatTimers = new Map<string, number>();
 
   const ensureRig = (
     id: string,
@@ -278,6 +294,14 @@ async function startClient(): Promise<void> {
     for (const evt of events) {
       audio.playEvent(evt.kind);
       effects.handleEvent(evt, net.playerId);
+      if (evt.kind === 'spectator_bounty' && evt.attackerId && evt.attackerId === net.playerId) {
+        lobbyUi.wardrobeStore.addBiscuits(SPECTATOR_BOUNTY_BISCUITS);
+        lobbyUi.showToast(
+          evt.label?.includes('黄金巨弹')
+            ? `🌟 场外三连狙击！+${SPECTATOR_BOUNTY_BISCUITS}🍪 且下一发自动升级为超级黄金巨弹！`
+            : `👻 场外精准狙击! +${SPECTATOR_BOUNTY_BISCUITS}🍪 摸鱼小饼干已入账！`
+        );
+      }
     }
 
     const worldState = net.getInterpolatedWorld(nowMs);
@@ -350,6 +374,17 @@ async function startClient(): Promise<void> {
         if (ch.id === net.playerId) {
           selfChar = ch;
         }
+        // Injured low-HP characters (HP <= 45) emit occasional cartoon sweat drops!
+        if (phase === 'fighting' && ch.snap.action !== 'dead' && ch.snap.hp <= INJURY_TIER1_HP) {
+          const interval = ch.snap.hp <= INJURY_TIER2_HP ? 0.45 : 0.95;
+          const prevT = (sweatTimers.get(ch.id) ?? Math.random() * interval) + worldDt;
+          if (prevT >= interval) {
+            sweatTimers.set(ch.id, 0);
+            effects.spawnSweatDrop(ch.pos);
+          } else {
+            sweatTimers.set(ch.id, prevT);
+          }
+        }
       }
 
       // Cleanup disconnected players / removed bots
@@ -369,8 +404,9 @@ async function startClient(): Promise<void> {
         }
       }
 
-      // Sync dynamic props, airdrop crates & all 9 wacky weapons
+      // Sync dynamic props, airdrop crates, landing warning rings & all 10 wacky weapons
       const seenProps = new Set<string>();
+      const seenWarnings = new Set<string>();
       for (const prop of worldState.props) {
         seenProps.add(prop.id);
         const pv = ensurePropVisual(prop.id, prop.kind, prop.radius);
@@ -384,15 +420,47 @@ async function startClient(): Promise<void> {
             coopTeamId: prop.coopTeamId,
             tugOfWar: prop.tugOfWar,
             grabberCount: prop.grabberCount,
+            isGoldenBomb: prop.isGoldenBomb,
           },
           timeSec
         );
+
+        // Spectator incoming projectile landing warning red/gold ring on arena deck!
+        if (
+          prop.warnProgress !== undefined &&
+          prop.warnX !== undefined &&
+          prop.warnZ !== undefined &&
+          prop.warnRadius !== undefined
+        ) {
+          seenWarnings.add(prop.id);
+          let lw = landingWarnings.get(prop.id);
+          if (!lw) {
+            lw = createLandingWarningRing();
+            scene.add(lw.group);
+            landingWarnings.set(prop.id, lw);
+          }
+          lw.update(
+            prop.warnX,
+            prop.warnZ,
+            prop.warnProgress,
+            prop.warnRadius,
+            Boolean(prop.isGoldenBomb),
+            timeSec
+          );
+        }
       }
       for (const [id, pv] of propVisuals.entries()) {
         if (!seenProps.has(id)) {
           scene.remove(pv.root);
           pv.dispose();
           propVisuals.delete(id);
+        }
+      }
+      for (const [id, lw] of landingWarnings.entries()) {
+        if (!seenWarnings.has(id)) {
+          scene.remove(lw.group);
+          lw.dispose();
+          landingWarnings.delete(id);
         }
       }
 
@@ -512,6 +580,7 @@ async function startClient(): Promise<void> {
         worldState.mapState,
         worldState.gameMode === 'trophy_heist' ? worldState.trophyGoalZones : undefined
       );
+      const specStatus = net.playerId ? worldState.spectatorStatus[net.playerId] : undefined;
       lobbyUi.updateLivePhaseHud(
         phase,
         phaseTimer,
@@ -522,7 +591,8 @@ async function startClient(): Promise<void> {
         worldState.overtimeActive,
         worldState.mapState,
         worldState.activeMutator,
-        worldState.goldenOvertime
+        worldState.goldenOvertime,
+        specStatus
       );
     }
 

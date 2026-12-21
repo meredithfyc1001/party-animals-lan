@@ -13,6 +13,7 @@ import {
   ROUND_END_DURATION,
   ROUND_FIGHT_TIME_LIMIT,
   ROUND_INTRO_DURATION,
+  SPECTATOR_GOLDEN_STREAK,
   SPECTATOR_THROW_COOLDOWN,
   TEAM_META,
   TROPHY_FRENZY_REMAINING_THRESHOLD,
@@ -76,6 +77,8 @@ interface MemberRecord {
   teamId: number | null;
   crowns: number;
   spectatorCooldown: number;
+  spectatorHitStreak: number;
+  spectatorGoldenReady: boolean;
   botThrowDelay: number;
   eliminatedAtTick: number | null;
   stats: MemberStats;
@@ -252,6 +255,20 @@ export class RoomManager {
     return out;
   }
 
+  getSpectatorStatusMap(): Record<string, { hits: number; goldenReady: boolean }> {
+    const out: Record<string, { hits: number; goldenReady: boolean }> = {};
+    for (const m of this.members.values()) {
+      const ch = this.physics.getCharacter(m.id);
+      if ((ch && ch.action === 'dead') || m.spectatorHitStreak > 0 || m.spectatorGoldenReady) {
+        out[m.id] = {
+          hits: m.spectatorHitStreak,
+          goldenReady: m.spectatorGoldenReady,
+        };
+      }
+    }
+    return out;
+  }
+
   getTeamCountForMode(mode: GameMode): number {
     if (mode === 'ffa') return 0;
     if (mode === 'team_2v2v2') return 3;
@@ -321,6 +338,8 @@ export class RoomManager {
       teamId,
       crowns: 0,
       spectatorCooldown: 0,
+      spectatorHitStreak: 0,
+      spectatorGoldenReady: false,
       botThrowDelay: 0,
       eliminatedAtTick: null,
       stats: emptyStats(),
@@ -390,6 +409,8 @@ export class RoomManager {
       teamId,
       crowns: 0,
       spectatorCooldown: 0,
+      spectatorHitStreak: 0,
+      spectatorGoldenReady: false,
       botThrowDelay: 3.5 + Math.random() * 3.5,
       eliminatedAtTick: null,
       stats: emptyStats(),
@@ -590,6 +611,8 @@ export class RoomManager {
     for (const m of this.members.values()) {
       m.crowns = 0;
       m.spectatorCooldown = 0;
+      m.spectatorHitStreak = 0;
+      m.spectatorGoldenReady = false;
       m.eliminatedAtTick = null;
       m.stats = emptyStats();
     }
@@ -634,6 +657,8 @@ export class RoomManager {
     const list = Array.from(this.members.values());
     list.forEach((m, idx) => {
       m.spectatorCooldown = 0;
+      m.spectatorHitStreak = 0;
+      m.spectatorGoldenReady = false;
       m.eliminatedAtTick = null;
       if (!m.isBot) m.ready = m.id === this.hostId;
       const pos = this.getCircleSpawn(idx, list.length, 3.8);
@@ -656,7 +681,17 @@ export class RoomManager {
     if (item !== 'banana' && item !== 'bomb' && item !== 'salted_fish') return;
 
     rec.spectatorCooldown = SPECTATOR_THROW_COOLDOWN;
-    this.physics.spawnSpectatorThrowable(playerId, item, targetX, targetZ);
+    const isGolden = rec.spectatorGoldenReady;
+    if (isGolden) {
+      rec.spectatorGoldenReady = false;
+    }
+    this.physics.spawnSpectatorThrowable(
+      playerId,
+      isGolden ? 'bomb' : item,
+      targetX,
+      targetZ,
+      isGolden
+    );
   }
 
   private beginRound(): void {
@@ -717,6 +752,8 @@ export class RoomManager {
       const spawnRadius = list.length >= 6 ? 4.8 : 4.0;
       list.forEach((m, idx) => {
         m.spectatorCooldown = 0;
+        m.spectatorHitStreak = 0;
+        m.spectatorGoldenReady = false;
         m.botThrowDelay = 3.0 + Math.random() * 3.0;
         m.eliminatedAtTick = null;
         const pos = this.getCircleSpawn(idx, list.length, spawnRadius);
@@ -1373,6 +1410,35 @@ export class RoomManager {
     });
   }
 
+  private rewardSpectatorHit(attacker: MemberRecord, targetId: string): void {
+    if (attacker.id === targetId || this.mode === 'trophy_heist') return;
+    const attackerChar = this.physics.getCharacter(attacker.id);
+    if (!attackerChar || attackerChar.action !== 'dead') return;
+    const targetChar = this.physics.getCharacter(targetId);
+    const pos = targetChar ? targetChar.body.translation() : { x: 0, y: 1.5, z: 0 };
+
+    if (!attacker.spectatorGoldenReady) {
+      attacker.spectatorHitStreak++;
+      if (attacker.spectatorHitStreak >= SPECTATOR_GOLDEN_STREAK) {
+        attacker.spectatorGoldenReady = true;
+        attacker.spectatorHitStreak = 0;
+      }
+    }
+
+    this.physics.emitCustomEvent(
+      'spectator_bounty',
+      { x: pos.x, y: pos.y + 0.9, z: pos.z },
+      1.05,
+      {
+        attackerId: attacker.id,
+        targetId,
+        label: attacker.spectatorGoldenReady
+          ? '🌟 黄金巨弹已就绪! +5🍪'
+          : '👻 场外精准狙击! +5🍪',
+      }
+    );
+  }
+
   private handleStatEvent(evt: PhysicsStatEvent): void {
     if (this.phase !== 'fighting' && this.phase !== 'podium_brawl') return;
 
@@ -1387,6 +1453,7 @@ export class RoomManager {
         }
         if (evt.isSpectator) {
           attacker.stats.spectatorHits++;
+          this.rewardSpectatorHit(attacker, evt.targetId);
         }
       }
     } else if (evt.type === 'ko') {
@@ -1404,7 +1471,10 @@ export class RoomManager {
       const target = this.members.get(evt.targetId);
       if (target) target.stats.bananaSlips++;
       const attacker = evt.attackerId ? this.members.get(evt.attackerId) : undefined;
-      if (attacker && evt.isSpectator) attacker.stats.spectatorHits++;
+      if (attacker && evt.isSpectator) {
+        attacker.stats.spectatorHits++;
+        this.rewardSpectatorHit(attacker, evt.targetId);
+      }
     } else if (evt.type === 'ringout') {
       const victim = this.members.get(evt.victimId);
       if (victim && evt.isSelf) {

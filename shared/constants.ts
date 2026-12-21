@@ -99,6 +99,46 @@ export const ROLL_COOLDOWN = 0.75;
 export const ROLL_STAMINA = 18;
 export const ROLL_SPEED = 10.6;
 export const ROLL_DURATION = 0.36;
+export const ROLL_IFRAME_DURATION = 0.20;
+export const PERFECT_DODGE_STAMINA_REFUND = 18;
+
+// Charged Haymaker (空手蓄力重勾拳)
+export const HAYMAKER_HOLD_THRESHOLD = 0.20;
+export const HAYMAKER_CHARGE_MAX = 0.85;
+export const HAYMAKER_COOLDOWN = 0.56;
+export const HAYMAKER_STAMINA = 12;
+export const HAYMAKER_RANGE = 1.48;
+export const HAYMAKER_DAMAGE_MIN = 10;
+export const HAYMAKER_DAMAGE_MAX = 16;
+export const HAYMAKER_DIZZY_MIN = 38;
+export const HAYMAKER_DIZZY_MAX = 65;
+export const HAYMAKER_IMPULSE_MIN = 92;
+export const HAYMAKER_IMPULSE_MAX = 138;
+
+// Awake-opponent clinch derivatives (抓衣领捣拳 & 过肩背摔)
+export const COLLAR_JAB_COOLDOWN = 0.42;
+export const COLLAR_JAB_STAMINA = 8;
+export const COLLAR_JAB_DAMAGE = 5;
+export const COLLAR_JAB_DIZZY = 18;
+export const BACK_THROW_COOLDOWN = 0.75;
+export const BACK_THROW_STAMINA = 14;
+export const BACK_THROW_DAMAGE = 8;
+export const BACK_THROW_DIZZY = 26;
+
+// Edge stomp & mantle counterplay
+export const EDGE_STOMP_STAMINA_DRAIN = 32;
+export const EDGE_STOMP_CLIMB_REDUCTION = 0.35;
+
+// Injury scaling (Smash-style low-HP vulnerability, safely clamped)
+export const INJURY_TIER1_HP = 45;
+export const INJURY_TIER1_MULT = 1.18;
+export const INJURY_TIER2_HP = 22;
+export const INJURY_TIER2_MULT = 1.30;
+
+// Elemental chemistry & melee deflect
+export const ELECTRIC_CONDUCTION_RADIUS = 2.2;
+export const ELECTRIC_CONDUCTION_DURATION = 1.0;
+export const DEFLECT_MIN_BOMB_FUSE = 0.9;
 
 // Grab, lift, throw, ledge climb
 export const GRAB_RANGE = 1.45;
@@ -107,7 +147,7 @@ export const LEDGE_GRAB_MIN_Y = -2.2;
 export const LEDGE_GRAB_MAX_Y = 0.55;
 export const LEDGE_COYOTE_WINDOW = 0.25; // Forgiving latch & grab-input buffer window
 export const MANTLE_DURATION = 0.24; // Smooth parabolic climb-up arc duration
-export const CLIMB_MASH_REQUIRED = 3; // 3 quick space presses to mantle over ledge
+export const CLIMB_MASH_REQUIRED = 3; // 3 quick left-click (or Space) taps to mantle over ledge
 export const THROW_CHARGE_MAX = 1.0;
 export const THROW_IMPULSE_MIN = 115;
 export const THROW_IMPULSE_MAX = 215;
@@ -152,6 +192,12 @@ export const EMOTE_TAUNTS: Record<1 | 2 | 3 | 4, string> = {
 };
 
 export const SPECTATOR_THROW_COOLDOWN = 5.0;
+export const SPECTATOR_FLIGHT_TIME = 0.65;
+export const SPECTATOR_BOUNTY_BISCUITS = 5;
+export const SPECTATOR_GOLDEN_STREAK = 3;
+export const GOLDEN_BOMB_RADIUS = 0.56;
+export const GOLDEN_BOMB_BLAST_RADIUS_MULT = 1.48;
+export const GOLDEN_BOMB_POWER_MULT = 1.38;
 export const BOMB_FUSE_TIME = 2.2;
 export const BOMB_BLAST_RADIUS = 3.4;
 export const BOMB_BLAST_IMPULSE = 158;
@@ -239,6 +285,8 @@ export const ICE_WATER_Y = -0.65;
 export const ICE_WATER_FREEZE_ABYSS_Y = -4.8;
 export const ICE_WATER_STAMINA_DRAIN = 42.0; // Rapid stamina drain in freezing water
 export const ICE_WATER_CHILL_RATE = 0.42; // 0 -> 1 over ~2.4s in icy water
+export const ICE_WATER_FLAP_COOLDOWN = 0.26; // Left-click quiet splash-hop throttle in icy sea
+export const ICE_WATER_FLAP_VY = 5.4;
 
 // Map 2: Office Desk Royale (狂暴办公桌)
 export const OFFICE_DESK_HALF_X = 8.0;
@@ -399,6 +447,7 @@ export const HULK_SCALE = 1.15;
 export const HULK_IMPULSE_MULT = 1.35;
 export const PLUNGER_ATTACH_DURATION = 4.6;
 export const BOMB_WEAPON_FUSE = 3.0;
+export const BOBA_TEA_HEAL_HP = 45;
 
 export interface WeaponSpec {
   kind:
@@ -410,7 +459,8 @@ export interface WeaponSpec {
     | 'freeze_gun'
     | 'banana'
     | 'bomb'
-    | 'americano';
+    | 'americano'
+    | 'boba_tea';
   name: string;
   emoji: string;
   category: 'melee' | 'ranged' | 'trap' | 'bomb' | 'consumable';
@@ -591,6 +641,24 @@ export const WEAPON_SPECS: Record<WeaponSpec['kind'], WeaponSpec> = {
     maxAmmo: 1,
     throwImpulseMult: 1.1,
   },
+  boba_tea: {
+    kind: 'boba_tea',
+    name: '摸鱼珍珠奶茶',
+    emoji: '🧋',
+    category: 'consumable',
+    twoHanded: false,
+    mass: 0.34,
+    speedMult: 1.0,
+    radius: 0.30,
+    cooldown: 0.4,
+    range: 1.0,
+    damage: 5,
+    dizzy: 22,
+    impulse: 60,
+    upImpulse: 24,
+    maxAmmo: 1,
+    throwImpulseMult: 1.05,
+  },
 };
 
 export const ALL_WEAPON_KINDS: WeaponSpec['kind'][] = [
@@ -603,6 +671,7 @@ export const ALL_WEAPON_KINDS: WeaponSpec['kind'][] = [
   'banana',
   'bomb',
   'americano',
+  'boba_tea',
 ];
 
 // =========================================================================

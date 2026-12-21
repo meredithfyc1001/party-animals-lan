@@ -781,6 +781,16 @@ export function createProceduralAnimal(
   chargeRing.rotation.x = -Math.PI / 2;
   chargeRing.visible = false;
 
+  // Charged Haymaker fiery fist glow attached right onto right hand!
+  const fistGlowMat = new THREE.MeshBasicMaterial({
+    color: '#FF9F1C',
+    transparent: true,
+    opacity: 0.78,
+  });
+  const fistGlow = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), fistGlowMat);
+  fistGlow.visible = false;
+  rightArmVis.handBall.add(fistGlow);
+
   const iceBlockMat = new THREE.MeshStandardMaterial({
     color: '#9CF4FF',
     emissive: '#35C8F5',
@@ -1194,11 +1204,13 @@ export function createProceduralAnimal(
     collarMat.material.color.set(desiredCollar);
 
     const immunePulse =
-      snap.immuneTimer > 0
-        ? 0.45 + 0.45 * Math.sin(time * 16.0)
-        : snap.chillRatio > 0.1
-          ? snap.chillRatio * 0.75
-          : 0;
+      snap.rollIframe
+        ? 0.85
+        : snap.immuneTimer > 0
+          ? 0.45 + 0.45 * Math.sin(time * 16.0)
+          : snap.chillRatio > 0.1
+            ? snap.chillRatio * 0.75
+            : 0;
     const allMats = [
       bodyMatSet.fur,
       bodyMatSet.belly,
@@ -1252,13 +1264,28 @@ export function createProceduralAnimal(
     alignArm(leftShoulderLocal, leftHandWorld, leftArmVis.armGroup, leftArmVis.handBall, baseScale);
     alignArm(rightShoulderLocal, rightHandWorld, rightArmVis.armGroup, rightArmVis.handBall, baseScale);
 
-    if (snap.action === 'lift' && snap.throwCharge > 0.01) {
+    const punchCharge = snap.punchCharge ?? 0;
+    if (snap.action === 'charge_punch' && punchCharge > 0.01) {
+      fistGlow.visible = true;
+      const gp = 0.85 + punchCharge * 0.85 + Math.sin(time * 24) * 0.15;
+      fistGlow.scale.setScalar(gp);
+      fistGlowMat.color.set(punchCharge >= 0.85 ? '#FF3B30' : '#FFB703');
+      fistGlowMat.opacity = 0.48 + punchCharge * 0.42;
+
+      chargeRing.visible = true;
+      chargeRing.position.set(pos.x, Math.max(0.05, pos.y - 0.58), pos.z);
+      const s = 0.72 + punchCharge * 0.95;
+      chargeRing.scale.set(s, s, 1);
+      chargeRingMat.color.setHSL(0.12 - punchCharge * 0.11, 0.96, 0.56);
+    } else if (snap.action === 'lift' && snap.throwCharge > 0.01) {
+      fistGlow.visible = false;
       chargeRing.visible = true;
       chargeRing.position.set(pos.x, Math.max(0.05, pos.y - 0.58), pos.z);
       const s = 0.8 + snap.throwCharge * 1.05;
       chargeRing.scale.set(s, s, 1);
       chargeRingMat.color.setHSL(0.14 - snap.throwCharge * 0.14, 0.95, 0.6);
     } else {
+      fistGlow.visible = false;
       chargeRing.visible = false;
     }
 
@@ -1334,6 +1361,8 @@ export function createProceduralAnimal(
     leftArmVis.handBall.geometry.dispose();
     rightArmVis.handBall.geometry.dispose();
     chargeRing.geometry.dispose();
+    fistGlow.geometry.dispose();
+    fistGlowMat.dispose();
     shadowBlob.geometry.dispose();
 
     bodyMatSet.fur.material.dispose();
