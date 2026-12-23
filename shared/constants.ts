@@ -236,7 +236,7 @@ export const TEAM_META: TeamMeta[] = [
 ];
 
 export interface MapMeta {
-  id: 'broken_ice' | 'office_desk' | 'black_hole' | 'random' | 'cliffside';
+  id: 'broken_ice' | 'office_desk' | 'black_hole' | 'submarine' | 'random' | 'cliffside';
   name: string;
   tag: string;
   description: string;
@@ -266,10 +266,17 @@ export const MAP_CATALOG: MapMeta[] = [
     friction: 0.74,
   },
   {
+    id: 'submarine',
+    name: '🚢 深海潜艇',
+    tag: '下潜淹没 · 蒸汽喷井',
+    description: '深海核潜艇双层甲板！导弹井喷射高压蒸汽，22秒后声呐下潜淹没甲板，速登中央指挥塔护栏求生！',
+    friction: 0.72,
+  },
+  {
     id: 'random',
     name: '🎲 随机轮换',
-    tag: '三图交替',
-    description: '每回合在《浮冰派对》《狂暴办公桌》《黑洞实验室》三张动态地图间不重复轮换！',
+    tag: '四图交替',
+    description: '每回合在《浮冰派对》《狂暴办公桌》《黑洞实验室》《深海潜艇》四张动态地图间不重复轮换！',
     friction: 0.5,
   },
   {
@@ -354,6 +361,46 @@ export const BLACK_HOLE_PULL_DUR = 5.5;
 export const BLACK_HOLE_COLLAPSE_DUR = 0.9;
 export const BLACK_HOLE_CORE_Y = 2.7;
 export const BLACK_HOLE_SWALLOW_RADIUS = 1.15;
+
+// Map 4: Submarine Deck (深海潜艇 - 22.5m x 11.5m Double-Deck Nuclear Sub)
+export const SUBMARINE_HALF_X = 11.25;
+export const SUBMARINE_HALF_Z = 5.75;
+export const SUBMARINE_HULL_THICKNESS = 2.0;
+export const SUBMARINE_BOW_PLATFORM_X = 7.8; // Raised wave-guard fore/aft decks for |x| >= 7.8
+export const SUBMARINE_BOW_PLATFORM_Y = 0.55;
+export const SUBMARINE_TOWER_HALF_X = 2.6;
+export const SUBMARINE_TOWER_HALF_Z = 2.4;
+export const SUBMARINE_TOWER_HEIGHT = 1.9;
+export const SUBMARINE_RAMP_OUTER_X = 5.5;
+export const SUBMARINE_RAMP_HALF_Z = 1.25;
+export const SUBMARINE_WATER_Y = -0.55;
+export const SUBMARINE_ABYSS_Y = -6.2;
+export const SUBMARINE_DIVE_ALARM_TIME = 22.0;
+export const SUBMARINE_TROPHY_MAX_DIVE = -0.82; // Shallow mid-deck wading water; raised bow/stern (+0.55) stay dry!
+
+export const SUBMARINE_VENT_RADIUS = 1.15;
+export const SUBMARINE_VENT_WARN_DUR = 1.6;
+export const SUBMARINE_VENT_ERUPT_DUR = 1.35;
+export const SUBMARINE_VENT_INTERVAL = 5.4;
+export const SUBMARINE_VENT_OVERTIME_INTERVAL = 3.5;
+
+export const SUBMARINE_VENT_POSITIONS: ReadonlyArray<{ id: string; x: number; z: number }> = [
+  { id: 'vent_fl', x: -5.85, z: -2.75 },
+  { id: 'vent_fr', x: -5.85, z: 2.75 },
+  { id: 'vent_bl', x: 5.85, z: -2.75 },
+  { id: 'vent_br', x: 5.85, z: 2.75 },
+];
+
+export const SUBMARINE_RAILING_ANCHORS: ReadonlyArray<{ id: string; x: number; z: number }> = [
+  { id: 'rail_n1', x: -1.3, z: -2.28 },
+  { id: 'rail_n2', x: 1.3, z: -2.28 },
+  { id: 'rail_s1', x: -1.3, z: 2.28 },
+  { id: 'rail_s2', x: 1.3, z: 2.28 },
+  { id: 'rail_w1', x: -2.48, z: -1.55 },
+  { id: 'rail_w2', x: -2.48, z: 1.55 },
+  { id: 'rail_e1', x: 2.48, z: -1.55 },
+  { id: 'rail_e2', x: 2.48, z: 1.55 },
+];
 
 // =========================================================================
 // Chaos Round Mutators (胡闹回合词条)
@@ -717,6 +764,33 @@ export const TROPHY_GOAL_SHOCKWAVE_RADIUS = 3.4;
 export function isTrophyPropKind(kind: string): kind is 'golden_trophy' | 'slacker_pouch' {
   return kind === 'golden_trophy' || kind === 'slacker_pouch';
 }
+
+// =========================================================================
+// Feature F: Beast Brawl Ball (⚽ 猛兽电球赛) Red vs Blue Arcade Soccer Mode
+// =========================================================================
+export const BRAWL_BALL_GOAL_OPTIONS = [2, 3, 4, 5] as const;
+export const DEFAULT_BRAWL_BALL_GOALS = 3;
+export const BRAWL_BALL_TIME_LIMIT = 150.0;
+export const BRAWL_BALL_RESPAWN_DELAY = 2.5;
+export const BRAWL_BALL_SPAWN_IMMUNITY = 1.6;
+export const BRAWL_BALL_GOAL_SLOWMO_DURATION = 0.9;
+export const BRAWL_BALL_GOAL_RESET_PAUSE = 0.85;
+
+// Enclosed Sci-Fi Elastic Stadium Geometry (22.0m x 14.5m)
+export const STADIUM_HALF_X = 11.0;
+export const STADIUM_HALF_Z = 7.25;
+export const STADIUM_WALL_HEIGHT = 4.2;
+export const STADIUM_GOAL_HALF_Z = 2.25;
+export const STADIUM_GOAL_DEPTH = 2.2;
+export const STADIUM_GOAL_HEIGHT = 2.65;
+export const STADIUM_CORNER_CHAMFER = 2.05;
+
+// High-Energy Shock Ball (⚡ 高能充能电球)
+export const SHOCK_BALL_RADIUS = 0.56;
+export const SHOCK_BALL_MASS = 1.45;
+export const SHOCK_BALL_OVERLOAD_TIME = 3.5; // Self-destructs if held 3.5s!
+export const SHOCK_BALL_BLAST_RADIUS = 2.8;
+export const SHOCK_BALL_TASE_DURATION = 1.5;
 
 // Three-tier Podium Stage Geometry (shared between Rapier3D physics & Three.js visuals)
 export const PODIUM_STAGE_HALF_X = 6.2;

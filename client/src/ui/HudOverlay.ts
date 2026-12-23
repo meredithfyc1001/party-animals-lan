@@ -277,7 +277,7 @@ export class HudOverlay {
 
   pushKillFeed(info: KillFeedInfo): void {
     const el = document.createElement('div');
-    el.className = `kill-feed-item ${info.kind === 'trophy_score' ? 'is-score' : info.isSelf ? 'is-self-out' : ''}`;
+    el.className = `kill-feed-item ${info.kind === 'trophy_score' || info.kind === 'goal_scored' ? 'is-score' : info.isSelf ? 'is-self-out' : ''}`;
 
     const teamColor = (tid: number | null | undefined) =>
       tid !== null && tid !== undefined && TEAM_META[tid] ? TEAM_META[tid].color : '#362642';
@@ -297,7 +297,7 @@ export class HudOverlay {
       return span;
     };
 
-    if (info.kind === 'trophy_score') {
+    if (info.kind === 'trophy_score' || info.kind === 'goal_scored') {
       const badge = document.createElement('span');
       badge.className = 'kf-score-text';
       badge.textContent = info.scoreText ?? `🏆 得分 +${info.scorePoints ?? 1}!`;
@@ -420,8 +420,9 @@ export class HudOverlay {
     }
 
     const isTrophyHeist = gameMode === 'trophy_heist';
-    const isRespawningTrophy =
-      isTrophyHeist && phase === 'fighting' && Boolean(self && self.action === 'dead');
+    const isBrawlBall = gameMode === 'brawl_ball';
+    const isRespawningMode =
+      (isTrophyHeist || isBrawlBall) && phase === 'fighting' && Boolean(self && self.action === 'dead');
 
     const showVitals =
       Boolean(self) &&
@@ -432,9 +433,11 @@ export class HudOverlay {
     this.hudBottom.classList.toggle('hidden', !showVitals);
     this.syncQuickControlsVisibility();
 
-    if (isRespawningTrophy && self) {
-      const rem = (self.respawnTimer ?? 3.0).toFixed(1);
-      this.contextBanner.textContent = `⏳ 阵亡啦！${rem}s 后在己方基地满血复活（带 2s 复活保护）`;
+    if (isRespawningMode && self) {
+      const rem = (self.respawnTimer ?? (isBrawlBall ? 2.5 : 3.0)).toFixed(1);
+      this.contextBanner.textContent = isBrawlBall
+        ? `⏳ 重伤倒地！${rem}s 后快速满血返场继续踢球！`
+        : `⏳ 阵亡啦！${rem}s 后在己方基地满血复活（带 2s 复活保护）`;
       this.contextBanner.classList.remove('hidden', 'is-gentle');
       return;
     }
@@ -502,7 +505,9 @@ export class HudOverlay {
       const pct = Math.round(self.climbProgress * 100);
       prompt = `🧗 悬崖抓边求生 (${pct}%)！${tapText} 翻身上岸！（上岸瞬间按 [${punchKey}/${headbuttKey}] 可反扑撞人）`;
     } else if (self.grabKind === 'anchor') {
-      prompt = '⛓️ 已死死抱紧铁链柱！小心对手头槌/飞踢撞松手！';
+      prompt = mapState?.submarine
+        ? '🛟 已死死扒住指挥塔救命护栏！小心被对手撞松手！'
+        : '⛓️ 已死死抱紧铁链柱！小心对手头槌/飞踢撞松手！';
     } else if (
       mapState?.blackHole &&
       (mapState.blackHole.phase === 'warning' || mapState.blackHole.phase === 'pulling')
@@ -511,6 +516,12 @@ export class HudOverlay {
         mapState.blackHole.phase === 'pulling'
           ? `🌀 黑洞引力风暴中！快按住 [${grabKey}] 抱紧四周铁链柱或抱住队友！`
           : `🌀 黑洞引力预警！快冲向四周铁链柱按住 [${grabKey}] 抱紧！`;
+    } else if (
+      mapState?.submarine &&
+      mapState.submarine.diveStage >= 1 &&
+      self.chillRatio > 0.05
+    ) {
+      prompt = `🌊 潜艇正在下潜进水！快沿两侧斜坡登上中央指挥塔，按住 [${grabKey}] 扒紧塔顶护栏！`;
     } else if (self.action === 'charge_punch') {
       const pct = Math.round((self.punchCharge ?? 0) * 100);
       prompt = `💥 蓄力重勾拳 ${pct}%！松开 [${punchKey}] 踏步破防重击（震落对手武器）！`;
@@ -540,6 +551,15 @@ export class HudOverlay {
           ? ' · ⚾可抽飞炸弹/飞来道具'
           : '';
       prompt = `${spec.emoji} 手持【${spec.name}】${ammoStr} · ${useKey}${deflectTip} · ${throwKey} · ${dropKey}`;
+    } else if (self.grabKind === 'prop' && self.grabTargetId && isBrawlBall) {
+      const ball = props?.find((p) => p.id === self.grabTargetId && p.kind === 'shock_ball');
+      if (ball) {
+        const rem = Math.max(0, 3.5 * (1 - (ball.shockChargeRatio ?? 0)));
+        const enemyGoalLabel = self.teamId === 1 ? '🔴左侧红门' : '🔵右侧蓝门';
+        prompt = `⚡ 抱球冲刺中！距离过载自爆还剩 ${rem.toFixed(1)}s！长按 [${punchKey}] 蓄力朝【${enemyGoalLabel}】抛射！`;
+      } else {
+        prompt = `🤝 已抓住目标！长按 [${punchKey}] 蓄力投掷！`;
+      }
     } else if (self.grabKind === 'prop' && self.grabTargetId && isTrophyHeist) {
       const grabbed = props?.find((p) => p.id === self.grabTargetId);
       const myTeamName = self.teamId === 1 ? '🔵蓝队打卡圈' : '🔴红队打卡圈';
@@ -564,6 +584,10 @@ export class HudOverlay {
       prompt = `🤝 已抓住目标！${key} 可举过头顶蓄力投掷！`;
     } else if (self.immuneTimer > 0) {
       prompt = `🛡️ 复活无敌保护 (${self.immuneTimer.toFixed(1)}s)`;
+    } else if (phase === 'round_intro' && isBrawlBall) {
+      isGentle = true;
+      const enemyGoalLabel = self.teamId === 1 ? '🔴左侧红门' : '🔵右侧蓝门';
+      prompt = `⚽ 电球贴士：冲刺飞踢触发🔥超级重炮爆射！按住 [${grabKey}] 抱球跑 3.5s 会⚡过载自爆，快把电球轰进【${enemyGoalLabel}】！`;
     } else if (phase === 'round_intro' && isTrophyHeist) {
       isGentle = true;
       prompt = `🏆 抢杯贴士：按住 [${grabKey}] 搬运金杯(+2)或福袋(+1)，2名同队队友同抓金杯触发【合力狂奔】！`;

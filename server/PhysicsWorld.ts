@@ -163,6 +163,11 @@ import {
   ROLL_STAMINA,
   SALTED_FISH_IMPULSE,
   SALTED_FISH_LIFETIME,
+  SHOCK_BALL_BLAST_RADIUS,
+  SHOCK_BALL_MASS,
+  SHOCK_BALL_OVERLOAD_TIME,
+  SHOCK_BALL_RADIUS,
+  SHOCK_BALL_TASE_DURATION,
   SLACKER_POUCH_MASS,
   SLACKER_POUCH_POINTS,
   SLACKER_POUCH_RADIUS,
@@ -170,8 +175,19 @@ import {
   SPECTATOR_FLIGHT_TIME,
   SPRINT_SPEED,
   SPRINT_STAMINA_COST,
+  STADIUM_CORNER_CHAMFER,
+  STADIUM_GOAL_DEPTH,
+  STADIUM_GOAL_HALF_Z,
+  STADIUM_GOAL_HEIGHT,
+  STADIUM_HALF_X,
+  STADIUM_HALF_Z,
+  STADIUM_WALL_HEIGHT,
   STAMINA_REGEN_DELAY,
   STAMINA_REGEN_RATE,
+  SUBMARINE_ABYSS_Y,
+  SUBMARINE_HALF_X,
+  SUBMARINE_HALF_Z,
+  SUBMARINE_TOWER_HEIGHT,
   TASER_CONTAGION_DURATION,
   TASER_CONTAGION_IMMUNITY,
   TASER_CONTAGION_RANGE,
@@ -227,6 +243,7 @@ import {
 import { BlackHoleMap } from './maps/BlackHoleMap.js';
 import { BrokenIceMap } from './maps/BrokenIceMap.js';
 import { OfficeDeskMap } from './maps/OfficeDeskMap.js';
+import { SubmarineMap } from './maps/SubmarineMap.js';
 import { WeaponSystem, isWeaponKind, type WeaponHostBridge } from './WeaponSystem.js';
 
 export type PhysicsStatEvent =
@@ -255,7 +272,10 @@ export type PhysicsStatEvent =
     }
   | { type: 'throw'; throwerId: string; targetId: string }
   | { type: 'climb_up'; playerId: string }
-  | { type: 'carrier_interrupt'; attackerId: string; targetId: string };
+  | { type: 'carrier_interrupt'; attackerId: string; targetId: string }
+  | { type: 'super_shot'; playerId: string }
+  | { type: 'overload_blast'; playerId: string; victims: number }
+  | { type: 'ball_save'; playerId: string };
 
 export interface CharacterInputState {
   moveX: number;
@@ -406,6 +426,13 @@ export interface PropEntity {
   landingDuration: number;
   landingRadius: number;
   isGoldenBomb: boolean;
+  /** Brawl Ball: Shock Ball overload & super-shot tracking */
+  shockHoldTimer: number;
+  shockSuperShotTimer: number;
+  shockSuperById: string | null;
+  shockLastTouchId: string | null;
+  shockLastTouchTeamId: number | null;
+  shockSuperHitIds: Set<string>;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -480,7 +507,7 @@ export class PhysicsWorld {
   private world!: RAPIER.World;
   private arenaBody!: RAPIER.RigidBody;
   private stageColliders: RAPIER.Collider[] = [];
-  private stageMode: 'arena' | 'podium' = 'arena';
+  private stageMode: 'arena' | 'podium' | 'stadium' = 'arena';
   private mapId: MapId = 'broken_ice';
   private characters = new Map<string, CharacterEntity>();
   private props = new Map<string, PropEntity>();
@@ -492,6 +519,7 @@ export class PhysicsWorld {
   public brokenIceMap = new BrokenIceMap();
   public officeDeskMap = new OfficeDeskMap();
   public blackHoleMap = new BlackHoleMap();
+  public submarineMap = new SubmarineMap();
   public weaponSystem = new WeaponSystem();
   public hazardsActive = false;
   public overtimeActive = false;
@@ -499,6 +527,8 @@ export class PhysicsWorld {
   public activeMutator: MutatorId = 'none';
 
   public trophyHeistMode = false;
+  public brawlBallMode = false;
+  private brawlGoalLocked = false;
   public respawnDelay = RESPAWN_DELAY;
   public respawnImmunity = 0;
   private trophyFrenzyActive = false;
@@ -525,6 +555,12 @@ export class PhysicsWorld {
     points: number,
     scorerIds: string[],
     kind: 'golden_trophy' | 'slacker_pouch'
+  ) => void;
+  public onGoalScored?: (
+    scoringTeamId: 0 | 1,
+    scorerId: string | null,
+    isOwnGoal: boolean,
+    goalPos: Vec3
   ) => void;
 
   async init(): Promise<void> {
@@ -616,7 +652,7 @@ export class PhysicsWorld {
     c.colliderHeadScale = headMult;
   }
 
-  getStageMode(): 'arena' | 'podium' {
+  getStageMode(): 'arena' | 'podium' | 'stadium' {
     return this.stageMode;
   }
 
@@ -628,11 +664,17 @@ export class PhysicsWorld {
     if (this.stageMode === 'podium') {
       return { hx: PODIUM_STAGE_HALF_X, hz: PODIUM_STAGE_HALF_Z };
     }
+    if (this.stageMode === 'stadium') {
+      return { hx: STADIUM_HALF_X, hz: STADIUM_HALF_Z };
+    }
     if (this.mapId === 'office_desk') {
       return { hx: OFFICE_DESK_HALF_X, hz: OFFICE_DESK_HALF_Z };
     }
     if (this.mapId === 'black_hole') {
       return { hx: BLACK_HOLE_HALF_SIZE, hz: BLACK_HOLE_HALF_SIZE };
+    }
+    if (this.mapId === 'submarine') {
+      return { hx: SUBMARINE_HALF_X, hz: SUBMARINE_HALF_Z };
     }
     return { hx: ARENA_HALF_SIZE, hz: ARENA_HALF_SIZE };
   }
@@ -666,6 +708,14 @@ export class PhysicsWorld {
     if (this.mapId === 'broken_ice') {
       const red = this.brokenIceMap.getTeamBaseCenter(0) ?? { x: -7.05, y: 0, z: 0 };
       const blue = this.brokenIceMap.getTeamBaseCenter(1) ?? { x: 7.05, y: 0, z: 0 };
+      return [
+        { teamId: 0, x: round3(red.x), y: round3(red.y), z: round3(red.z), radius: TROPHY_GOAL_RADIUS },
+        { teamId: 1, x: round3(blue.x), y: round3(blue.y), z: round3(blue.z), radius: TROPHY_GOAL_RADIUS },
+      ];
+    }
+    if (this.mapId === 'submarine') {
+      const red = this.submarineMap.getTeamBaseCenter(0);
+      const blue = this.submarineMap.getTeamBaseCenter(1);
       return [
         { teamId: 0, x: round3(red.x), y: round3(red.y), z: round3(red.z), radius: TROPHY_GOAL_RADIUS },
         { teamId: 1, x: round3(blue.x), y: round3(blue.y), z: round3(blue.z), radius: TROPHY_GOAL_RADIUS },
@@ -705,8 +755,9 @@ export class PhysicsWorld {
     this.trophyLastGrabbers.clear();
     this.trophyLiveMeta.clear();
     this.trophyFrenzyActive = false;
-    this.spawnTrophyProp('golden_trophy', 0, -0.55);
-    this.spawnTrophyProp('slacker_pouch', 0, 0.95);
+    const dropY = this.mapId === 'submarine' ? SUBMARINE_TOWER_HEIGHT + 1.45 : 1.65;
+    this.spawnTrophyProp('golden_trophy', 0, -0.55, dropY);
+    this.spawnTrophyProp('slacker_pouch', 0, 0.95, dropY);
   }
 
   /** Triggers final 35s frenzy (or golden overtime): ensures 2 golden trophies are in play! */
@@ -758,6 +809,148 @@ export class PhysicsWorld {
     return prop;
   }
 
+  /** Configures Beast Brawl Ball mode cleanly */
+  setBrawlBallMode(
+    enabled: boolean,
+    onGoal?: (
+      scoringTeamId: 0 | 1,
+      scorerId: string | null,
+      isOwnGoal: boolean,
+      goalPos: Vec3
+    ) => void
+  ): void {
+    this.brawlBallMode = enabled;
+    this.brawlGoalLocked = false;
+    this.onGoalScored = enabled ? onGoal : undefined;
+  }
+
+  getBrawlBallSpawnPos(teamId: number, slotIdx = 0, teamSize = 1): Vec3 {
+    const safeTeam: 0 | 1 = teamId === 1 ? 1 : 0;
+    const baseX = safeTeam === 0 ? -5.8 : 5.8;
+    const isKeeperSlot = slotIdx === 0 && teamSize >= 2;
+    const x = isKeeperSlot ? (safeTeam === 0 ? -8.6 : 8.6) : baseX;
+    const fieldCount = isKeeperSlot ? 1 : Math.max(1, teamSize - (teamSize >= 2 ? 1 : 0));
+    const fieldIdx = isKeeperSlot ? 0 : Math.max(0, slotIdx - (teamSize >= 2 ? 1 : 0));
+    const zOffset =
+      fieldCount > 1
+        ? ((fieldIdx / (fieldCount - 1)) - 0.5) * Math.min(7.2, fieldCount * 2.4)
+        : 0;
+    return { x, y: 1.3, z: zOffset };
+  }
+
+  spawnShockBall(): PropEntity {
+    for (const [id, p] of Array.from(this.props.entries())) {
+      if (p.kind === 'shock_ball') this.removeProp(id);
+    }
+    this.brawlGoalLocked = false;
+    const prop = this.createProp('shock_ball_main', 'shock_ball', { x: 0, y: 1.35, z: 0 }, SHOCK_BALL_RADIUS, {
+      isTemporary: false,
+    });
+    prop.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    prop.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    return prop;
+  }
+
+  getShockBall(): PropEntity | undefined {
+    for (const p of this.props.values()) {
+      if (p.kind === 'shock_ball') return p;
+    }
+    return undefined;
+  }
+
+  resetShockBallForKickoff(): void {
+    this.brawlGoalLocked = false;
+    for (const c of this.characters.values()) {
+      this.releaseGrab(c);
+    }
+    this.spawnShockBall();
+  }
+
+  strikeShockBall(
+    attacker: CharacterEntity,
+    prop: PropEntity,
+    style: 'punch' | 'heavy_punch' | 'headbutt' | 'kick' | 'dropkick' | 'weapon',
+    dirX: number,
+    dirZ: number
+  ): void {
+    for (const other of this.characters.values()) {
+      if (other.grabKind === 'prop' && other.grabTargetId === prop.id) {
+        this.releaseGrab(other);
+      }
+    }
+    const len = Math.max(0.01, Math.hypot(dirX, dirZ));
+    const nx = dirX / len;
+    const nz = dirZ / len;
+    const hulkMult = attacker.hulkTimer > 0 ? 1.18 : 1.0;
+
+    // Detect defensive goalkeeper save when clearing ball away from own goal!
+    const pp = prop.body.translation();
+    const myGoalX = attacker.teamId === 1 ? STADIUM_HALF_X : -STADIUM_HALF_X;
+    const ballMovingTowardMyGoal =
+      attacker.teamId === 0 ? prop.body.linvel().x < -3.5 : prop.body.linvel().x > 3.5;
+    if (
+      Math.abs(pp.x - myGoalX) < 4.5 &&
+      Math.abs(pp.z) < STADIUM_GOAL_HALF_Z + 1.5 &&
+      ballMovingTowardMyGoal &&
+      (attacker.teamId === 0 ? nx > 0.25 : nx < -0.25)
+    ) {
+      this.onStatEvent?.({ type: 'ball_save', playerId: attacker.id });
+    }
+
+    prop.shockLastTouchId = attacker.id;
+    prop.shockLastTouchTeamId = attacker.teamId;
+    prop.shockHoldTimer = 0;
+
+    if (style === 'dropkick') {
+      const speed = 24.0 * hulkMult;
+      prop.body.setLinvel({ x: nx * speed, y: 3.6, z: nz * speed }, true);
+      prop.body.setAngvel({ x: nz * 22, y: 12, z: -nx * 22 }, true);
+      prop.shockSuperShotTimer = 1.65;
+      prop.shockSuperById = attacker.id;
+      prop.shockSuperHitIds.clear();
+      this.onStatEvent?.({ type: 'super_shot', playerId: attacker.id });
+      this.emitEvent('ball_super_shot', pp, 1.55, {
+        attackerId: attacker.id,
+        tx: pp.x + nx * 3.0,
+        ty: pp.y + 0.5,
+        tz: pp.z + nz * 3.0,
+        label: '🔥 超级重炮爆射!',
+      });
+      return;
+    }
+
+    const speed =
+      (style === 'weapon'
+        ? 18.5
+        : style === 'heavy_punch'
+          ? 16.5
+          : style === 'kick'
+            ? 15.8
+            : style === 'headbutt'
+              ? 14.8
+              : 11.4) * hulkMult;
+    const up =
+      style === 'headbutt' ? 5.6 : style === 'weapon' ? 4.2 : style === 'punch' ? 2.6 : 3.9;
+    prop.body.setLinvel({ x: nx * speed, y: up, z: nz * speed }, true);
+    prop.body.setAngvel({ x: nz * 12, y: 6, z: -nx * 12 }, true);
+    prop.shockSuperShotTimer = Math.max(0, prop.shockSuperShotTimer - 0.5);
+    const label =
+      style === 'weapon'
+        ? '🏒 曲棍球猛抽!'
+        : style === 'headbutt'
+          ? '⚽ 头球攻门!'
+          : style === 'heavy_punch'
+            ? '⚽ 爆抽!'
+            : '⚽ 传射!';
+    this.emitEvent('ball_kick', pp, style === 'punch' ? 0.8 : 1.15, {
+      attackerId: attacker.id,
+      tx: pp.x + nx * 2.0,
+      ty: pp.y + 0.4,
+      tz: pp.z + nz * 2.0,
+      label,
+    });
+  }
+
   private createWeaponBridge(): WeaponHostBridge {
     return {
       world: this.world,
@@ -773,6 +966,7 @@ export class PhysicsWorld {
         if (this.mapId === 'broken_ice') return this.brokenIceMap.pickSafeAirdropSpot();
         if (this.mapId === 'office_desk') return this.officeDeskMap.pickSafeAirdropSpot();
         if (this.mapId === 'black_hole') return this.blackHoleMap.pickSafeAirdropSpot();
+        if (this.mapId === 'submarine') return this.submarineMap.pickSafeAirdropSpot();
         return {
           x: (Math.random() * 2 - 1) * (ARENA_HALF_SIZE - 2.0),
           y: 11.5,
@@ -798,6 +992,8 @@ export class PhysicsWorld {
       tryRollEvade: (target, attacker) => this.tryRollEvade(target, attacker),
       triggerWetElectricConduction: (shooter, primaryTarget, muzzle, dirX, dirZ, range) =>
         this.triggerWetElectricConduction(shooter, primaryTarget, muzzle, dirX, dirZ, range),
+      strikeShockBall: (attacker, prop, style, dirX, dirZ) =>
+        this.strikeShockBall(attacker, prop, style, dirX, dirZ),
     };
   }
 
@@ -810,7 +1006,7 @@ export class PhysicsWorld {
     return this.weaponSystem.spawnAirdropCrate(this.createWeaponBridge(), pos);
   }
 
-  setStageMode(mode: 'arena' | 'podium', mapId?: MapId): void {
+  setStageMode(mode: 'arena' | 'podium' | 'stadium', mapId?: MapId): void {
     if (mapId) this.mapId = mapId;
     this.stageMode = mode;
 
@@ -852,6 +1048,7 @@ export class PhysicsWorld {
     this.brokenIceMap.dispose(this.world);
     this.officeDeskMap.dispose(this.world);
     this.blackHoleMap.dispose(this.world);
+    this.submarineMap.dispose(this.world);
 
     for (const col of this.stageColliders) {
       try {
@@ -872,6 +1069,11 @@ export class PhysicsWorld {
       this.setActiveMutator('none');
       this.buildPodiumColliders();
       this.clearAllProps();
+    } else if (mode === 'stadium') {
+      this.clearAllProps();
+      this.weaponSystem.setBombPartyMode(this.activeMutator === 'bomb_party');
+      this.buildStadiumColliders();
+      this.spawnShockBall();
     } else {
       this.clearAllProps();
       this.weaponSystem.setBombPartyMode(this.activeMutator === 'bomb_party');
@@ -881,6 +1083,8 @@ export class PhysicsWorld {
         this.officeDeskMap.init(this.world);
       } else if (this.mapId === 'black_hole') {
         this.blackHoleMap.init(this.world);
+      } else if (this.mapId === 'submarine') {
+        this.submarineMap.init(this.world, this.trophyHeistMode);
       } else {
         this.buildArenaColliders(this.mapId);
       }
@@ -925,6 +1129,156 @@ export class PhysicsWorld {
         .setRestitution(0.45)
         .setCollisionGroups(worldGroups);
       this.stageColliders.push(this.world.createCollider(bollard, this.arenaBody));
+    }
+  }
+
+  private buildStadiumColliders(): void {
+    const worldGroups = makeCollisionGroups(
+      GROUP_WORLD,
+      GROUP_CHAR_BODY | GROUP_CHAR_HAND | GROUP_PROP
+    );
+
+    const floorHX = STADIUM_HALF_X + STADIUM_GOAL_DEPTH + 1.0;
+    const floorHZ = STADIUM_HALF_Z + 1.0;
+    const floorThick = 2.0;
+
+    // 1. Flat bright turf pitch floor (top at y = 0)
+    this.stageColliders.push(
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(floorHX, floorThick * 0.5, floorHZ)
+          .setTranslation(0, -floorThick * 0.5, 0)
+          .setFriction(0.66)
+          .setRestitution(0.24)
+          .setCollisionGroups(worldGroups),
+        this.arenaBody
+      )
+    );
+
+    const wallThick = 0.55;
+    const wallH = STADIUM_WALL_HEIGHT;
+
+    // 2. North & South high-elasticity perimeter energy walls
+    for (const sideZ of [-1, 1]) {
+      this.stageColliders.push(
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(STADIUM_HALF_X + 0.4, wallH * 0.5, wallThick * 0.5)
+            .setTranslation(0, wallH * 0.5, sideZ * (STADIUM_HALF_Z + wallThick * 0.5))
+            .setFriction(0.12)
+            .setRestitution(0.88)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+            .setCollisionGroups(worldGroups),
+          this.arenaBody
+        )
+      );
+    }
+
+    // 3. West (-X) & East (+X) end-wall wings flanking the goal mouths + upper wall above crossbar
+    const wingLen = STADIUM_HALF_Z - STADIUM_GOAL_HALF_Z;
+    const wingCenterZ = STADIUM_GOAL_HALF_Z + wingLen * 0.5;
+    for (const sideX of [-1, 1]) {
+      for (const sideZ of [-1, 1]) {
+        this.stageColliders.push(
+          this.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(wallThick * 0.5, wallH * 0.5, wingLen * 0.5)
+              .setTranslation(sideX * (STADIUM_HALF_X + wallThick * 0.5), wallH * 0.5, sideZ * wingCenterZ)
+              .setFriction(0.12)
+              .setRestitution(0.88)
+              .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+              .setCollisionGroups(worldGroups),
+            this.arenaBody
+          )
+        );
+      }
+      const upperH = Math.max(1.2, wallH - STADIUM_GOAL_HEIGHT);
+      this.stageColliders.push(
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(wallThick * 0.5, upperH * 0.5, STADIUM_GOAL_HALF_Z)
+            .setTranslation(
+              sideX * (STADIUM_HALF_X + wallThick * 0.5),
+              STADIUM_GOAL_HEIGHT + upperH * 0.5,
+              0
+            )
+            .setFriction(0.12)
+            .setRestitution(0.86)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+            .setCollisionGroups(worldGroups),
+          this.arenaBody
+        )
+      );
+
+      // Physical Cylindrical Goalposts (North & South)
+      for (const sideZ of [-1, 1]) {
+        this.stageColliders.push(
+          this.world.createCollider(
+            RAPIER.ColliderDesc.cylinder(STADIUM_GOAL_HEIGHT * 0.5, 0.16)
+              .setTranslation(sideX * STADIUM_HALF_X, STADIUM_GOAL_HEIGHT * 0.5, sideZ * STADIUM_GOAL_HALF_Z)
+              .setFriction(0.15)
+              .setRestitution(0.92)
+              .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+              .setCollisionGroups(worldGroups),
+            this.arenaBody
+          )
+        );
+      }
+
+      // Goal Interior Back Net, Side Nets & Top Net Roof
+      const backX = sideX * (STADIUM_HALF_X + STADIUM_GOAL_DEPTH + 0.2);
+      const midX = sideX * (STADIUM_HALF_X + STADIUM_GOAL_DEPTH * 0.5);
+      this.stageColliders.push(
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(0.22, STADIUM_GOAL_HEIGHT * 0.5, STADIUM_GOAL_HALF_Z + 0.25)
+            .setTranslation(backX, STADIUM_GOAL_HEIGHT * 0.5, 0)
+            .setFriction(0.45)
+            .setRestitution(0.25)
+            .setCollisionGroups(worldGroups),
+          this.arenaBody
+        )
+      );
+      for (const sideZ of [-1, 1]) {
+        this.stageColliders.push(
+          this.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(STADIUM_GOAL_DEPTH * 0.5, STADIUM_GOAL_HEIGHT * 0.5, 0.2)
+              .setTranslation(midX, STADIUM_GOAL_HEIGHT * 0.5, sideZ * (STADIUM_GOAL_HALF_Z + 0.2))
+              .setFriction(0.35)
+              .setRestitution(0.35)
+              .setCollisionGroups(worldGroups),
+            this.arenaBody
+          )
+        );
+      }
+      this.stageColliders.push(
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(STADIUM_GOAL_DEPTH * 0.5, 0.2, STADIUM_GOAL_HALF_Z + 0.2)
+            .setTranslation(midX, STADIUM_GOAL_HEIGHT + 0.16, 0)
+            .setFriction(0.3)
+            .setRestitution(0.35)
+            .setCollisionGroups(worldGroups),
+          this.arenaBody
+        )
+      );
+    }
+
+    // 4. Four 45° Chamfered Corner Bumpers (rounded-corner feel — ball rebounds smoothly!)
+    const chamferLen = Math.SQRT2 * STADIUM_CORNER_CHAMFER + 0.4;
+    const cornerSpecs: Array<[number, number, number]> = [
+      [-STADIUM_HALF_X + STADIUM_CORNER_CHAMFER * 0.5, -STADIUM_HALF_Z + STADIUM_CORNER_CHAMFER * 0.5, Math.PI / 4],
+      [-STADIUM_HALF_X + STADIUM_CORNER_CHAMFER * 0.5, STADIUM_HALF_Z - STADIUM_CORNER_CHAMFER * 0.5, -Math.PI / 4],
+      [STADIUM_HALF_X - STADIUM_CORNER_CHAMFER * 0.5, -STADIUM_HALF_Z + STADIUM_CORNER_CHAMFER * 0.5, -Math.PI / 4],
+      [STADIUM_HALF_X - STADIUM_CORNER_CHAMFER * 0.5, STADIUM_HALF_Z - STADIUM_CORNER_CHAMFER * 0.5, Math.PI / 4],
+    ];
+    for (const [cx, cz, rot] of cornerSpecs) {
+      this.stageColliders.push(
+        this.world.createCollider(
+          RAPIER.ColliderDesc.cuboid(chamferLen * 0.5, wallH * 0.5, 0.28)
+            .setTranslation(cx, wallH * 0.5, cz)
+            .setRotation(quatFromAxisAngle(0, 1, 0, rot))
+            .setFriction(0.1)
+            .setRestitution(0.9)
+            .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+            .setCollisionGroups(worldGroups),
+          this.arenaBody
+        )
+      );
     }
   }
 
@@ -1025,6 +1379,11 @@ export class PhysicsWorld {
       const bridge = this.createWeaponBridge();
       this.weaponSystem.spawnWeaponDirect(bridge, 'taser', { x: -3.0, y: 0.9, z: zSide ? -3.4 : 0 });
       this.weaponSystem.spawnWeaponDirect(bridge, 'salted_fish', { x: 3.0, y: 0.9, z: zSide ? 3.4 : 0 });
+    } else if (this.mapId === 'submarine') {
+      // Spawn 2 fun deck weapons on the submarine fore & aft flanks!
+      const bridge = this.createWeaponBridge();
+      this.weaponSystem.spawnWeaponDirect(bridge, 'frying_pan', { x: -4.2, y: 0.9, z: 3.2 });
+      this.weaponSystem.spawnWeaponDirect(bridge, 'plunger', { x: 4.2, y: 0.9, z: -3.2 });
     }
   }
 
@@ -1056,27 +1415,32 @@ export class PhysicsWorld {
       .setLinearDamping(
         kind === 'golden_trophy'
           ? 4.4
-          : kind === 'slacker_pouch'
-            ? 2.1
-            : kind === 'banana'
-              ? 2.2
-              : kind === 'airdrop_crate'
-                ? 2.0
-                : 1.0
+          : kind === 'shock_ball'
+            ? 0.46
+            : kind === 'slacker_pouch'
+              ? 2.1
+              : kind === 'banana'
+                ? 2.2
+                : kind === 'airdrop_crate'
+                  ? 2.0
+                  : 1.0
       )
       .setAngularDamping(
         kind === 'golden_trophy'
           ? 6.0
-          : kind === 'slacker_pouch'
-            ? 3.0
-            : kind === 'banana'
-              ? 2.8
-              : 1.2
+          : kind === 'shock_ball'
+            ? 0.55
+            : kind === 'slacker_pouch'
+              ? 3.0
+              : kind === 'banana'
+                ? 2.8
+                : 1.2
       )
       .setCanSleep(false)
       .setCcdEnabled(
         kind === 'salted_fish' ||
           kind === 'bomb' ||
+          kind === 'shock_ball' ||
           isWeaponKind(kind) ||
           kind === 'golden_trophy' ||
           kind === 'slacker_pouch'
@@ -1097,13 +1461,15 @@ export class PhysicsWorld {
     const propMass =
       kind === 'golden_trophy'
         ? GOLDEN_TROPHY_MASS
-        : kind === 'slacker_pouch'
-          ? SLACKER_POUCH_MASS
-          : spec
-            ? clamp(spec.mass, 0.3, 0.7)
-            : kind === 'ball'
-              ? 0.55
-              : 0.7;
+        : kind === 'shock_ball'
+          ? SHOCK_BALL_MASS
+          : kind === 'slacker_pouch'
+            ? SLACKER_POUCH_MASS
+            : spec
+              ? clamp(spec.mass, 0.3, 0.7)
+              : kind === 'ball'
+                ? 0.55
+                : 0.7;
 
     let colDesc: RAPIER.ColliderDesc;
     if (kind === 'golden_trophy') {
@@ -1112,6 +1478,13 @@ export class PhysicsWorld {
         .setFriction(0.72)
         .setRestitution(0.1)
         .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(groups);
+    } else if (kind === 'shock_ball') {
+      colDesc = RAPIER.ColliderDesc.ball(radius)
+        .setMass(propMass)
+        .setFriction(0.24)
+        .setRestitution(0.86)
+        .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
         .setCollisionGroups(groups);
     } else if (kind === 'slacker_pouch') {
       colDesc = RAPIER.ColliderDesc.ball(radius * 0.92)
@@ -1231,6 +1604,12 @@ export class PhysicsWorld {
       landingDuration: opts?.landingDuration ?? 0,
       landingRadius: opts?.landingRadius ?? 0,
       isGoldenBomb: Boolean(opts?.isGoldenBomb),
+      shockHoldTimer: 0,
+      shockSuperShotTimer: 0,
+      shockSuperById: null,
+      shockLastTouchId: null,
+      shockLastTouchTeamId: null,
+      shockSuperHitIds: new Set<string>(),
     };
     this.props.set(id, prop);
     return prop;
@@ -1820,6 +2199,19 @@ export class PhysicsWorld {
           this.overtimeActive,
           gravityRatio
         );
+      } else if (this.mapId === 'submarine') {
+        this.submarineMap.step(
+          dt,
+          this.hazardsActive,
+          this.characters.values(),
+          this.props.values(),
+          (k, p, i, ex) => this.emitEvent(k, p, i, ex),
+          (victim) => this.eliminateCharacter(victim, 'ringout', '🌊 沉入深海淘汰!'),
+          (c) => this.releaseGrab(c),
+          this.overtimeActive,
+          gravityRatio,
+          this.activeMutator === 'infinite_espresso'
+        );
       }
     }
 
@@ -1833,12 +2225,15 @@ export class PhysicsWorld {
     this.weaponSystem.step(
       bridge,
       dt,
-      this.stageMode === 'arena' && this.hazardsActive,
+      (this.stageMode === 'arena' || this.stageMode === 'stadium') && this.hazardsActive,
       this.overtimeActive
     );
     this.updateProps(dt);
     if (this.trophyHeistMode && this.stageMode === 'arena') {
       this.updateTrophyProps(dt);
+    }
+    if (this.brawlBallMode && this.stageMode === 'stadium') {
+      this.updateBrawlBall(dt);
     }
 
     // 4. Advance Rapier3D 60Hz world
@@ -2215,8 +2610,14 @@ export class PhysicsWorld {
       prop.age += dt;
       const p = prop.body.translation();
 
-      // Out of bounds / abyss handling (skip held, attached, or trophy props handled by updateTrophyProps)
-      if (!prop.heldById && !prop.attachedToId && !isTrophyPropKind(prop.kind) && p.y < ABYSS_Y) {
+      // Out of bounds / abyss handling (skip held, attached, trophy, or shock_ball props)
+      if (
+        !prop.heldById &&
+        !prop.attachedToId &&
+        !isTrophyPropKind(prop.kind) &&
+        prop.kind !== 'shock_ball' &&
+        p.y < ABYSS_Y
+      ) {
         if (prop.isTemporary) {
           toRemove.push(prop.id);
         } else {
@@ -2314,7 +2715,7 @@ export class PhysicsWorld {
       }
 
       // 3. Thrown Weapon / Salted Fish / Crate / Ball Mid-Air Impact!
-      if (prop.thrownTimer > 0 && !isTrophyPropKind(prop.kind)) {
+      if (prop.thrownTimer > 0 && !isTrophyPropKind(prop.kind) && prop.kind !== 'shock_ball') {
         prop.thrownTimer = Math.max(0, prop.thrownTimer - dt);
         const lv = prop.body.linvel();
         const speed = Math.hypot(lv.x, lv.y, lv.z);
@@ -2372,6 +2773,208 @@ export class PhysicsWorld {
     }
   }
 
+  private updateBrawlBall(dt: number): void {
+    const ball = this.getShockBall();
+    if (!ball) return;
+
+    const bp = ball.body.translation();
+    const blv = ball.body.linvel();
+
+    // Safety clamp if ball ever glitched out of stadium bounds
+    if (
+      bp.y < -1.5 ||
+      bp.y > 14.0 ||
+      Math.abs(bp.x) > STADIUM_HALF_X + STADIUM_GOAL_DEPTH + 1.5 ||
+      Math.abs(bp.z) > STADIUM_HALF_Z + 1.8
+    ) {
+      ball.body.setTranslation({ x: 0, y: 1.5, z: 0 }, true);
+      ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      ball.shockSuperShotTimer = 0;
+      ball.shockHoldTimer = 0;
+      return;
+    }
+
+    const speed = Math.hypot(blv.x, blv.y, blv.z);
+    if (speed > 26.5) {
+      const s = 26.5 / speed;
+      ball.body.setLinvel({ x: blv.x * s, y: blv.y * s, z: blv.z * s }, true);
+    }
+
+    // 1. Check if anyone is currently holding the Shock Ball -> 3.5s Overload Self-Destruct!
+    let holder: CharacterEntity | null = null;
+    for (const c of this.characters.values()) {
+      if (c.action !== 'dead' && c.grabKind === 'prop' && c.grabTargetId === ball.id) {
+        holder = c;
+        break;
+      }
+    }
+
+    if (holder && !this.brawlGoalLocked) {
+      ball.shockLastTouchId = holder.id;
+      ball.shockLastTouchTeamId = holder.teamId;
+      ball.shockHoldTimer += dt;
+      ball.shockSuperShotTimer = 0;
+
+      if (ball.shockHoldTimer >= SHOCK_BALL_OVERLOAD_TIME) {
+        const blastPos = { ...ball.body.translation() };
+        for (const c of this.characters.values()) {
+          if (c.grabKind === 'prop' && c.grabTargetId === ball.id) {
+            this.releaseGrab(c);
+          }
+        }
+        let victims = 0;
+        for (const c of this.characters.values()) {
+          if (c.action === 'dead') continue;
+          const cp = c.body.translation();
+          const dx = cp.x - blastPos.x;
+          const dz = cp.z - blastPos.z;
+          const dist = Math.hypot(dx, cp.y - blastPos.y, dz);
+          if (dist <= SHOCK_BALL_BLAST_RADIUS) {
+            victims++;
+            this.setCharacterTased(c, SHOCK_BALL_TASE_DURATION, holder);
+            const distXZ = Math.max(0.08, Math.hypot(dx, dz));
+            c.body.applyImpulse(
+              { x: (dx / distXZ) * 78, y: 52, z: (dz / distXZ) * 78 },
+              true
+            );
+          }
+        }
+        const popAngle = Math.random() * Math.PI * 2;
+        ball.body.setLinvel(
+          { x: Math.cos(popAngle) * 4.8, y: 11.4, z: Math.sin(popAngle) * 4.8 },
+          true
+        );
+        ball.shockHoldTimer = 0;
+        this.onStatEvent?.({ type: 'overload_blast', playerId: holder.id, victims });
+        this.emitEvent('ball_overload', blastPos, 1.55, {
+          attackerId: holder.id,
+          label: '⚡ 过载自爆!',
+        });
+      }
+    } else {
+      ball.shockHoldTimer = Math.max(0, ball.shockHoldTimer - dt * 2.5);
+    }
+
+    // 2. Super-Shot Blazing Goalkeeper Smash & Soft Body Dribble Touch!
+    if (ball.shockSuperShotTimer > 0) {
+      ball.shockSuperShotTimer = Math.max(0, ball.shockSuperShotTimer - dt);
+      if (speed > 8.5) {
+        for (const target of this.characters.values()) {
+          if (target.action === 'dead') continue;
+          if (target.id === ball.shockSuperById && ball.shockSuperShotTimer > 1.35) continue;
+          if (ball.shockSuperHitIds.has(target.id)) continue;
+          const tp = target.body.translation();
+          const d = Math.hypot(tp.x - bp.x, tp.y + 0.1 - bp.y, tp.z - bp.z);
+          if (d < ball.radius + CHAR_TORSO_RADIUS + 0.34) {
+            ball.shockSuperHitIds.add(target.id);
+            const hLen = Math.max(0.05, Math.hypot(blv.x, blv.z));
+            const nx = blv.x / hLen;
+            const nz = blv.z / hLen;
+            const shooter = ball.shockSuperById ? this.characters.get(ball.shockSuperById) ?? null : null;
+            this.releaseGrab(target);
+            this.applyHit(shooter, target, {
+              damage: 10,
+              dizzy: 46,
+              impulse: { x: nx * 138, y: 42, z: nz * 138 },
+              kind: 'dropkick',
+              label: '🔥 连人带球轰飞!',
+            });
+            ball.body.setLinvel({ x: blv.x * 0.78, y: Math.max(blv.y * 0.6, 1.4), z: blv.z * 0.78 }, true);
+          }
+        }
+      }
+    } else if (!holder && !this.brawlGoalLocked) {
+      for (const c of this.characters.values()) {
+        if (c.action === 'dead' || c.action === 'ko') continue;
+        const cp = c.body.translation();
+        const dx = bp.x - cp.x;
+        const dz = bp.z - cp.z;
+        const distXZ = Math.hypot(dx, dz);
+        if (distXZ < ball.radius + CHAR_TORSO_RADIUS + 0.16 && Math.abs(bp.y - cp.y) < 0.95) {
+          const clv = c.body.linvel();
+          const cSpd = Math.hypot(clv.x, clv.z);
+          if (cSpd > 1.2) {
+            ball.shockLastTouchId = c.id;
+            ball.shockLastTouchTeamId = c.teamId;
+            const nx = dx / Math.max(0.05, distXZ);
+            const nz = dz / Math.max(0.05, distXZ);
+            ball.body.applyImpulse({ x: nx * 2.8 * dt * 16, y: 0.3, z: nz * 2.8 * dt * 16 }, true);
+          }
+        }
+      }
+    }
+
+    // 3. Goal-Line Detection!
+    if (this.brawlGoalLocked || !this.hazardsActive) return;
+    if (Math.abs(bp.z) <= STADIUM_GOAL_HALF_Z && bp.y <= STADIUM_GOAL_HEIGHT + 0.15) {
+      let scoringTeamId: 0 | 1 | null = null;
+      if (bp.x < -(STADIUM_HALF_X + 0.38)) {
+        scoringTeamId = 1; // Ball crossed Red's (-X) goal line -> Blue scores!
+      } else if (bp.x > STADIUM_HALF_X + 0.38) {
+        scoringTeamId = 0; // Ball crossed Blue's (+X) goal line -> Red scores!
+      }
+
+      if (scoringTeamId !== null) {
+        this.brawlGoalLocked = true;
+        ball.shockHoldTimer = 0;
+        ball.shockSuperShotTimer = 0;
+
+        for (const c of this.characters.values()) {
+          if (c.grabKind === 'prop' && c.grabTargetId === ball.id) {
+            this.releaseGrab(c);
+          }
+        }
+
+        // Comical Goal-Mouth Shockwave blasting nearby keepers & strikers!
+        const goalX = scoringTeamId === 1 ? -STADIUM_HALF_X : STADIUM_HALF_X;
+        const goalPos: Vec3 = { x: goalX, y: 1.2, z: clamp(bp.z, -1.8, 1.8) };
+        for (const c of this.characters.values()) {
+          if (c.action === 'dead') continue;
+          const cp = c.body.translation();
+          const dx = cp.x - goalPos.x;
+          const dz = cp.z - goalPos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 5.2) {
+            const nx = d > 0.1 ? dx / d : scoringTeamId === 1 ? 1 : -1;
+            const nz = d > 0.1 ? dz / d : 0;
+            const falloff = clamp(1 - d / 5.5, 0.3, 1);
+            c.body.applyImpulse(
+              { x: nx * 125 * falloff, y: 68 * falloff, z: nz * 125 * falloff },
+              true
+            );
+            c.hitSquash = 0.85;
+          }
+        }
+
+        const scorer = ball.shockLastTouchId ? this.characters.get(ball.shockLastTouchId) : undefined;
+        const isOwnGoal = Boolean(
+          scorer && scorer.teamId !== null && scorer.teamId !== scoringTeamId
+        );
+        const scoreMeta = TEAM_META[scoringTeamId];
+        const scoreText = isOwnGoal && scorer
+          ? `🤡 乌龙球！${scorer.name} 帮${scoreMeta.name}攻破自家大门！`
+          : scorer
+            ? `⚽ GOAL!! ${scorer.name} 为${scoreMeta.name}劲射破门！`
+            : `⚽ GOAL!! ${scoreMeta.name} 攻破球门 +1 球！`;
+
+        this.emitEvent(isOwnGoal ? 'own_goal' : 'goal_scored', goalPos, 1.65, {
+          attackerId: scorer?.id,
+          tx: scoringTeamId,
+          label: isOwnGoal ? '🤡 乌龙球!!' : '⚽ GOAL!!',
+          killFeed: {
+            kind: 'goal_scored',
+            cause: isOwnGoal ? '🤡乌龙球' : '⚽破门得分',
+            scoreTeamId: scoringTeamId,
+            scorePoints: 1,
+            scoreText,
+          },
+        });
+
+        this.onGoalScored?.(scoringTeamId, scorer?.id ?? null, isOwnGoal, goalPos);
+      }
+    }
+  }
+
   private scheduleTrophyRespawn(
     kind: 'golden_trophy' | 'slacker_pouch',
     delaySec: number,
@@ -2395,8 +2998,9 @@ export class PhysicsWorld {
       entry.timer -= dt;
       if (entry.timer <= 0) {
         this.trophyRespawnTimers.delete(key);
-        this.spawnTrophyProp(entry.kind, entry.offsetX, entry.offsetZ, 2.2);
-        this.emitEvent('trophy_respawn', { x: entry.offsetX, y: 1.5, z: entry.offsetZ }, 1.0, {
+        const dropY = this.mapId === 'submarine' ? this.submarineMap.getTowerTopY() + 1.8 : 2.2;
+        this.spawnTrophyProp(entry.kind, entry.offsetX, entry.offsetZ, dropY);
+        this.emitEvent('trophy_respawn', { x: entry.offsetX, y: dropY, z: entry.offsetZ }, 1.0, {
           label: entry.kind === 'golden_trophy' ? '🏆 金杯已回归中央!' : '🧧 福袋已回归中央!',
         });
       }
@@ -2734,6 +3338,15 @@ export class PhysicsWorld {
       ) {
         return { grounded: true, groundY: 0 };
       }
+    } else if (this.stageMode === 'stadium') {
+      if (
+        Math.abs(pos.x) <= STADIUM_HALF_X + STADIUM_GOAL_DEPTH + pad &&
+        Math.abs(pos.z) <= STADIUM_HALF_Z + pad &&
+        pos.y >= 0.16 &&
+        pos.y <= standHeight + 0.26
+      ) {
+        return { grounded: true, groundY: 0 };
+      }
     } else if (this.mapId === 'broken_ice') {
       const iceGround = this.brokenIceMap.checkGrounded(pos, standHeight);
       if (iceGround.grounded) return iceGround;
@@ -2743,6 +3356,9 @@ export class PhysicsWorld {
     } else if (this.mapId === 'black_hole') {
       const bhGround = this.blackHoleMap.checkGrounded(pos, standHeight);
       if (bhGround.grounded) return bhGround;
+    } else if (this.mapId === 'submarine') {
+      const subGround = this.submarineMap.checkGrounded(pos, standHeight);
+      if (subGround.grounded) return subGround;
     } else {
       // Simple & ultra-reliable geometric check against cliffside arena
       const onDeckXZ =
@@ -2841,7 +3457,16 @@ export class PhysicsWorld {
       if (this.autoRespawn) {
         c.respawnTimer -= dt;
         if (c.respawnTimer <= 0) {
-          if (this.trophyHeistMode && this.stageMode === 'arena') {
+          if (this.brawlBallMode && this.stageMode === 'stadium') {
+            const basePos = this.getBrawlBallSpawnPos(c.teamId ?? 0, 1, 2);
+            const facingCenter = c.teamId === 1 ? -Math.PI * 0.5 : Math.PI * 0.5;
+            this.respawnCharacter(c.id, basePos, facingCenter);
+            c.immuneTimer = this.respawnImmunity;
+            this.emitEvent('wake', basePos, 0.75, {
+              targetId: c.id,
+              label: '⚽ 快速返场!',
+            });
+          } else if (this.trophyHeistMode && this.stageMode === 'arena') {
             const basePos = this.getTeamBaseSpawnPos(c.teamId ?? 0, 0, 1);
             const facingCenter = Math.atan2(-basePos.x, -basePos.z);
             this.respawnCharacter(c.id, basePos, facingCenter);
@@ -2867,6 +3492,10 @@ export class PhysicsWorld {
     }
     if (this.stageMode === 'arena' && this.mapId === 'black_hole' && pos.y < BLACK_HOLE_ABYSS_Y) {
       this.eliminateCharacter(c, 'ringout', '🌌 坠入反应堆深渊!');
+      return;
+    }
+    if (this.stageMode === 'arena' && this.mapId === 'submarine' && pos.y < SUBMARINE_ABYSS_Y) {
+      this.eliminateCharacter(c, 'ringout', '🌊 坠入深海渊底!');
       return;
     }
     if (pos.y < ABYSS_Y || c.hp <= 0) {
@@ -3905,6 +4534,24 @@ export class PhysicsWorld {
         continue;
       }
 
+      if (prop.kind === 'shock_ball') {
+        const strikeStyle =
+          cfg.eventKind === 'dropkick'
+            ? 'dropkick'
+            : cfg.eventKind === 'heavy_punch'
+              ? 'heavy_punch'
+              : cfg.eventKind === 'headbutt'
+                ? 'headbutt'
+                : cfg.eventKind === 'kick'
+                  ? 'kick'
+                  : 'punch';
+        const aimX = fwd.x * 0.72 + (dx / distXZ) * 0.28;
+        const aimZ = fwd.z * 0.72 + (dz / distXZ) * 0.28;
+        this.strikeShockBall(attacker, prop, strikeStyle, aimX, aimZ);
+        hitSomething = true;
+        continue;
+      }
+
       prop.body.applyImpulse(
         {
           x: (dx / distXZ) * Math.min(4.8, cfg.impulseMag * 0.045),
@@ -4166,6 +4813,7 @@ export class PhysicsWorld {
   private findNearestLedge(
     pos: Vec3
   ): { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null {
+    if (this.stageMode === 'stadium') return null;
     if (this.stageMode === 'arena') {
       if (this.mapId === 'broken_ice') {
         return this.brokenIceMap.findNearestLedge(pos);
@@ -4175,6 +4823,9 @@ export class PhysicsWorld {
       }
       if (this.mapId === 'black_hole') {
         return this.blackHoleMap.findNearestLedge(pos);
+      }
+      if (this.mapId === 'submarine') {
+        return this.submarineMap.findNearestLedge(pos);
       }
     }
 
@@ -4243,29 +4894,34 @@ export class PhysicsWorld {
 
   private acquireAnchorGrab(
     c: CharacterEntity,
-    anchor: { id: string; x: number; z: number; body: RAPIER.RigidBody },
-    pos: Vec3
+    anchor: { id: string; x: number; y?: number; z: number; body: RAPIER.RigidBody },
+    pos: Vec3,
+    label = '⛓️ 抱紧铁链柱!'
   ): void {
-    const anchorY = clamp(pos.y, 0.58, 1.35);
+    const isSubRail = this.mapId === 'submarine';
+    const anchorY = anchor.y ?? clamp(pos.y, 0.58, 1.35);
     c.grabKind = 'anchor';
     c.grabTargetId = anchor.id;
     c.anchorPos = { x: anchor.x, y: anchorY, z: anchor.z };
     c.action = 'grab';
     c.throwCharge = 0;
 
-    // High-stiffness Rapier Spring joint firmly locks player onto the Iron Chain Anchor Pillar!
-    const restLen = (BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * this.getMutatorBodyScale()) * 0.92;
+    // High-stiffness Rapier Spring joint firmly locks player onto the Anchor Pillar or Conning Tower Railing!
+    const localAnchorY = isSubRail ? SUBMARINE_TOWER_HEIGHT + 0.42 : anchorY;
+    const restLen = isSubRail
+      ? 0.34 + CHAR_TORSO_RADIUS * this.getMutatorBodyScale() * 0.55
+      : (BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * this.getMutatorBodyScale()) * 0.92;
     const jointParams = RAPIER.JointData.spring(
       restLen,
       720.0,
       62.0,
       { x: 0, y: 0.14, z: 0.28 },
-      { x: anchor.x, y: anchorY, z: anchor.z }
+      { x: anchor.x, y: localAnchorY, z: anchor.z }
     );
     c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, anchor.body, true);
     this.emitEvent('grab', { x: anchor.x, y: anchorY + 0.35, z: anchor.z }, 0.85, {
       attackerId: c.id,
-      label: '⛓️ 抱紧铁链柱!',
+      label,
     });
   }
 
@@ -4472,28 +5128,37 @@ export class PhysicsWorld {
       }
 
       const pos = c.body.translation();
+      const isSubRail = this.mapId === 'submarine';
+      if (isSubRail) {
+        c.anchorPos.y = this.submarineMap.getTowerTopY() + 0.42;
+      }
       const dx = c.anchorPos.x - pos.x;
       const dz = c.anchorPos.z - pos.z;
       const distXZ = Math.hypot(dx, dz);
-      if (distXZ > 2.35 || pos.y < -0.6) {
+      const minY = isSubRail ? this.submarineMap.getTowerTopY() - 1.3 : -0.6;
+      if (distXZ > 2.35 || pos.y < minY) {
         this.releaseGrab(c);
         return;
       }
 
-      // Face toward the iron chain pillar
+      // Face toward the iron chain pillar / tower railing
       if (distXZ > 0.05) {
         const faceYaw = Math.atan2(dx, dz);
         c.yaw = lerpAngle(c.yaw, faceYaw, 0.25);
       }
 
-      // Stabilizing anchor hug tether keeps body planted tightly against the pillar during full suction
+      // Stabilizing anchor hug tether keeps body planted tightly against pillar or tower railing
       const bodyScale = this.getMutatorBodyScale();
-      const hugRadius = BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * bodyScale + 0.08;
+      const hugRadius = isSubRail
+        ? 0.26 + CHAR_TORSO_RADIUS * bodyScale
+        : BLACK_HOLE_ANCHOR_RADIUS + CHAR_TORSO_RADIUS * bodyScale + 0.08;
       const dirX = distXZ > 0.02 ? -dx / distXZ : 0;
       const dirZ = distXZ > 0.02 ? -dz / distXZ : 1;
       const targetPos: Vec3 = {
         x: c.anchorPos.x + dirX * hugRadius,
-        y: Math.max(this.getStandHeight(), Math.min(1.25, c.anchorPos.y)),
+        y: isSubRail
+          ? this.submarineMap.getTowerTopY() + this.getStandHeight() * 0.92
+          : Math.max(this.getStandHeight(), Math.min(1.25, c.anchorPos.y)),
         z: c.anchorPos.z + dirZ * hugRadius,
       };
       const lv = c.body.linvel();
@@ -4828,8 +5493,36 @@ export class PhysicsWorld {
       return;
     }
 
-    // Priority 1.8: Trophy Heist! Prefer grabbing golden_trophy / slacker_pouch over weapons & teammates
-    // so running up beside a teammate hauling a golden cup smoothly engages COOP LIFT!
+    // Priority 1.8: Brawl Ball Shock Ball Grab OR Trophy Heist Grab!
+    if (this.brawlBallMode) {
+      const ball = this.getShockBall();
+      if (ball) {
+        const bp = ball.body.translation();
+        const dist = Math.hypot(bp.x - pos.x, bp.y - pos.y, bp.z - pos.z);
+        if (dist <= GRAB_RANGE + ball.radius * 0.85) {
+          c.grabKind = 'prop';
+          c.grabTargetId = ball.id;
+          c.action = 'grab';
+          c.throwCharge = 0;
+          ball.shockLastTouchId = c.id;
+          ball.shockLastTouchTeamId = c.teamId;
+          const jointParams = RAPIER.JointData.spring(
+            0.88,
+            24.0,
+            4.5,
+            { x: 0, y: 0.14, z: 0.35 },
+            { x: 0, y: 0, z: 0 }
+          );
+          c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, ball.body, true);
+          this.emitEvent('grab', bp, 0.72, {
+            attackerId: c.id,
+            label: '⚡ 抱起电球! (3.5s过载)',
+          });
+          return;
+        }
+      }
+    }
+
     if (this.trophyHeistMode) {
       let bestTrophy: PropEntity | null = null;
       let bestTrophyDist = Infinity;
@@ -4967,9 +5660,16 @@ export class PhysicsWorld {
       return;
     }
 
-    // Priority 4: Grab Anchor Pillar anytime when idle in Black Hole Lab (practice / pre-anchor!)
+    // Priority 4: Grab Anchor Pillar (Black Hole Lab) OR Conning Tower Lifesaving Railing (Submarine Deck)!
     if (nearAnchor) {
       this.acquireAnchorGrab(c, nearAnchor, pos);
+      return;
+    }
+    if (this.stageMode === 'arena' && this.mapId === 'submarine') {
+      const railAnchor = this.submarineMap.findNearestRailingAnchor(pos);
+      if (railAnchor) {
+        this.acquireAnchorGrab(c, railAnchor, pos, '🛟 死死扒住护栏!');
+      }
     }
   }
 
@@ -5054,11 +5754,25 @@ export class PhysicsWorld {
           { x: cp.x + fwd.x * safeDist, y: cp.y + 0.72, z: cp.z + fwd.z * safeDist },
           true
         );
-        const speed = lerp(prop.kind === 'slacker_pouch' ? 8.8 : 9.5, prop.kind === 'slacker_pouch' ? 14.8 : 16.5, charge) * hulkMult;
-        const up = lerp(prop.kind === 'slacker_pouch' ? 3.8 : 3.2, prop.kind === 'slacker_pouch' ? 6.8 : 6.0, charge);
+        const speed =
+          lerp(
+            prop.kind === 'shock_ball' ? 12.2 : prop.kind === 'slacker_pouch' ? 8.8 : 9.5,
+            prop.kind === 'shock_ball' ? 20.0 : prop.kind === 'slacker_pouch' ? 14.8 : 16.5,
+            charge
+          ) * hulkMult;
+        const up = lerp(
+          prop.kind === 'shock_ball' ? 4.2 : prop.kind === 'slacker_pouch' ? 3.8 : 3.2,
+          prop.kind === 'shock_ball' ? 7.0 : prop.kind === 'slacker_pouch' ? 6.8 : 6.0,
+          charge
+        );
         prop.body.setLinvel({ x: fwd.x * speed, y: up, z: fwd.z * speed }, true);
         prop.thrownById = c.id;
-        prop.thrownTimer = prop.kind === 'slacker_pouch' ? 0 : 2.0;
+        prop.thrownTimer = prop.kind === 'slacker_pouch' || prop.kind === 'shock_ball' ? 0 : 2.0;
+        if (prop.kind === 'shock_ball') {
+          prop.shockHoldTimer = 0;
+          prop.shockLastTouchId = c.id;
+          prop.shockLastTouchTeamId = c.teamId;
+        }
         if (prop.kind === 'slacker_pouch' && c.teamId !== null) {
           let tm = this.trophyLastGrabbers.get(prop.id);
           if (!tm) {
@@ -5067,9 +5781,16 @@ export class PhysicsWorld {
           }
           tm.set(c.teamId, { ids: [c.id], timer: 5.0 });
         }
-        this.emitEvent('throw', prop.body.translation(), 0.9, {
+        this.emitEvent(prop.kind === 'shock_ball' ? 'ball_kick' : 'throw', prop.body.translation(), 1.0, {
           attackerId: c.id,
-          label: prop.kind === 'slacker_pouch' ? '🧧 抛传!' : '丢!',
+          label:
+            prop.kind === 'shock_ball'
+              ? charge > 0.55
+                ? '⚡ 大力手抛远射!'
+                : '⚡ 传球!'
+              : prop.kind === 'slacker_pouch'
+                ? '🧧 抛传!'
+                : '丢!',
         });
       }
     }
@@ -5629,6 +6350,14 @@ export class PhysicsWorld {
       if (prop.isGoldenBomb) {
         snap.isGoldenBomb = true;
       }
+      if (prop.kind === 'shock_ball') {
+        if (prop.shockHoldTimer > 0.01) {
+          snap.shockChargeRatio = round3(clamp(prop.shockHoldTimer / SHOCK_BALL_OVERLOAD_TIME, 0, 1));
+        }
+        if (prop.shockSuperShotTimer > 0.01) {
+          snap.shockSuperShot = true;
+        }
+      }
       list.push(snap);
     }
     return list;
@@ -5652,6 +6381,12 @@ export class PhysicsWorld {
       return {
         elapsed: round3(this.blackHoleMap.getElapsed()),
         blackHole: this.blackHoleMap.getSnapshot(),
+      };
+    }
+    if (this.mapId === 'submarine') {
+      return {
+        elapsed: round3(this.submarineMap.getElapsed()),
+        submarine: this.submarineMap.getSnapshot(),
       };
     }
     return undefined;

@@ -12,6 +12,8 @@ import type { MapDynamicSnapshot, MapId, TrophyGoalZoneSnapshot } from '@shared/
 import { BlackHoleVisuals } from './BlackHoleVisuals';
 import { BrokenIceVisuals } from './BrokenIceVisuals';
 import { OfficeDeskVisuals } from './OfficeDeskVisuals';
+import { StadiumVisuals } from './StadiumVisuals';
+import { SubmarineVisuals } from './SubmarineVisuals';
 import { TrophyGoalVisuals } from './TrophyGoalVisuals';
 
 function createCliffsideFloorTextures(maxAnisotropy: number): {
@@ -175,7 +177,7 @@ export interface ArenaSceneHandle {
   podiumGroup: THREE.Group;
   clouds: THREE.Group[];
   setMapTheme: (mapId: MapId) => void;
-  setStageMode: (mode: 'arena' | 'podium') => void;
+  setStageMode: (mode: 'arena' | 'podium' | 'stadium') => void;
   setQualityMode: (mode: 'high' | 'low') => void;
   update: (
     time: number,
@@ -196,6 +198,8 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
   const brokenIceVisuals = new BrokenIceVisuals(maxAnisotropy);
   const officeDeskVisuals = new OfficeDeskVisuals(maxAnisotropy);
   const blackHoleVisuals = new BlackHoleVisuals(maxAnisotropy);
+  const submarineVisuals = new SubmarineVisuals(maxAnisotropy);
+  const stadiumVisuals = new StadiumVisuals(maxAnisotropy);
   const trophyGoalVisuals = new TrophyGoalVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
@@ -204,6 +208,8 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
     brokenIceVisuals.group,
     officeDeskVisuals.group,
     blackHoleVisuals.group,
+    submarineVisuals.group,
+    stadiumVisuals.group,
     trophyGoalVisuals.group,
     podiumGroup
   );
@@ -476,16 +482,19 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
   }
 
   let activeMap: MapId = 'cliffside';
-  let currentStageMode: 'arena' | 'podium' = 'arena';
+  let currentStageMode: 'arena' | 'podium' | 'stadium' = 'arena';
 
   const applyVisibility = () => {
     const isArena = currentStageMode === 'arena';
-    podiumGroup.visible = !isArena;
+    const isStadium = currentStageMode === 'stadium';
+    podiumGroup.visible = currentStageMode === 'podium';
+    stadiumVisuals.group.visible = isStadium;
     arenaGroup.visible = isArena && activeMap === 'cliffside';
     brokenIceVisuals.group.visible = isArena && activeMap === 'broken_ice';
     officeDeskVisuals.group.visible = isArena && activeMap === 'office_desk';
     blackHoleVisuals.group.visible = isArena && activeMap === 'black_hole';
-    sea.visible = !isArena || activeMap === 'cliffside';
+    submarineVisuals.group.visible = isArena && activeMap === 'submarine';
+    sea.visible = currentStageMode === 'podium' || (isArena && activeMap === 'cliffside');
     const showClouds = !isArena || activeMap !== 'black_hole';
     for (const cg of clouds) {
       cg.visible = showClouds;
@@ -505,7 +514,7 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
       );
       applyVisibility();
     },
-    setStageMode(mode: 'arena' | 'podium') {
+    setStageMode(mode: 'arena' | 'podium' | 'stadium') {
       currentStageMode = mode;
       applyVisibility();
     },
@@ -514,6 +523,7 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
       brokenIceVisuals.setQualityMode(mode);
       officeDeskVisuals.setQualityMode(mode);
       blackHoleVisuals.setQualityMode(mode);
+      submarineVisuals.setQualityMode(mode);
       confetti.forEach((cm, idx) => {
         cm.visible = !low || idx % 3 === 0;
       });
@@ -535,8 +545,13 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
           officeDeskVisuals.update(mapState?.officeDesk, time, dt);
         } else if (activeMap === 'black_hole') {
           blackHoleVisuals.update(mapState?.blackHole, time, dt);
+        } else if (activeMap === 'submarine') {
+          submarineVisuals.update(mapState?.submarine, time, dt);
         }
         trophyGoalVisuals.update(trophyGoalZones, time, highlightTeamId);
+      } else if (currentStageMode === 'stadium') {
+        stadiumVisuals.update(time);
+        trophyGoalVisuals.update(undefined, time, null);
       } else {
         trophyGoalVisuals.update(undefined, time, null);
       }

@@ -228,7 +228,7 @@ export function createProceduralAnimal(
   anchors.Back.name = 'Slot_Back';
   bodyGroup.add(anchors.BodyMaterial);
 
-  const isChonky = species === 'orange_cat' || species === 'capybara';
+  const isChonky = species === 'orange_cat' || species === 'capybara' || species === 'croc' || species === 'dino';
   anchors.Outfit.position.set(0, -0.02, 0);
   if (isChonky) {
     anchors.Outfit.scale.set(1.055, 1.0, 1.055);
@@ -239,8 +239,8 @@ export function createProceduralAnimal(
   // 1. Plump 2-Head-Tall Bean Torso (High-subdivision smooth plush silhouette!)
   // =========================================================================
   const torsoMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.37, 40, 32), bodyMatSet.fur.material));
-  if (species === 'orange_cat' || species === 'capybara') {
-    torsoMesh.scale.set(1.1, 1.13, 1.03); // Slightly chonkier belly silhouette
+  if (species === 'orange_cat' || species === 'capybara' || species === 'croc' || species === 'dino') {
+    torsoMesh.scale.set(1.09, 1.13, 1.02); // Slightly chonkier belly silhouette
   } else {
     torsoMesh.scale.set(1.05, 1.14, 0.98);
   }
@@ -262,6 +262,9 @@ export function createProceduralAnimal(
   const corgiButtMeshes: THREE.Mesh[] = [];
   let pandaBandMesh: THREE.Mesh | null = null;
   const catBackStripes: THREE.Mesh[] = [];
+  const outfitHideBackMeshes: THREE.Mesh[] = [];
+  const outfitHideFrontMeshes: THREE.Mesh[] = [];
+  const hatHideHeadMeshes: THREE.Mesh[] = [];
   if (species === 'corgi') {
     // Iconic fluffy cream corgi peach butt on -Z back!
     const buttL = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bodyMatSet.belly.material));
@@ -287,6 +290,34 @@ export function createProceduralAnimal(
       stripe.position.set(0, 0.12 - i * 0.14, -0.34);
       catBackStripes.push(stripe);
       anchors.BodyMaterial.add(stripe);
+    }
+  } else if (species === 'croc') {
+    // Cream ribbed belly stripes + cute dorsal crocodile scute spikes along the back!
+    const ribMat = new THREE.MeshStandardMaterial({ color: '#E6CF8E', roughness: 0.78 });
+    for (let i = 0; i < 4; i++) {
+      const rib = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.24 - Math.abs(i - 1.5) * 0.03, 6, 10), ribMat);
+      rib.rotation.z = Math.PI / 2;
+      rib.position.set(0, 0.12 - i * 0.105, 0.375 - Math.abs(i - 1.5) * 0.015);
+      outfitHideFrontMeshes.push(rib);
+      anchors.BodyMaterial.add(rib);
+    }
+    for (let i = 0; i < 4; i++) {
+      const spike = regEarInner(new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.13, 10), bodyMatSet.earInner.material));
+      spike.rotation.x = -Math.PI * 0.48;
+      spike.position.set(0, 0.19 - i * 0.125, -0.365 + Math.abs(i - 1.5) * 0.018);
+      spike.castShadow = true;
+      outfitHideBackMeshes.push(spike);
+      anchors.BodyMaterial.add(spike);
+    }
+  } else if (species === 'dino') {
+    // Soft rounded amber-coral dorsal dino plates along back (hidden cleanly when wearing outfits/back gear)
+    for (let i = 0; i < 3; i++) {
+      const plate = regEarInner(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), bodyMatSet.earInner.material));
+      plate.scale.set(0.55, 1.0, 1.25);
+      plate.position.set(0, 0.15 - i * 0.14, -0.365 + i * 0.012);
+      plate.castShadow = true;
+      outfitHideBackMeshes.push(plate);
+      anchors.BodyMaterial.add(plate);
     }
   }
 
@@ -357,6 +388,71 @@ export function createProceduralAnimal(
     const nub = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), bodyMatSet.fur.material));
     nub.position.set(0, -0.06, -0.03);
     tailPivot.add(nub);
+  } else if (species === 'husky') {
+    // Fluffy curled-up husky wolf tail (grey outer arch + snow-white fluffy plume tip!)
+    const seg1 = regFur(new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.22, 10, 14), bodyMatSet.fur.material));
+    seg1.rotation.x = -0.82;
+    seg1.position.set(0, 0.09, -0.13);
+    seg1.castShadow = true;
+    const seg2 = regBelly(new THREE.Mesh(new THREE.CapsuleGeometry(0.098, 0.22, 10, 14), bodyMatSet.belly.material));
+    seg2.rotation.x = 0.22;
+    seg2.position.set(0, 0.28, -0.22);
+    seg2.castShadow = true;
+    const tip = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 12), bodyMatSet.belly.material));
+    tip.position.set(0, 0.41, -0.17);
+    tip.castShadow = true;
+    tailPivot.add(seg1, seg2, tip);
+  } else if (species === 'croc') {
+    // Chunky horizontal-wagging crocodile tail with twin little dorsal ridges!
+    const baseTail = regFur(new THREE.Mesh(new THREE.ConeGeometry(0.155, 0.56, 16), bodyMatSet.fur.material));
+    baseTail.rotation.x = -Math.PI * 0.44;
+    baseTail.scale.set(1.05, 1.0, 0.85);
+    baseTail.position.set(0, -0.02, -0.24);
+    baseTail.castShadow = true;
+    const underTail = regBelly(new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.44, 12), bodyMatSet.belly.material));
+    underTail.rotation.x = -Math.PI * 0.44;
+    underTail.position.set(0, -0.075, -0.21);
+    const tSpike1 = regEarInner(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 8), bodyMatSet.earInner.material));
+    tSpike1.position.set(0, 0.085, -0.17);
+    const tSpike2 = regEarInner(new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.085, 8), bodyMatSet.earInner.material));
+    tSpike2.position.set(0, 0.055, -0.32);
+    tailPivot.add(baseTail, underTail, tSpike1, tSpike2);
+  } else if (species === 'raccoon') {
+    // Signature oversized fluffy black-and-white banded ringtail!
+    const tailCore = regFur(new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.46, 12, 16), bodyMatSet.fur.material));
+    tailCore.rotation.x = -Math.PI * 0.36;
+    tailCore.position.set(0, 0.09, -0.26);
+    tailCore.castShadow = true;
+    tailPivot.add(tailCore);
+    // 5 crisp alternating dark & cream rings along the big fluffy tail!
+    for (let i = 0; i < 5; i++) {
+      const isDarkRing = i % 2 === 0;
+      const tFrac = i / 4;
+      const ringR = 0.116 - tFrac * 0.018;
+      const band = isDarkRing
+        ? regDark(new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.026, 8, 16), bodyMatSet.darkAccent.material))
+        : regBelly(new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.024, 8, 16), bodyMatSet.belly.material));
+      band.rotation.x = Math.PI * 0.14;
+      band.position.set(0, -0.02 + tFrac * 0.22, -0.11 - tFrac * 0.31);
+      tailPivot.add(band);
+    }
+    const tailTip = regDark(new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), bodyMatSet.darkAccent.material));
+    tailTip.position.set(0, 0.24, -0.47);
+    tailTip.castShadow = true;
+    tailPivot.add(tailTip);
+  } else if (species === 'dino') {
+    // Chunky chibi T-Rex tail with amber-coral ridges!
+    const dinoTail = regFur(new THREE.Mesh(new THREE.ConeGeometry(0.175, 0.54, 16), bodyMatSet.fur.material));
+    dinoTail.rotation.x = -Math.PI * 0.42;
+    dinoTail.position.set(0, -0.01, -0.23);
+    dinoTail.castShadow = true;
+    const dinoUnder = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), bodyMatSet.belly.material));
+    dinoUnder.scale.set(0.85, 0.58, 1.85);
+    dinoUnder.position.set(0, -0.08, -0.18);
+    const dRidge = regEarInner(new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), bodyMatSet.earInner.material));
+    dRidge.scale.set(0.55, 1.0, 1.2);
+    dRidge.position.set(0, 0.09, -0.2);
+    tailPivot.add(dinoTail, dinoUnder, dRidge);
   } else {
     // Corgi fluffy stub tail
     const tailMesh = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), bodyMatSet.belly.material));
@@ -376,8 +472,10 @@ export function createProceduralAnimal(
   const headMesh = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.39, 40, 32), bodyMatSet.fur.material));
   if (species === 'capybara') {
     headMesh.scale.set(1.02, 0.94, 1.12);
-  } else if (species === 'orange_cat' || species === 'panda') {
+  } else if (species === 'orange_cat' || species === 'panda' || species === 'raccoon') {
     headMesh.scale.set(1.12, 0.96, 1.0);
+  } else if (species === 'dino') {
+    headMesh.scale.set(1.06, 1.02, 1.12);
   } else {
     headMesh.scale.set(1.08, 0.96, 1.02);
   }
@@ -519,6 +617,134 @@ export function createProceduralAnimal(
     patchR.position.set(-0.17, 0.065, 0.31);
     patchR.rotation.set(0, -0.25, 0.28);
     headPivot.add(snout, nose, patchL, patchR, tongue);
+  } else if (species === 'husky') {
+    // Snow-white wolf face mask + fluffy cheeks + iconic dark forehead "three flames" (额头三把火)!
+    const faceMask = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.31, 24, 18), bodyMatSet.belly.material));
+    faceMask.scale.set(1.02, 0.78, 0.72);
+    faceMask.position.set(0, -0.05, 0.18);
+    const cheekL = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 14), bodyMatSet.belly.material));
+    cheekL.scale.set(1.08, 0.84, 0.82);
+    cheekL.position.set(0.22, -0.1, 0.22);
+    const cheekR = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 14), bodyMatSet.belly.material));
+    cheekR.scale.set(1.08, 0.84, 0.82);
+    cheekR.position.set(-0.22, -0.1, 0.22);
+    // White forehead twin brow dots (adds signature derpy-smart husky look!)
+    const browDotL = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), bodyMatSet.belly.material));
+    browDotL.scale.set(1.1, 0.85, 0.55);
+    browDotL.position.set(0.125, 0.19, 0.34);
+    const browDotR = browDotL.clone();
+    browDotR.position.x = -0.125;
+    // Iconic dark trident "三把火" (Three Flames) on the forehead!
+    const flameCenter = regDark(new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.13, 6, 10), bodyMatSet.darkAccent.material));
+    flameCenter.position.set(0, 0.22, 0.345);
+    flameCenter.rotation.x = -0.32;
+    const flameL = regDark(new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.105, 6, 10), bodyMatSet.darkAccent.material));
+    flameL.position.set(0.068, 0.23, 0.335);
+    flameL.rotation.set(-0.34, 0, -0.26);
+    const flameR = regDark(new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.105, 6, 10), bodyMatSet.darkAccent.material));
+    flameR.position.set(-0.068, 0.23, 0.335);
+    flameR.rotation.set(-0.34, 0, 0.26);
+
+    const snout = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.165, 18, 14), bodyMatSet.belly.material));
+    snout.scale.set(1.06, 0.8, 1.15);
+    snout.position.set(0, -0.075, 0.34);
+    snout.castShadow = true;
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.066, 16, 12), darkGlossMat);
+    nose.scale.set(1.22, 0.86, 0.86);
+    nose.position.set(0, -0.015, 0.495);
+    tongue.position.set(0.04, -0.155, 0.45); // Slightly off-center derpy blep tongue!
+    tongue.rotation.z = -0.22;
+    headPivot.add(faceMask, cheekL, cheekR, browDotL, browDotR, flameCenter, flameL, flameR, snout, nose, tongue);
+  } else if (species === 'croc') {
+    // Rounded protruding chibi crocodile snout + twin nostrils + two adorable peeking white fangs!
+    const upperSnout = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.21, 22, 16), bodyMatSet.fur.material));
+    upperSnout.scale.set(1.18, 0.62, 1.38);
+    upperSnout.position.set(0, -0.055, 0.37);
+    upperSnout.castShadow = true;
+    const lowerJaw = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.175, 18, 14), bodyMatSet.belly.material));
+    lowerJaw.scale.set(1.14, 0.48, 1.24);
+    lowerJaw.position.set(0, -0.145, 0.34);
+    const nostrilGeo = new THREE.SphereGeometry(0.036, 10, 8);
+    const nosL = regEarInner(new THREE.Mesh(nostrilGeo, bodyMatSet.earInner.material));
+    nosL.position.set(0.082, 0.015, 0.56);
+    const nosR = regEarInner(new THREE.Mesh(nostrilGeo, bodyMatSet.earInner.material));
+    nosR.position.set(-0.082, 0.015, 0.56);
+    // Two cute protruding white crocodile teeth!
+    const fangGeo = new THREE.ConeGeometry(0.036, 0.088, 10);
+    const fangL = new THREE.Mesh(fangGeo, toothMat);
+    fangL.rotation.x = Math.PI;
+    fangL.position.set(0.115, -0.145, 0.52);
+    const fangR = fangL.clone();
+    fangR.position.x = -0.115;
+    // Subtle dark smile line
+    const smile = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.016, 0.04), darkGlossMat);
+    smile.position.set(0, -0.115, 0.54);
+    headPivot.add(upperSnout, lowerJaw, nosL, nosR, fangL, fangR, smile);
+    tongue.visible = false;
+  } else if (species === 'raccoon') {
+    // Iconic black bandit eye-mask + crisp white eyebrows & white cheek tufts!
+    const maskBridge = regDark(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.12), bodyMatSet.darkAccent.material));
+    maskBridge.position.set(0, 0.075, 0.325);
+    const maskPatchGeo = new THREE.SphereGeometry(0.135, 16, 14);
+    const maskL = regDark(new THREE.Mesh(maskPatchGeo, bodyMatSet.darkAccent.material));
+    maskL.scale.set(1.25, 0.92, 0.48);
+    maskL.position.set(0.17, 0.075, 0.325);
+    maskL.rotation.y = 0.24;
+    const maskR = regDark(new THREE.Mesh(maskPatchGeo, bodyMatSet.darkAccent.material));
+    maskR.scale.set(1.25, 0.92, 0.48);
+    maskR.position.set(-0.17, 0.075, 0.325);
+    maskR.rotation.y = -0.24;
+    // White bandit eyebrows & puffy white cheeks
+    const wbGeo = new THREE.CapsuleGeometry(0.025, 0.09, 6, 8);
+    const wbL = regBelly(new THREE.Mesh(wbGeo, bodyMatSet.belly.material));
+    wbL.rotation.z = Math.PI / 2 - 0.16;
+    wbL.position.set(0.15, 0.19, 0.335);
+    const wbR = regBelly(new THREE.Mesh(wbGeo, bodyMatSet.belly.material));
+    wbR.rotation.z = Math.PI / 2 + 0.16;
+    wbR.position.set(-0.15, 0.19, 0.335);
+    const cheekL = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bodyMatSet.belly.material));
+    cheekL.scale.set(1.12, 0.78, 0.8);
+    cheekL.position.set(0.22, -0.1, 0.22);
+    const cheekR = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bodyMatSet.belly.material));
+    cheekR.scale.set(1.12, 0.78, 0.8);
+    cheekR.position.set(-0.22, -0.1, 0.22);
+    const snout = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 14), bodyMatSet.belly.material));
+    snout.scale.set(1.04, 0.78, 1.12);
+    snout.position.set(0, -0.085, 0.34);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.058, 14, 12), darkGlossMat);
+    nose.scale.set(1.18, 0.86, 0.86);
+    nose.position.set(0, -0.03, 0.48);
+    headPivot.add(maskBridge, maskL, maskR, wbL, wbR, cheekL, cheekR, snout, nose, tongue);
+  } else if (species === 'dino') {
+    // Chubby chibi T-Rex broad snout + creamy lower jaw + twin cute baby fangs + rounded head crests!
+    const upperMuzzle = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 16), bodyMatSet.fur.material));
+    upperMuzzle.scale.set(1.14, 0.84, 1.24);
+    upperMuzzle.position.set(0, -0.025, 0.33);
+    upperMuzzle.castShadow = true;
+    const lowerJaw = regBelly(new THREE.Mesh(new THREE.SphereGeometry(0.185, 18, 14), bodyMatSet.belly.material));
+    lowerJaw.scale.set(1.12, 0.56, 1.12);
+    lowerJaw.position.set(0, -0.155, 0.31);
+    const nosL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), darkGlossMat);
+    nosL.position.set(0.095, 0.04, 0.55);
+    const nosR = nosL.clone();
+    nosR.position.x = -0.095;
+    const toothGeo = new THREE.ConeGeometry(0.034, 0.08, 10);
+    const toothL = new THREE.Mesh(toothGeo, toothMat);
+    toothL.rotation.x = Math.PI;
+    toothL.position.set(0.12, -0.135, 0.49);
+    const toothR = toothL.clone();
+    toothR.position.x = -0.12;
+    // Soft rounded baby T-Rex dorsal head plates (auto-hidden when wearing HeadTop hats!)
+    for (let i = 0; i < 3; i++) {
+      const crest = regEarInner(new THREE.Mesh(new THREE.SphereGeometry(0.068 - i * 0.006, 12, 10), bodyMatSet.earInner.material));
+      crest.scale.set(0.55, 1.05, 1.15);
+      crest.position.set(0, 0.37 - i * 0.09, -0.04 - i * 0.17);
+      crest.castShadow = true;
+      hatHideHeadMeshes.push(crest);
+      headPivot.add(crest);
+    }
+    headPivot.add(upperMuzzle, lowerJaw, nosL, nosR, toothL, toothR);
+    tongue.visible = false;
   }
 
   // Rosy plush cheeks
@@ -531,10 +757,18 @@ export function createProceduralAnimal(
   blushR.rotation.y = -0.45;
   headPivot.add(blushL, blushR);
 
-  // HeadTop & Eyes cosmetic anchors
-  anchors.HeadTop.position.set(0, 0.38, 0);
+  // HeadTop & Eyes cosmetic anchors (calibrated per-species so hats & glasses never clip snouts or masks!)
+  const headTopY = species === 'dino' ? 0.395 : species === 'croc' ? 0.375 : 0.38;
+  anchors.HeadTop.position.set(0, headTopY, 0);
   headPivot.add(anchors.HeadTop);
-  anchors.Eyes.position.set(0, 0.07, 0.39);
+  const eyesAnchorY = species === 'croc' || species === 'dino' ? 0.095 : 0.07;
+  const eyesAnchorZ =
+    species === 'croc' || species === 'dino'
+      ? 0.415
+      : species === 'raccoon' || species === 'husky'
+        ? 0.402
+        : 0.39;
+  anchors.Eyes.position.set(0, eyesAnchorY, eyesAnchorZ);
   headPivot.add(anchors.Eyes);
 
   // =========================================================================
@@ -648,6 +882,62 @@ export function createProceduralAnimal(
       };
       setupPandaEar(leftEarPivot, 1);
       setupPandaEar(rightEarPivot, -1);
+    } else if (species === 'husky') {
+      // Erect bi-color pointed wolf ears (dark wolf outer + snow-white inner rim + soft pink center!)
+      const setupHuskyEar = (pivot: THREE.Group, sideSign: number) => {
+        pivot.position.set(sideSign * 0.22, 0.29, -0.02);
+        pivot.rotation.z = -sideSign * 0.2;
+        const outer = regDark(new THREE.Mesh(new THREE.ConeGeometry(0.135, 0.34, 18), bodyMatSet.darkAccent.material));
+        outer.scale.set(1.0, 1.0, 0.62);
+        outer.position.set(0, 0.14, 0);
+        outer.castShadow = true;
+        const whiteTrim = regBelly(new THREE.Mesh(new THREE.ConeGeometry(0.102, 0.26, 14), bodyMatSet.belly.material));
+        whiteTrim.scale.set(1.0, 1.0, 0.48);
+        whiteTrim.position.set(0, 0.125, 0.035);
+        const inner = regEarInner(new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.18, 12), bodyMatSet.earInner.material));
+        inner.scale.set(1.0, 1.0, 0.38);
+        inner.position.set(0, 0.115, 0.052);
+        pivot.add(outer, whiteTrim, inner);
+      };
+      setupHuskyEar(leftEarPivot, 1);
+      setupHuskyEar(rightEarPivot, -1);
+    } else if (species === 'croc') {
+      // Cute rounded crocodile supraorbital brow domes on top of eyes!
+      const setupCrocBrow = (pivot: THREE.Group, sideSign: number) => {
+        pivot.position.set(sideSign * 0.175, 0.23, 0.15);
+        const dome = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 14), bodyMatSet.fur.material));
+        dome.scale.set(1.05, 0.85, 0.95);
+        dome.castShadow = true;
+        pivot.add(dome);
+      };
+      setupCrocBrow(leftEarPivot, 1);
+      setupCrocBrow(rightEarPivot, -1);
+    } else if (species === 'raccoon') {
+      // Round-pointed raccoon ears with dark inner base & crisp white rim tips!
+      const setupRaccoonEar = (pivot: THREE.Group, sideSign: number) => {
+        pivot.position.set(sideSign * 0.26, 0.27, -0.02);
+        pivot.rotation.z = -sideSign * 0.3;
+        const outer = regBelly(new THREE.Mesh(new THREE.ConeGeometry(0.132, 0.24, 16), bodyMatSet.belly.material));
+        outer.scale.set(1.05, 1.0, 0.58);
+        outer.position.set(0, 0.1, 0);
+        outer.castShadow = true;
+        const inner = regDark(new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.175, 14), bodyMatSet.darkAccent.material));
+        inner.scale.set(1.0, 1.0, 0.45);
+        inner.position.set(0, 0.088, 0.036);
+        pivot.add(outer, inner);
+      };
+      setupRaccoonEar(leftEarPivot, 1);
+      setupRaccoonEar(rightEarPivot, -1);
+    } else if (species === 'dino') {
+      // Cute subtle chibi T-Rex brow ridges (no external ears, fits all hats seamlessly!)
+      const setupDinoBrow = (pivot: THREE.Group, sideSign: number) => {
+        pivot.position.set(sideSign * 0.18, 0.24, 0.14);
+        const ridge = regFur(new THREE.Mesh(new THREE.SphereGeometry(0.088, 14, 12), bodyMatSet.fur.material));
+        ridge.scale.set(1.15, 0.72, 0.95);
+        pivot.add(ridge);
+      };
+      setupDinoBrow(leftEarPivot, 1);
+      setupDinoBrow(rightEarPivot, -1);
     }
   };
   buildSpeciesEars();
@@ -662,8 +952,13 @@ export function createProceduralAnimal(
   // =========================================================================
   const buildGooglyEye = (sideSign: number) => {
     const container = new THREE.Group();
-    const eyeY = species === 'capybara' ? 0.1 : 0.08;
-    const eyeZ = species === 'panda' ? 0.365 : 0.335;
+    const eyeY = species === 'capybara' || species === 'croc' || species === 'dino' ? 0.105 : 0.08;
+    const eyeZ =
+      species === 'panda' || species === 'raccoon' || species === 'husky'
+        ? 0.368
+        : species === 'croc' || species === 'dino'
+          ? 0.352
+          : 0.335;
     container.position.set(sideSign * 0.165, eyeY, eyeZ);
     container.rotation.y = sideSign * 0.26;
 
@@ -675,8 +970,23 @@ export function createProceduralAnimal(
     pupilGroup.position.set(0, 0, 0.044);
     container.add(pupilGroup);
 
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.054, 22, 18), eyePupilMat);
+    // Husky gets signature icy-sky blue iris ring around slightly smaller wise-derpy pupils!
+    if (species === 'husky') {
+      const irisMat = new THREE.MeshBasicMaterial({ color: '#69C9FF' });
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.064, 18, 14), irisMat);
+      iris.scale.set(1.0, 1.04, 0.45);
+      iris.position.set(sideSign * -0.008, 0, -0.004);
+      pupilGroup.add(iris);
+    }
+
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(species === 'husky' ? 0.042 : 0.054, 22, 18),
+      eyePupilMat
+    );
     pupil.scale.set(1.0, 1.08, 0.56);
+    if (species === 'husky') {
+      pupil.position.set(sideSign * -0.01, sideSign > 0 ? 0.005 : -0.004, 0.004);
+    }
     pupilGroup.add(pupil);
 
     // Moist Dual Eye Catchlights (Primary upper highlight + secondary lower sparkle!)
@@ -924,12 +1234,17 @@ export function createProceduralAnimal(
 
   const syncLayering = (loadout: CosmeticLoadout) => {
     const hasOutfit = Boolean(loadout.Outfit);
+    const hasBack = Boolean(loadout.Back);
+    const hasHat = Boolean(loadout.HeadTop);
     bell.visible = !loadout.Neck && !hasOutfit;
     collarRing.visible = !hasOutfit;
 
-    // Prevent species-specific dorsal/rear protrusions from poking through outfits
+    // Prevent species-specific dorsal/rear/front/head protrusions from poking through outfits, backpacks or hats
     if (pandaBandMesh) pandaBandMesh.visible = !hasOutfit;
     for (const s of catBackStripes) s.visible = !hasOutfit;
+    for (const m of outfitHideFrontMeshes) m.visible = !hasOutfit;
+    for (const m of outfitHideBackMeshes) m.visible = !hasOutfit && !hasBack;
+    for (const m of hatHideHeadMeshes) m.visible = !hasHat;
     for (const b of corgiButtMeshes) {
       b.position.z = hasOutfit ? -0.2 : -0.27;
       b.scale.setScalar(hasOutfit ? 0.82 : 1.0);
@@ -1052,8 +1367,14 @@ export function createProceduralAnimal(
         0.62
       );
 
-      shockMouth.visible = isHurt && species !== 'duck';
-      if (species === 'corgi' || species === 'orange_cat' || species === 'panda') {
+      shockMouth.visible = isHurt && species !== 'duck' && species !== 'croc' && species !== 'dino';
+      if (
+        species === 'corgi' ||
+        species === 'orange_cat' ||
+        species === 'panda' ||
+        species === 'husky' ||
+        species === 'raccoon'
+      ) {
         tongue.visible = expr === 'normal' || expr === 'dizzy' || expr === 'happy';
       }
     }
@@ -1136,8 +1457,27 @@ export function createProceduralAnimal(
       earBounceL += earVelL * safeDt;
       duckAhogePivot.rotation.x = earBounceL + Math.sin(time * 8) * 0.08;
       duckAhogePivot.rotation.z = Math.cos(time * 6) * 0.1;
+    } else if (species === 'croc' || species === 'dino') {
+      // Subtle expressive brow-dome bob on jump/impact without flipping them off the head
+      const targetEar = THREE.MathUtils.clamp(-vy * 0.02, -0.14, 0.14);
+      earVelL += (targetEar - earBounceL) * 140 * safeDt;
+      earVelL *= Math.exp(-9.0 * safeDt);
+      earBounceL += earVelL * safeDt;
+      leftEarPivot.rotation.x = earBounceL;
+      rightEarPivot.rotation.x = earBounceL;
     } else {
-      const baseTilt = species === 'corgi' ? 0.34 : species === 'orange_cat' ? 0.28 : species === 'capybara' ? 0.52 : 0.0;
+      const baseTilt =
+        species === 'corgi'
+          ? 0.34
+          : species === 'orange_cat'
+            ? 0.28
+            : species === 'husky'
+              ? 0.2
+              : species === 'raccoon'
+                ? 0.3
+                : species === 'capybara'
+                  ? 0.52
+                  : 0.0;
       const targetEar = THREE.MathUtils.clamp(-vy * 0.045 - accY * 0.004, -0.45, 0.45);
       earVelL += (targetEar - earBounceL) * 140 * safeDt;
       earVelL *= Math.exp(-8.5 * safeDt);
@@ -1162,17 +1502,42 @@ export function createProceduralAnimal(
     leftEye.pupilGroup.position.set(eyeOffX, eyeOffY, 0.044);
     rightEye.pupilGroup.position.set(eyeOffX, eyeOffY, 0.044);
 
-    // Tail wagging / cat swishing (tuck cat tail cleanly behind backpacks/shells so it never clips!)
-    const wagSpeed = isKo ? 0 : species === 'orange_cat' ? 4.2 + horizSpeed * 1.1 : 7 + horizSpeed * 2.2;
-    const wagAmp = isKo ? 0 : species === 'orange_cat' ? 0.42 : 0.25 + Math.min(0.4, horizSpeed * 0.06);
+    // Tail wagging / swishing / spring-bobbing (tuck big tails cleanly behind Back gear so they never clip!)
+    const isBigTail =
+      species === 'orange_cat' ||
+      species === 'husky' ||
+      species === 'croc' ||
+      species === 'raccoon' ||
+      species === 'dino';
+    const wagSpeed = isKo
+      ? 0
+      : species === 'orange_cat' || species === 'raccoon'
+        ? 4.6 + horizSpeed * 1.25
+        : species === 'croc' || species === 'dino'
+          ? 5.2 + horizSpeed * 1.5
+          : 7.2 + horizSpeed * 2.2;
+    const wagAmp = isKo
+      ? 0
+      : species === 'croc' || species === 'raccoon'
+        ? 0.46 + Math.min(0.25, horizSpeed * 0.04)
+        : species === 'orange_cat' || species === 'husky' || species === 'dino'
+          ? 0.38 + Math.min(0.22, horizSpeed * 0.04)
+          : 0.25 + Math.min(0.4, horizSpeed * 0.06);
     const hasBackGear = Boolean(currentLoadout.Back);
-    tailPivot.position.set(0, -0.06, species === 'orange_cat' && hasBackGear ? -0.44 : -0.35);
+    const hasOutfit = Boolean(currentLoadout.Outfit);
+    const tailZ = isBigTail && hasBackGear ? -0.45 : hasOutfit ? -0.39 : -0.35;
+    const tailY = species === 'croc' || species === 'dino' ? -0.14 : -0.06;
+    tailPivot.position.set(0, tailY, tailZ);
     tailPivot.rotation.y = Math.sin(time * wagSpeed) * wagAmp;
+    const tailSpringBounce =
+      species === 'raccoon' || species === 'husky'
+        ? THREE.MathUtils.clamp(-vy * 0.04, -0.25, 0.25) + Math.cos(time * wagSpeed * 1.5) * 0.06
+        : 0;
     tailPivot.rotation.x = isKo
       ? -0.45
-      : species === 'orange_cat' && hasBackGear
-        ? -0.78
-        : 0.15;
+      : (species === 'orange_cat' || species === 'husky' || species === 'raccoon') && hasBackGear
+        ? -0.68 + tailSpringBounce
+        : (species === 'croc' || species === 'dino' ? -0.05 : 0.15) + tailSpringBounce;
 
     // Update animated cosmetics (bamboo copter, wind-up key, super cape, angel wings, pennant!)
     const motion = { horizSpeed, velY: vy, grounded, isKo, dt: safeDt, time };
@@ -1387,7 +1752,7 @@ export function createProceduralAnimal(
       chargeRing.visible = false;
     }
 
-    const onArena = Math.abs(pos.x) <= 11.4 && Math.abs(pos.z) <= 10.6 && pos.y >= -0.1;
+    const onArena = Math.abs(pos.x) <= 13.4 && Math.abs(pos.z) <= 10.6 && pos.y >= -0.1;
     shadowBlob.visible = onArena;
     if (onArena) {
       const h = Math.max(0, pos.y - 0.6);

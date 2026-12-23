@@ -123,6 +123,13 @@ export interface WeaponHostBridge {
     dirZ: number,
     range: number
   ) => { hitPuddlePos?: Vec3 };
+  strikeShockBall?: (
+    attacker: CharacterEntity,
+    prop: PropEntity,
+    style: 'weapon',
+    dirX: number,
+    dirZ: number
+  ) => void;
 }
 
 /**
@@ -789,6 +796,22 @@ export class WeaponSystem {
         if (Math.hypot(op.x - ap.x, op.y - ap.y, op.z - ap.z) < spec.range + 0.8) {
           this.popAirdropCrate(host, otherProp);
           hitAny = true;
+        }
+        continue;
+      }
+      if (otherProp.kind === 'shock_ball' && host.strikeShockBall) {
+        const op = otherProp.body.translation();
+        const dx = op.x - ap.x;
+        const dy = op.y - ap.y;
+        const dz = op.z - ap.z;
+        const dist3D = Math.hypot(dx, dy, dz);
+        if (dist3D <= spec.range + otherProp.radius + 0.55) {
+          const distXZ = Math.max(0.01, Math.hypot(dx, dz));
+          const dot = (dx / distXZ) * fwd.x + (dz / distXZ) * fwd.z;
+          if (distXZ <= 0.8 || dot >= -0.05) {
+            host.strikeShockBall(c, otherProp, 'weapon', fwd.x, fwd.z);
+            hitAny = true;
+          }
         }
         continue;
       }

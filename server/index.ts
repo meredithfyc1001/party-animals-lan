@@ -302,6 +302,7 @@ async function bootstrap(): Promise<void> {
           overtimeActive: physics.overtimeActive,
           goldenOvertime: room.isGoldenOvertime(),
           slowMo: room.getSlowMoSnapshot(),
+          goalBannerText: room.getGoalBannerText(),
           trophyGoalZones: physics.trophyHeistMode ? physics.getTrophyGoalZones() : undefined,
           activeMutator: room.getActiveMutator(),
           mapId: room.getMapId(),

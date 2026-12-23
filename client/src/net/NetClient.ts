@@ -54,6 +54,8 @@ export interface InterpolatedProp {
   warnProgress?: number;
   warnRadius?: number;
   isGoldenBomb?: boolean;
+  shockChargeRatio?: number;
+  shockSuperShot?: boolean;
 }
 
 export interface InterpolatedWorld {
@@ -63,6 +65,7 @@ export interface InterpolatedWorld {
   overtimeActive: boolean;
   goldenOvertime: boolean;
   slowMo?: SlowMoSnapshot;
+  goalBannerText?: string;
   trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator: MutatorId;
   mapId: MapId;
@@ -312,6 +315,8 @@ export class NetClient {
         warnProgress: pb.warnProgress,
         warnRadius: pb.warnRadius,
         isGoldenBomb: pb.isGoldenBomb,
+        shockChargeRatio: pb.shockChargeRatio,
+        shockSuperShot: pb.shockSuperShot,
       };
     });
 
@@ -379,6 +384,17 @@ export class NetClient {
           coreRadius: THREE.MathUtils.lerp(ba.coreRadius, bb.coreRadius, alpha),
         },
       };
+    } else if (mapState?.submarine && oldMs?.submarine) {
+      const sa = oldMs.submarine;
+      const sb = mapState.submarine;
+      mapState = {
+        ...mapState,
+        submarine: {
+          ...sb,
+          hullOffsetY: THREE.MathUtils.lerp(sa.hullOffsetY, sb.hullOffsetY, alpha),
+          periscopeAngle: THREE.MathUtils.lerp(sa.periscopeAngle, sb.periscopeAngle, alpha),
+        },
+      };
     }
 
     // Smoothly interpolate trophy goal zones (follows drifting base floes on Broken Ice!)
@@ -403,6 +419,7 @@ export class NetClient {
       overtimeActive: Boolean(newer.packet.overtimeActive),
       goldenOvertime: Boolean(newer.packet.goldenOvertime),
       slowMo: newer.packet.slowMo,
+      goalBannerText: newer.packet.goalBannerText,
       trophyGoalZones,
       activeMutator: newer.packet.activeMutator ?? 'none',
       mapId: newer.packet.mapId,

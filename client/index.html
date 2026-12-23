@@ -158,7 +158,7 @@
               <span class="lobby-logo">🐾</span>
               <div>
                 <h1>摸鱼派对：工位猛兽</h1>
-                <p>局域网 60Hz 权威物理乱斗 · 6 大萌宠 · 6 槽位 52 件换装扭蛋</p>
+                <p>局域网 60Hz 权威物理乱斗 · 10 大萌宠 · 4 大动态地图 · 3 大核心模式</p>
               </div>
             </div>
             <div class="lobby-tabs" id="lobby-tabs">
@@ -228,6 +228,7 @@
               <div class="config-section">
                 <div class="config-label">⚔️ 对战模式 <span class="host-only-tag" id="host-tag-mode">房主可调</span></div>
                 <div class="pill-grid-2" id="mode-selector">
+                  <button class="cfg-pill cfg-pill-brawl" data-mode="brawl_ball">⚽ 猛兽电球赛 (红蓝足球)</button>
                   <button class="cfg-pill cfg-pill-featured" data-mode="trophy_heist">🏆 金杯争夺战 (红蓝抢杯)</button>
                   <button class="cfg-pill active" data-mode="ffa">⚔️ 个人混战 (FFA)</button>
                   <button class="cfg-pill" data-mode="team_2v2">🔴🔵 小队 2v2</button>
@@ -305,6 +306,13 @@
               <div class="showcase-frame">
                 <canvas id="showcase-canvas"></canvas>
                 <button class="showcase-reset-btn" id="btn-showcase-reset" title="回正正面视角 (也可双击画布)">↺ 回正</button>
+                <div class="showcase-preview-bar hidden" id="showcase-preview-bar">
+                  <span class="showcase-preview-text" id="showcase-preview-text">👁️ 正在试穿预览（购买后可穿入房间）</span>
+                  <div class="showcase-preview-actions">
+                    <button class="showcase-preview-btn is-buy" id="btn-preview-buy-all" type="button">🛒 购入</button>
+                    <button class="showcase-preview-btn is-reset" id="btn-preview-reset" type="button">↩️ 还原正式穿搭</button>
+                  </div>
+                </div>
                 <div class="showcase-badge" id="showcase-badge">🖱️ 左右拖拽旋转 · 双击或点左上角回正</div>
                 <div class="showcase-biscuits-chip" id="studio-biscuits-chip">🍪 500</div>
               </div>
@@ -341,7 +349,7 @@
             <div class="studio-panel" id="studio-wardrobe-panel">
               <div class="studio-section">
                 <div class="studio-section-head">
-                  <span>🐾 选择萌宠物种 (6 大首发 · 碰撞体积与数值 100% 公平一致)</span>
+                  <span>🐾 选择萌宠物种 (10 大全明星 · 碰撞体积与数值 100% 公平一致)</span>
                 </div>
                 <div class="species-grid" id="species-grid"></div>
               </div>

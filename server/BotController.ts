@@ -2,6 +2,10 @@ import {
   BLACK_HOLE_ANCHOR_POSITIONS,
   ICE_WATER_Y,
   PODIUM_BLOCKS,
+  SHOCK_BALL_OVERLOAD_TIME,
+  STADIUM_HALF_X,
+  SUBMARINE_TOWER_HALF_X,
+  SUBMARINE_TOWER_HALF_Z,
   WEAPON_SPECS,
   isTrophyPropKind,
 } from '../shared/constants.js';
@@ -68,11 +72,29 @@ export class BotController {
 
     const all = world.getAllCharacters();
     const isPodium = world.getStageMode() === 'podium';
-    const isTrophyHeist = mode === 'trophy_heist' && !isPodium && world.trophyHeistMode;
+    const isStadium = world.getStageMode() === 'stadium';
+    const isBrawlBall = mode === 'brawl_ball' && isStadium && world.brawlBallMode;
+    const isTrophyHeist = mode === 'trophy_heist' && !isPodium && !isStadium && world.trophyHeistMode;
     const goalZones = isTrophyHeist ? world.getTrophyGoalZones() : [];
     const mapId = world.getMapId();
     const { hx: stageHX, hz: stageHZ } = world.getActiveStageBounds();
     const allProps = world.getAllProps();
+
+    // Brawl Ball: dynamically pick 1 AI Goalkeeper per team (closest AI to own goal)!
+    const keeperByTeam = new Map<number, string>();
+    if (isBrawlBall && phase === 'fighting') {
+      for (const tid of [0, 1]) {
+        const myGoalX = tid === 0 ? -STADIUM_HALF_X : STADIUM_HALF_X;
+        const teamBots = all.filter((c) => c.isBot && c.action !== 'dead' && c.teamId === tid);
+        if (teamBots.length >= 2) {
+          teamBots.sort(
+            (a, b) =>
+              Math.abs(a.body.translation().x - myGoalX) - Math.abs(b.body.translation().x - myGoalX)
+          );
+          keeperByTeam.set(tid, teamBots[0].id);
+        }
+      }
+    }
 
     for (const brain of this.brains.values()) {
       const bot = world.getCharacter(brain.id);
@@ -310,6 +332,55 @@ export class BotController {
         continue;
       }
 
+      // 5a-2. Submarine Deck Survival AI: when water rises (diveStage >= 1), climb onto central Conning Tower via ±X ramps!
+      if (
+        !isPodium &&
+        !isTrophyHeist &&
+        mapId === 'submarine' &&
+        world.submarineMap.getDiveStage() >= 1
+      ) {
+        const towerTopY = world.submarineMap.getTowerTopY();
+        const onTower =
+          Math.abs(pos.x) <= SUBMARINE_TOWER_HALF_X - 0.15 &&
+          Math.abs(pos.z) <= SUBMARINE_TOWER_HALF_Z - 0.15 &&
+          pos.y >= towerTopY - 0.15;
+        if (!onTower) {
+          // Route smoothly to the nearest side ramp entry (±5.8, z=0), then run straight up onto (0, 0)!
+          const side = pos.x >= 0 ? 1 : -1;
+          const alignedForRamp = Math.abs(pos.z) < 1.15 && Math.abs(pos.x) >= SUBMARINE_TOWER_HALF_X - 0.2;
+          const targetX = alignedForRamp ? 0 : side * 5.85;
+          const targetZ = 0;
+          const dx = targetX - pos.x;
+          const dz = targetZ - pos.z;
+          const d = Math.max(0.01, Math.hypot(dx, dz));
+          const av = world.submarineMap.getSteamAvoidanceVector(pos.x, pos.z);
+          moveX = dx / d + av.x * 0.45;
+          moveZ = dz / d + av.z * 0.45;
+          flags |= InputFlags.SPRINT;
+          if (
+            bot.grounded &&
+            brain.jumpCooldown <= 0 &&
+            Math.abs(pos.x) > 2.2 &&
+            Math.abs(pos.x) < 5.6 &&
+            Math.abs(pos.z) < 1.3
+          ) {
+            flags |= InputFlags.JUMP;
+            brain.jumpCooldown = 0.85;
+          }
+          if (!bot.grounded && pos.y < towerTopY + 0.3) {
+            flags |= InputFlags.GRAB;
+          }
+          world.setInput(bot.id, {
+            moveX,
+            moveZ,
+            aimYaw: Math.atan2(moveX, moveZ),
+            useAimYaw: true,
+            flags,
+          });
+          continue;
+        }
+      }
+
       const isCarryingTrophy =
         isTrophyHeist &&
         bot.grabKind === 'prop' &&
@@ -400,6 +471,168 @@ export class BotController {
             world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
             continue;
           }
+        }
+      }
+
+      // 5.8. Beast Brawl Ball Smart Soccer AI (Goalkeeper + Strikers + 1.8s Anti-Overload Pass/Shot!)
+      if (isBrawlBall && phase === 'fighting') {
+        const ball = world.getShockBall();
+        if (ball) {
+          const myTeam: 0 | 1 = bot.teamId === 1 ? 1 : 0;
+          const attackDirX = myTeam === 0 ? 1 : -1;
+          const enemyGoalX = attackDirX * STADIUM_HALF_X;
+          const myGoalX = -attackDirX * STADIUM_HALF_X;
+          const bp = ball.body.translation();
+          const isKeeper = keeperByTeam.get(myTeam) === bot.id;
+
+          // A. Already carrying the Shock Ball -> sprint toward enemy goal, throw by 1.8s (or close to goal) to prevent 3.5s overload!
+          if (bot.grabKind === 'prop' && bot.grabTargetId === ball.id) {
+            const gx = enemyGoalX - pos.x;
+            const gz = (Math.sin(brain.mashTick * 0.05) * 1.1) - pos.z;
+            const gDist = Math.max(0.05, Math.hypot(gx, gz));
+            const dirX = gx / gDist;
+            const dirZ = gz / gDist;
+            moveX = dirX;
+            moveZ = dirZ;
+            aimYaw = Math.atan2(dirX, dirZ);
+            useAimYaw = true;
+
+            const shouldShoot =
+              ball.shockHoldTimer >= Math.min(1.8, SHOCK_BALL_OVERLOAD_TIME * 0.52) ||
+              gDist < 6.4;
+
+            if (shouldShoot) {
+              if (bot.action === 'lift' && bot.throwCharge >= 0.45) {
+                // Release PUNCH while holding GRAB to execute throw cleanly!
+                flags |= InputFlags.GRAB;
+              } else {
+                flags |= InputFlags.GRAB | InputFlags.PUNCH;
+              }
+            } else {
+              flags |= InputFlags.GRAB;
+              if (bot.stamina > 25) flags |= InputFlags.SPRINT;
+            }
+            world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+            continue;
+          }
+
+          // B. Check if an enemy is carrying the Shock Ball -> intercept & knock loose!
+          const ballCarrier = all.find(
+            (c) => c.action !== 'dead' && c.grabKind === 'prop' && c.grabTargetId === ball.id
+          );
+          if (ballCarrier && ballCarrier.teamId !== myTeam && !isKeeper) {
+            const cp = ballCarrier.body.translation();
+            const dx = cp.x - pos.x;
+            const dz = cp.z - pos.z;
+            const dist = Math.max(0.05, Math.hypot(dx, dz));
+            moveX = dx / dist;
+            moveZ = dz / dist;
+            aimYaw = Math.atan2(moveX, moveZ);
+            useAimYaw = true;
+            if (dist > 2.2 && dist < 4.5 && bot.grounded && bot.stamina > 30 && brain.attackCooldown <= 0) {
+              flags |= InputFlags.SPRINT | InputFlags.KICK;
+              brain.attackCooldown = 1.25;
+            } else if (dist <= 1.65 && brain.attackCooldown <= 0) {
+              flags |= Math.random() < 0.5 ? InputFlags.HEADBUTT : InputFlags.PUNCH;
+              brain.attackCooldown = 0.52;
+            } else if (dist > 1.8 && bot.stamina > 24) {
+              flags |= InputFlags.SPRINT;
+            }
+            world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+            continue;
+          }
+
+          // C. Goalkeeper AI: guard goal mouth & rush out to clear danger!
+          if (isKeeper) {
+            const ballDistToMyGoal = Math.hypot(bp.x - myGoalX, bp.z);
+            if (ballDistToMyGoal < 5.6) {
+              // Rush out and clear/boot the ball toward enemy half!
+              const dx = bp.x - pos.x;
+              const dz = bp.z - pos.z;
+              const dist = Math.max(0.05, Math.hypot(dx, dz));
+              moveX = dx / dist;
+              moveZ = dz / dist;
+              aimYaw = Math.atan2(attackDirX, (bp.z - pos.z) * 0.25);
+              useAimYaw = true;
+              if (dist < 1.65 && brain.attackCooldown <= 0) {
+                flags |= Math.random() < 0.55 ? InputFlags.KICK : InputFlags.HEADBUTT;
+                brain.attackCooldown = 0.6;
+              } else if (dist > 2.2 && dist < 4.0 && bot.grounded && bot.stamina > 30 && brain.attackCooldown <= 0) {
+                flags |= InputFlags.SPRINT | InputFlags.KICK;
+                brain.attackCooldown = 1.3;
+              } else if (bot.stamina > 25) {
+                flags |= InputFlags.SPRINT;
+              }
+            } else {
+              // Shadow ball Z cleanly right in front of goal line!
+              const guardX = myGoalX + attackDirX * 1.9;
+              const guardZ = Math.max(-2.0, Math.min(2.0, bp.z * 0.72));
+              const dx = guardX - pos.x;
+              const dz = guardZ - pos.z;
+              const d = Math.hypot(dx, dz);
+              if (d > 0.45) {
+                moveX = dx / d;
+                moveZ = dz / d;
+              }
+              aimYaw = Math.atan2(bp.x - pos.x, bp.z - pos.z);
+              useAimYaw = true;
+            }
+            world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+            continue;
+          }
+
+          // D. Striker AI: line up behind ball relative to enemy goal and unleash dropkicks/kicks/throws!
+          const toGoalX = enemyGoalX - bp.x;
+          const toGoalZ = 0 - bp.z;
+          const toGoalLen = Math.max(0.1, Math.hypot(toGoalX, toGoalZ));
+          const shotDirX = toGoalX / toGoalLen;
+          const shotDirZ = toGoalZ / toGoalLen;
+
+          const behindX = bp.x - shotDirX * 0.95;
+          const behindZ = bp.z - shotDirZ * 0.95;
+          const dxBall = bp.x - pos.x;
+          const dzBall = bp.z - pos.z;
+          const distBall = Math.hypot(dxBall, dzBall);
+          const alignedToShoot =
+            (dxBall / Math.max(0.05, distBall)) * shotDirX +
+              (dzBall / Math.max(0.05, distBall)) * shotDirZ >
+            0.55;
+
+          if (alignedToShoot && distBall < 4.2) {
+            aimYaw = Math.atan2(shotDirX, shotDirZ);
+            useAimYaw = true;
+            moveX = dxBall / Math.max(0.05, distBall);
+            moveZ = dzBall / Math.max(0.05, distBall);
+
+            if (distBall > 2.0 && distBall < 3.9 && bot.grounded && bot.stamina > 30 && brain.attackCooldown <= 0) {
+              // 🔥 Flying dropkick Super Shot toward enemy goal!
+              flags |= InputFlags.SPRINT | InputFlags.KICK;
+              brain.attackCooldown = 1.25;
+            } else if (distBall <= 1.55 && brain.attackCooldown <= 0) {
+              const r = Math.random();
+              if (r < 0.22 && !ballCarrier) {
+                flags |= InputFlags.GRAB;
+              } else {
+                flags |= r < 0.62 ? InputFlags.KICK : r < 0.85 ? InputFlags.HEADBUTT : InputFlags.PUNCH;
+                brain.attackCooldown = 0.55;
+              }
+            } else if (bot.stamina > 22) {
+              flags |= InputFlags.SPRINT;
+            }
+          } else {
+            // Curve around behind the ball so we never kick an own goal!
+            const dx = behindX - pos.x;
+            const dz = behindZ - pos.z;
+            const d = Math.max(0.05, Math.hypot(dx, dz));
+            moveX = dx / d;
+            moveZ = dz / d;
+            aimYaw = Math.atan2(moveX, moveZ);
+            useAimYaw = true;
+            if (d > 2.2 && bot.stamina > 24) flags |= InputFlags.SPRINT;
+          }
+
+          world.setInput(bot.id, { moveX, moveZ, aimYaw, useAimYaw, flags });
+          continue;
         }
       }
 

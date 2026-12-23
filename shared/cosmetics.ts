@@ -4,7 +4,11 @@ export type SpeciesId =
   | 'duck'
   | 'capybara'
   | 'bunny'
-  | 'panda';
+  | 'panda'
+  | 'husky'
+  | 'croc'
+  | 'raccoon'
+  | 'dino';
 
 /** Standardized 6 cosmetic mounting slots */
 export type CosmeticSlot = 'BodyMaterial' | 'Outfit' | 'HeadTop' | 'Eyes' | 'Neck' | 'Back';
@@ -60,6 +64,10 @@ export const SPECIES_LIST: SpeciesId[] = [
   'capybara',
   'bunny',
   'panda',
+  'husky',
+  'croc',
+  'raccoon',
+  'dino',
 ];
 
 export const SPECIES_PALETTES: Record<SpeciesId, SpeciesPalette> = {
@@ -128,6 +136,50 @@ export const SPECIES_PALETTES: Record<SpeciesId, SpeciesPalette> = {
     earInnerColor: '#24262E',
     noseColor: '#1E2026',
     rimColor: '#DCE8FF',
+  },
+  husky: {
+    id: 'husky',
+    displayName: '睿智二哈',
+    emoji: '🐺',
+    tagline: '额头三把火的智慧眼神',
+    primaryColor: '#667385',
+    bellyColor: '#F7FAFF',
+    earInnerColor: '#F2A3B8',
+    noseColor: '#1E232C',
+    rimColor: '#DCE9FF',
+  },
+  croc: {
+    id: 'croc',
+    displayName: '憨憨小鳄鱼',
+    emoji: '🐊',
+    tagline: '奶油条纹肚与两颗小白牙',
+    primaryColor: '#67BF78',
+    bellyColor: '#FFF0C2',
+    earInnerColor: '#489658',
+    noseColor: '#244A2F',
+    rimColor: '#CFF7BE',
+  },
+  raccoon: {
+    id: 'raccoon',
+    displayName: '干脆面小浣熊',
+    emoji: '🦝',
+    tagline: '黑眼罩大盗配环纹大尾巴',
+    primaryColor: '#8E8176',
+    bellyColor: '#F2ECE4',
+    earInnerColor: '#4A423C',
+    noseColor: '#1E1B1F',
+    rimColor: '#EAE2D9',
+  },
+  dino: {
+    id: 'dino',
+    displayName: '短手小暴龙',
+    emoji: '🦖',
+    tagline: '元气琥珀橙Q版小霸王龙',
+    primaryColor: '#F78A32',
+    bellyColor: '#FFE8B6',
+    earInnerColor: '#E05724',
+    noseColor: '#5C2512',
+    rimColor: '#FFD7A3',
   },
 };
 

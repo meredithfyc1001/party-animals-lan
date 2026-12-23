@@ -27,9 +27,9 @@ export type ActionState =
 
 export type GrabKind = 'none' | 'character' | 'ledge' | 'prop' | 'weapon' | 'anchor';
 
-export type GameMode = 'ffa' | 'team_2v2' | 'team_2v2v2' | 'team_4v4' | 'trophy_heist';
+export type GameMode = 'ffa' | 'team_2v2' | 'team_2v2v2' | 'team_4v4' | 'trophy_heist' | 'brawl_ball';
 
-export type MapId = 'cliffside' | 'broken_ice' | 'office_desk' | 'black_hole';
+export type MapId = 'cliffside' | 'broken_ice' | 'office_desk' | 'black_hole' | 'submarine';
 
 export type MapSelection = MapId | 'random';
 
@@ -69,6 +69,7 @@ export type PropKind =
   | 'airdrop_crate'
   | 'golden_trophy'
   | 'slacker_pouch'
+  | 'shock_ball'
   | WeaponKind;
 
 export interface Vec3 {
@@ -319,6 +320,10 @@ export interface PropSnapshot {
   warnRadius?: number;
   /** True when this bomb is a Spectator 3-Hit Golden Mega Bomb */
   isGoldenBomb?: boolean;
+  /** Brawl Ball: 0..1 overload countdown progress while held (3.5s -> self-destruct!) */
+  shockChargeRatio?: number;
+  /** Brawl Ball: true while blazing from a flying dropkick Super Shot! */
+  shockSuperShot?: boolean;
 }
 
 export interface TrophyGoalZoneSnapshot {
@@ -380,6 +385,25 @@ export interface BlackHoleSnapshot {
   countdown: number;
 }
 
+export interface SubmarineSteamVentSnapshot {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  state: 'idle' | 'warning' | 'erupting';
+  progress: number;
+}
+
+export interface SubmarineSnapshot {
+  hullOffsetY: number;
+  waterY: number;
+  diveStage: 0 | 1 | 2 | 3;
+  diveAlarmActive: boolean;
+  radarAngle: number;
+  periscopeAngle: number;
+  vents: SubmarineSteamVentSnapshot[];
+}
+
 export interface MapDynamicSnapshot {
   elapsed: number;
   brokenIce?: {
@@ -394,6 +418,7 @@ export interface MapDynamicSnapshot {
     tomato: TomatoTimerSnapshot;
   };
   blackHole?: BlackHoleSnapshot;
+  submarine?: SubmarineSnapshot;
 }
 
 export type CombatEventKind =
@@ -446,6 +471,14 @@ export type CombatEventKind =
   | 'black_hole_pull'
   | 'black_hole_swallow'
   | 'black_hole_collapse'
+  | 'submarine_alarm'
+  | 'steam_warning'
+  | 'steam_blast'
+  | 'ball_kick'
+  | 'ball_super_shot'
+  | 'ball_overload'
+  | 'goal_scored'
+  | 'own_goal'
   | 'trophy_score'
   | 'trophy_respawn'
   | 'trophy_coop'
@@ -462,7 +495,7 @@ export type CombatEventKind =
   | 'final_blow';
 
 export interface KillFeedInfo {
-  kind: 'elimination' | 'trophy_score';
+  kind: 'elimination' | 'trophy_score' | 'goal_scored';
   cause: string;
   killerName?: string;
   killerSpecies?: SpeciesId;
@@ -593,6 +626,7 @@ export interface SnapshotPacket {
   overtimeActive?: boolean;
   goldenOvertime?: boolean;
   slowMo?: SlowMoSnapshot;
+  goalBannerText?: string;
   trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator?: MutatorId;
   mapId: MapId;

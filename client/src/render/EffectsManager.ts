@@ -171,13 +171,14 @@ export class EffectsManager {
       return;
     }
 
-    if (evt.kind === 'trophy_score') {
+    if (evt.kind === 'trophy_score' || evt.kind === 'goal_scored' || evt.kind === 'own_goal') {
       const teamColor = evt.tx === 1 ? '#35A7FF' : '#FF4D5E';
-      this.spawnTeamConfetti(pos, teamColor, 34);
-      this.spawnPuffs(pos, 16, this.puffMatGold, 1.9);
-      this.shakeAmount = Math.min(0.7, this.shakeAmount + 0.32);
+      this.spawnTeamConfetti(pos, teamColor, evt.kind === 'trophy_score' ? 34 : 46);
+      this.spawnShockwaveRing(pos, teamColor, 5.2);
+      this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
+      this.shakeAmount = Math.min(0.85, this.shakeAmount + 0.42);
       if (evt.label) {
-        this.spawnBubble(pos, evt.label, 'bubble-crit', 1.45, 0.95);
+        this.spawnBubble(pos, evt.label, evt.kind === 'own_goal' ? 'bubble-ko' : 'bubble-crit', 1.5, 1.0);
       }
       return;
     }
@@ -216,7 +217,10 @@ export class EffectsManager {
       evt.kind === 'tomato_smash' ||
       evt.kind === 'ice_split' ||
       evt.kind === 'black_hole_swallow' ||
-      evt.kind === 'black_hole_collapse';
+      evt.kind === 'black_hole_collapse' ||
+      evt.kind === 'steam_blast' ||
+      evt.kind === 'ball_super_shot' ||
+      evt.kind === 'ball_overload';
     const involvesLocal = evt.attackerId === localPlayerId || evt.targetId === localPlayerId;
 
     // Specialized VFX per weapon & hazard
@@ -269,6 +273,19 @@ export class EffectsManager {
     ) {
       this.spawnPuffs(pos, evt.kind === 'black_hole_swallow' ? 18 : 12, this.puffMatVoid, 1.65);
       this.spawnPuffs(pos, 8, this.puffMatIce, 1.3);
+    } else if (evt.kind === 'ball_super_shot') {
+      this.spawnShockwaveRing(pos, '#FF7B00', 3.4);
+      this.spawnPuffs(pos, 14, this.puffMatGold, 1.85);
+    } else if (evt.kind === 'ball_overload') {
+      this.spawnShockwaveRing(pos, '#FFE74C', 4.4);
+      this.spawnPuffs(pos, 18, this.puffMatGold, 1.95);
+      this.spawnPuffs(pos, 10, this.puffMatIce, 1.6);
+    } else if (evt.kind === 'ball_kick') {
+      this.spawnPuffs(pos, 7, this.puffMatIce, 1.15);
+    } else if (evt.kind === 'steam_blast' || evt.kind === 'steam_warning') {
+      this.spawnPuffs(pos, evt.kind === 'steam_blast' ? 16 : 6, this.puffMatWhite, evt.kind === 'steam_blast' ? 2.1 : 1.0);
+    } else if (evt.kind === 'submarine_alarm') {
+      this.spawnShockwaveRing(pos, '#38BDF8', 4.2);
     } else {
       const count = evt.kind === 'explosion' ? 20 : isHeavy ? 12 : 6;
       const mat =
@@ -301,6 +318,19 @@ export class EffectsManager {
       this.directionalVel.x += (dx / len) * impulse * 18;
       this.directionalVel.y += (dy / len) * impulse * 12;
       this.directionalVel.z += (dz / len) * impulse * 14;
+    } else if (evt.kind === 'ball_super_shot') {
+      this.spawnShockwaveRing(pos, '#FF7B00', 3.4);
+      this.spawnPuffs(pos, 14, this.puffMatGold, 1.85);
+    } else if (evt.kind === 'ball_overload') {
+      this.spawnShockwaveRing(pos, '#FFE74C', 4.4);
+      this.spawnPuffs(pos, 18, this.puffMatGold, 1.95);
+      this.spawnPuffs(pos, 10, this.puffMatIce, 1.6);
+    } else if (evt.kind === 'ball_kick') {
+      this.spawnPuffs(pos, 7, this.puffMatIce, 1.15);
+    } else if (evt.kind === 'steam_blast' || evt.kind === 'steam_warning') {
+      this.spawnPuffs(pos, evt.kind === 'steam_blast' ? 16 : 6, this.puffMatWhite, evt.kind === 'steam_blast' ? 2.1 : 1.0);
+    } else if (evt.kind === 'submarine_alarm') {
+      this.spawnShockwaveRing(pos, '#38BDF8', 4.2);
     } else {
       this.directionalVel.y -= kickMag * 10;
     }

@@ -12,6 +12,8 @@ import {
   OFFICE_DESK_HALF_Z,
   PHYSICS_HZ,
   SPECTATOR_BOUNTY_BISCUITS,
+  SUBMARINE_HALF_X,
+  SUBMARINE_HALF_Z,
 } from '@shared/constants';
 import type { CosmeticLoadout, SpeciesId } from '@shared/cosmetics';
 import type { ControlScheme, MatchPhase, SpectatorItemKind } from '@shared/protocol';
@@ -278,7 +280,7 @@ async function startClient(): Promise<void> {
   net.onRoomState = (room) => {
     arena.setMapTheme(room.mapId);
     const isPodium = room.phase === 'podium_brawl' || room.phase === 'podium_photo';
-    arena.setStageMode(isPodium ? 'podium' : 'arena');
+    arena.setStageMode(isPodium ? 'podium' : room.mode === 'brawl_ball' ? 'stadium' : 'arena');
 
     if (room.phase !== lastPhase) {
       if (room.phase === 'lobby' || room.phase === 'round_intro' || room.phase === 'podium_brawl') {
@@ -490,17 +492,18 @@ async function startClient(): Promise<void> {
     if (worldState) {
       arena.setMapTheme(worldState.mapId);
       const isPodiumStage = phase === 'podium_brawl' || phase === 'podium_photo';
-      if (isPodiumStage) {
-        (scene.background as THREE.Color).set('#9BE0FF');
-        (scene.fog as THREE.Fog).color.set('#BFEAFF');
-        scene.environmentIntensity = 0.72;
-        hemiLight.color.set('#F2FAFF');
-        hemiLight.groundColor.set('#80B8DE');
-        hemiLight.intensity = 0.85;
-        sunLight.intensity = 1.48;
-        rimLight.color.set('#FFD6A5');
-        rimLight.intensity = 0.58;
-        if (bloomPass) bloomPass.strength = 0.16;
+      const isStadiumStage = !isPodiumStage && worldState.gameMode === 'brawl_ball';
+      if (isPodiumStage || isStadiumStage) {
+        (scene.background as THREE.Color).set(isStadiumStage ? '#7DD3FC' : '#9BE0FF');
+        (scene.fog as THREE.Fog).color.set(isStadiumStage ? '#BAE6FD' : '#BFEAFF');
+        scene.environmentIntensity = 0.76;
+        hemiLight.color.set('#F5FBFF');
+        hemiLight.groundColor.set(isStadiumStage ? '#3B8A57' : '#80B8DE');
+        hemiLight.intensity = 0.88;
+        sunLight.intensity = 1.5;
+        rimLight.color.set(isStadiumStage ? '#FFE5B4' : '#FFD6A5');
+        rimLight.intensity = 0.6;
+        if (bloomPass) bloomPass.strength = isStadiumStage ? 0.22 : 0.16;
       } else if (worldState.mapId === 'broken_ice') {
         (scene.background as THREE.Color).set('#B5E6FF');
         (scene.fog as THREE.Fog).color.set('#D2F1FF');
@@ -534,6 +537,17 @@ async function startClient(): Promise<void> {
         rimLight.color.set('#C084FC');
         rimLight.intensity = 0.76;
         if (bloomPass) bloomPass.strength = 0.28;
+      } else if (worldState.mapId === 'submarine') {
+        (scene.background as THREE.Color).set('#4984A8');
+        (scene.fog as THREE.Fog).color.set('#5C9AC0');
+        scene.environmentIntensity = 0.78;
+        hemiLight.color.set('#CFE9FF');
+        hemiLight.groundColor.set('#163D5C');
+        hemiLight.intensity = 0.86;
+        sunLight.intensity = 1.42;
+        rimLight.color.set('#7DD3FC');
+        rimLight.intensity = 0.68;
+        if (bloomPass) bloomPass.strength = 0.21;
       } else {
         (scene.background as THREE.Color).set('#9BE0FF');
         (scene.fog as THREE.Fog).color.set('#BFEAFF');
@@ -546,7 +560,7 @@ async function startClient(): Promise<void> {
         rimLight.intensity = 0.58;
         if (bloomPass) bloomPass.strength = 0.16;
       }
-      arena.setStageMode(isPodiumStage ? 'podium' : 'arena');
+      arena.setStageMode(isPodiumStage ? 'podium' : isStadiumStage ? 'stadium' : 'arena');
 
       const seenChars = new Set<string>();
       let selfChar = null;
@@ -613,6 +627,8 @@ async function startClient(): Promise<void> {
             tugOfWar: prop.tugOfWar,
             grabberCount: prop.grabberCount,
             isGoldenBomb: prop.isGoldenBomb,
+            shockChargeRatio: prop.shockChargeRatio,
+            shockSuperShot: prop.shockSuperShot,
           },
           timeSec
         );
@@ -660,9 +676,11 @@ async function startClient(): Promise<void> {
       const myRoomMember = net.roomState?.members.find((m) => m.id === net.playerId);
       const isPureSpectator = Boolean(myRoomMember?.isSpectatorOnly);
       const isTrophyHeist = worldState.gameMode === 'trophy_heist';
+      const isBrawlBall = worldState.gameMode === 'brawl_ball';
       const isSpectating =
         !isPureSpectator &&
         !isTrophyHeist &&
+        !isBrawlBall &&
         phase === 'fighting' &&
         Boolean(selfChar && selfChar.snap.action === 'dead');
       const specCooldown = (net.playerId ? worldState.spectatorCooldowns[net.playerId] : 0) ?? 0;
@@ -690,15 +708,19 @@ async function startClient(): Promise<void> {
         const bx =
           worldState.mapId === 'office_desk'
             ? OFFICE_DESK_HALF_X - 0.35
-            : worldState.mapId === 'black_hole'
-              ? BLACK_HOLE_HALF_SIZE - 0.35
-              : ARENA_HALF_SIZE - 0.35;
+            : worldState.mapId === 'submarine'
+              ? SUBMARINE_HALF_X - 0.45
+              : worldState.mapId === 'black_hole'
+                ? BLACK_HOLE_HALF_SIZE - 0.35
+                : ARENA_HALF_SIZE - 0.35;
         const bz =
           worldState.mapId === 'office_desk'
             ? OFFICE_DESK_HALF_Z - 0.35
-            : worldState.mapId === 'black_hole'
-              ? BLACK_HOLE_HALF_SIZE - 0.35
-              : ARENA_HALF_SIZE - 0.35;
+            : worldState.mapId === 'submarine'
+              ? SUBMARINE_HALF_Z - 0.45
+              : worldState.mapId === 'black_hole'
+                ? BLACK_HOLE_HALF_SIZE - 0.35
+                : ARENA_HALF_SIZE - 0.35;
         input.getSpectatorAimPoint(camera, spectatorTarget, rawDt, bx, bz);
         reticle.update(spectatorTarget.x, spectatorTarget.z, specCooldown <= 0.05, timeSec);
       }
@@ -848,7 +870,8 @@ async function startClient(): Promise<void> {
         worldState.mapState,
         worldState.activeMutator,
         worldState.goldenOvertime,
-        specStatus
+        specStatus,
+        worldState.goalBannerText
       );
     }
 

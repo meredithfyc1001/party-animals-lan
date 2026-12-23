@@ -13,6 +13,8 @@ export interface PropVisual {
       tugOfWar?: boolean;
       grabberCount?: number;
       isGoldenBomb?: boolean;
+      shockChargeRatio?: number;
+      shockSuperShot?: boolean;
     },
     time: number
   ) => void;
@@ -66,6 +68,116 @@ export function createPropVisual(kind: PropKind, radius: number): PropVisual {
   }
 
   const group = new THREE.Group();
+
+  // Brawl Ball Core Object: ⚡ 高能充能电球 (High-Energy Shock Ball!)
+  if (kind === 'shock_ball') {
+    const coreMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#EAF9FF',
+        emissive: '#00D9FF',
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+        metalness: 0.32,
+      })
+    );
+    const panelMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#1E293B',
+        emissive: '#0284C7',
+        emissiveIntensity: 0.2,
+        roughness: 0.35,
+        metalness: 0.55,
+      })
+    );
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#5CE1FF',
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+
+    const sphere = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(radius, 2)), coreMat);
+    sphere.castShadow = true;
+    sphere.receiveShadow = true;
+
+    const cage = new THREE.Mesh(
+      trackGeo(new THREE.IcosahedronGeometry(radius * 1.015, 1)),
+      trackMat(new THREE.MeshBasicMaterial({ color: '#1E293B', wireframe: true }))
+    );
+
+    // Three intersecting high-voltage energy rings wrapping the shock ball!
+    const ringGeo = trackGeo(new THREE.TorusGeometry(radius * 1.07, 0.036, 8, 28));
+    const r1 = new THREE.Mesh(ringGeo, ringMat);
+    const r2 = new THREE.Mesh(ringGeo, ringMat);
+    r2.rotation.x = Math.PI / 2;
+    const r3 = new THREE.Mesh(ringGeo, ringMat);
+    r3.rotation.y = Math.PI / 2;
+
+    // Ground danger/charge indicator halo (swells red as 3.5s overload approaches!)
+    const chargeHaloMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#FF3B30',
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    const chargeHalo = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(radius * 1.15, radius * 1.45, 32)),
+      chargeHaloMat
+    );
+    chargeHalo.rotation.x = -Math.PI / 2;
+    chargeHalo.position.y = -radius * 0.8;
+
+    group.add(sphere, cage, r1, r2, r3, chargeHalo);
+
+    return {
+      root: group,
+      kind,
+      updateVisual: (opts, time) => {
+        const charge = opts.shockChargeRatio ?? 0;
+        const superShot = Boolean(opts.shockSuperShot);
+
+        if (charge > 0.01) {
+          // Held overload flashing red warning!
+          const freq = 10 + charge * 28;
+          const pulse = 0.5 + 0.5 * Math.sin(time * freq);
+          coreMat.color.set(pulse > 0.5 ? '#FF6B6B' : '#FFF1F2');
+          coreMat.emissive.set('#FF2442');
+          coreMat.emissiveIntensity = 0.65 + charge * 1.35 * pulse;
+          ringMat.color.set(pulse > 0.5 ? '#FF2442' : '#FFE066');
+          panelMat.emissive.set('#FF2442');
+          const s = 1.0 + charge * 0.24 * pulse;
+          sphere.scale.setScalar(s);
+          chargeHaloMat.opacity = 0.35 + charge * 0.55;
+          chargeHalo.scale.setScalar(1.0 + charge * 2.2);
+          chargeHalo.rotation.z = time * (4 + charge * 10);
+        } else if (superShot) {
+          // Blazing dropkick Super Shot fire-gold arc!
+          const pulse = 0.5 + 0.5 * Math.sin(time * 26);
+          coreMat.color.set('#FFF4B8');
+          coreMat.emissive.set('#FF6B00');
+          coreMat.emissiveIntensity = 1.35 + pulse * 0.65;
+          ringMat.color.set(pulse > 0.5 ? '#FFE047' : '#FF4D00');
+          sphere.scale.setScalar(1.12);
+          chargeHaloMat.opacity = 0;
+        } else {
+          // Normal electric cyan energy ball
+          coreMat.color.set('#EAF9FF');
+          coreMat.emissive.set('#00D9FF');
+          coreMat.emissiveIntensity = 0.4 + 0.16 * Math.sin(time * 5.2);
+          ringMat.color.set('#5CE1FF');
+          sphere.scale.setScalar(1.0);
+          chargeHaloMat.opacity = 0;
+        }
+        r1.rotation.z = time * (superShot ? 14 : 3.2);
+        r2.rotation.y = -time * (superShot ? 12 : 2.6);
+      },
+      dispose: () => disposables.forEach((d) => d.dispose()),
+    };
+  }
 
   // Trophy Heist A: 巨型双耳年假金杯 (Giant Double-Handled Golden Trophy!)
   if (kind === 'golden_trophy') {

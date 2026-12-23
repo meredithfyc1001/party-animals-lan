@@ -662,6 +662,58 @@ export class SoundSynth {
         this.playPop(now, 180, 64, 0.32, 'triangle', 0.26);
         this.playPop(now + 0.08, 523, 784, 0.22, 'sine', 0.16);
         break;
+      case 'submarine_alarm':
+        // Authentic resonant naval submarine sonar PING + dive klaxon!
+        this.playPop(now, 1280, 1272, 0.58, 'sine', 0.28);
+        this.playPop(now + 0.24, 1280, 1272, 0.42, 'sine', 0.16);
+        this.playPop(now + 0.06, 260, 185, 0.38, 'sawtooth', 0.16);
+        break;
+      case 'steam_warning':
+        // Pressurized hiss warning before missile silo steam eruption
+        this.playBandNoise(now, 0.24, 3400, 1.8, 0.18);
+        this.playPop(now, 740, 880, 0.12, 'triangle', 0.14);
+        break;
+      case 'steam_blast':
+        // High-pressure white steam jet burst!
+        this.playWhoosh(now, 0.44, 650, 3200, 0.3);
+        this.playBandNoise(now, 0.36, 2200, 0.9, 0.28);
+        this.playPop(now, 210, 75, 0.2, 'triangle', 0.22);
+        break;
+      case 'ball_kick':
+        // Crisp bouncy arcade soccer thump!
+        this.playPop(now, 210, 72, 0.14, 'triangle', 0.28);
+        this.playSquish(now, 320, 480, 140, 0.1, 0.16);
+        break;
+      case 'ball_super_shot':
+        // Blazing Dropkick Super-Shot sonic cannon boom!
+        this.playPop(now, 320, 44, 0.32, 'sawtooth', 0.34);
+        this.playWhoosh(now, 0.26, 480, 2900, 0.28);
+        this.playPop(now + 0.04, 784, 1568, 0.18, 'triangle', 0.22);
+        break;
+      case 'ball_overload':
+        // High-voltage Shock Ball overload explosion!
+        this.playPop(now, 150, 34, 0.42, 'sawtooth', 0.36);
+        for (let i = 0; i < 6; i++) {
+          this.playPop(now + i * 0.032, 130 + (i % 2) * 65, 92, 0.03, 'sawtooth', 0.24);
+          this.playBandNoise(now + i * 0.032, 0.03, 5200, 3.2, 0.22);
+        }
+        break;
+      case 'goal_scored':
+        // Stadium GOAL airhorn + victory fanfare + roaring crowd cheer!
+        this.playPop(now, 349, 349, 0.55, 'sawtooth', 0.22);
+        this.playPop(now, 440, 440, 0.55, 'sawtooth', 0.18);
+        this.playPop(now + 0.1, 523, 523, 0.14, 'triangle', 0.26);
+        this.playPop(now + 0.18, 659, 659, 0.14, 'triangle', 0.26);
+        this.playPop(now + 0.26, 784, 1046, 0.38, 'triangle', 0.3);
+        this.playCheer(now + 0.08, 1.35, 0.26);
+        break;
+      case 'own_goal':
+        // Comical sad trombone wah-wah-waaah + laugh pop!
+        this.playPop(now, 392, 370, 0.16, 'sawtooth', 0.22);
+        this.playPop(now + 0.17, 370, 349, 0.16, 'sawtooth', 0.22);
+        this.playPop(now + 0.34, 349, 260, 0.42, 'sawtooth', 0.24);
+        this.playCheer(now + 0.12, 0.85, 0.16);
+        break;
       case 'trophy_score':
         // Celebratory jackpot ding + fanfare chord + crowd cheer!
         this.playPop(now, 587, 587, 0.11, 'triangle', 0.26);

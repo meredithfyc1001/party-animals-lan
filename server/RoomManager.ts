@@ -1,5 +1,11 @@
 import {
   ALL_MUTATOR_IDS,
+  BRAWL_BALL_GOAL_RESET_PAUSE,
+  BRAWL_BALL_GOAL_SLOWMO_DURATION,
+  BRAWL_BALL_RESPAWN_DELAY,
+  BRAWL_BALL_SPAWN_IMMUNITY,
+  BRAWL_BALL_TIME_LIMIT,
+  DEFAULT_BRAWL_BALL_GOALS,
   DEFAULT_CROWNS_TO_WIN,
   DEFAULT_TROPHY_TARGET_SCORE,
   FINAL_BLOW_SLOWMO_DURATION,
@@ -68,6 +74,11 @@ interface MemberStats {
   trophyPoints: number;
   trophiesDelivered: number;
   carrierInterrupts: number;
+  goalsScored: number;
+  ownGoals: number;
+  superShots: number;
+  ballSaves: number;
+  overloadBlasts: number;
 }
 
 interface MemberRecord {
@@ -111,10 +122,14 @@ const BOT_NAMES = [
   '淡定卡皮',
   '暴躁垂耳',
   '熬夜熊猫',
+  '憨憨鳄霸',
+  '干脆面大盗',
+  '短手暴龙',
   'PPT战神',
+  '带薪艇长',
 ];
 
-const SPECIES_POOL: SpeciesId[] = ['corgi', 'orange_cat', 'duck', 'capybara', 'bunny', 'panda'];
+const SPECIES_POOL: SpeciesId[] = [...SPECIES_LIST];
 
 function emptyStats(): MemberStats {
   return {
@@ -133,6 +148,11 @@ function emptyStats(): MemberStats {
     trophyPoints: 0,
     trophiesDelivered: 0,
     carrierInterrupts: 0,
+    goalsScored: 0,
+    ownGoals: 0,
+    superShots: 0,
+    ballSaves: 0,
+    overloadBlasts: 0,
   };
 }
 
@@ -148,6 +168,9 @@ export class RoomManager {
   private crownsToWin = DEFAULT_CROWNS_TO_WIN;
   private survivalCrownsToWin = DEFAULT_CROWNS_TO_WIN;
   private trophyTargetScore = DEFAULT_TROPHY_TARGET_SCORE;
+  private brawlBallTargetGoals = DEFAULT_BRAWL_BALL_GOALS;
+  private goalResetTimer = 0;
+  private goalBannerText: string | null = null;
   private chaosEnabled = false;
   private activeMutator: MutatorId = 'none';
   private mutatorBag: ActiveMutatorId[] = [];
@@ -215,6 +238,14 @@ export class RoomManager {
     return this.mode === 'trophy_heist';
   }
 
+  isBrawlBallMode(): boolean {
+    return this.mode === 'brawl_ball';
+  }
+
+  getGoalBannerText(): string | undefined {
+    return this.goalBannerText ?? undefined;
+  }
+
   getPhysicsTimeScale(): number {
     return this.slowMoTimer > 0 ? FINAL_BLOW_TIME_SCALE : 1.0;
   }
@@ -248,25 +279,31 @@ export class RoomManager {
     this.slowMoTimer = 0;
     this.slowMoFocus = null;
     this.pendingSlowMoResolve = null;
+    this.goalResetTimer = 0;
+    this.goalBannerText = null;
   }
 
   private startFinalBlowSlowMo(
     focusPos: Vec3,
     focusId: string | undefined,
-    onComplete: () => void
+    onComplete: () => void,
+    duration = FINAL_BLOW_SLOWMO_DURATION,
+    emitFinalBlowEvent = true
   ): void {
     if (this.slowMoTimer > 0) return;
-    this.slowMoTimer = FINAL_BLOW_SLOWMO_DURATION;
+    this.slowMoTimer = duration;
     this.slowMoFocus = { x: focusPos.x, y: focusPos.y, z: focusPos.z, id: focusId };
     this.pendingSlowMoResolve = onComplete;
-    this.physics.emitCustomEvent('final_blow', focusPos, 1.55, {
-      attackerId: focusId,
-      label: '🎬 决胜一击!',
-    });
+    if (emitFinalBlowEvent) {
+      this.physics.emitCustomEvent('final_blow', focusPos, 1.55, {
+        attackerId: focusId,
+        label: '🎬 决胜一击!',
+      });
+    }
   }
 
   private drawNextRandomDynamicMap(): MapId {
-    const pool: MapId[] = ['broken_ice', 'office_desk', 'black_hole'];
+    const pool: MapId[] = ['broken_ice', 'office_desk', 'black_hole', 'submarine'];
     if (this.randomMapBag.length === 0) {
       this.randomMapBag = [...pool];
       for (let i = this.randomMapBag.length - 1; i > 0; i--) {
@@ -685,27 +722,38 @@ export class RoomManager {
 
     if (
       patch.mode &&
-      ['ffa', 'team_2v2', 'team_2v2v2', 'team_4v4', 'trophy_heist'].includes(patch.mode)
+      ['ffa', 'team_2v2', 'team_2v2v2', 'team_4v4', 'trophy_heist', 'brawl_ball'].includes(
+        patch.mode
+      )
     ) {
       if (patch.mode !== this.mode) {
-        const wasTrophy = this.mode === 'trophy_heist';
-        const willBeTrophy = patch.mode === 'trophy_heist';
-        if (wasTrophy && !willBeTrophy) {
-          this.trophyTargetScore = this.crownsToWin;
-          this.crownsToWin = this.survivalCrownsToWin;
-        } else if (!wasTrophy && willBeTrophy) {
-          this.survivalCrownsToWin = this.crownsToWin;
-          this.crownsToWin = this.trophyTargetScore;
-        }
+        if (this.mode === 'trophy_heist') this.trophyTargetScore = this.crownsToWin;
+        else if (this.mode === 'brawl_ball') this.brawlBallTargetGoals = this.crownsToWin;
+        else this.survivalCrownsToWin = this.crownsToWin;
+
+        if (patch.mode === 'trophy_heist') this.crownsToWin = this.trophyTargetScore;
+        else if (patch.mode === 'brawl_ball') this.crownsToWin = this.brawlBallTargetGoals;
+        else this.crownsToWin = this.survivalCrownsToWin;
+
         this.mode = patch.mode;
         this.rebalanceTeamsForCurrentMode();
+        if (this.mode === 'brawl_ball') {
+          this.physics.setTrophyHeistMode(false);
+          this.physics.setBrawlBallMode(false);
+          this.physics.setStageMode('stadium');
+        } else if (this.physics.getStageMode() === 'stadium') {
+          this.physics.setBrawlBallMode(false);
+          this.physics.setStageMode('arena', this.mapId);
+        }
       }
     }
 
     const nextSelection: MapSelection | undefined = patch.mapSelection ?? patch.mapId;
     if (
       nextSelection &&
-      ['cliffside', 'broken_ice', 'office_desk', 'black_hole', 'random'].includes(nextSelection)
+      ['cliffside', 'broken_ice', 'office_desk', 'black_hole', 'submarine', 'random'].includes(
+        nextSelection
+      )
     ) {
       this.mapSelection = nextSelection;
       const targetMap: MapId =
@@ -731,7 +779,11 @@ export class RoomManager {
           Math.min(MAX_CROWNS_TO_WIN, Math.round(patch.crownsToWin))
         );
         this.crownsToWin = clamped;
-        this.survivalCrownsToWin = clamped;
+        if (this.mode === 'brawl_ball') {
+          this.brawlBallTargetGoals = clamped;
+        } else {
+          this.survivalCrownsToWin = clamped;
+        }
       }
     }
     if (typeof patch.chaosEnabled === 'boolean') {
@@ -836,7 +888,8 @@ export class RoomManager {
     this.activeMutator = 'none';
     this.physics.setActiveMutator('none');
     this.physics.setTrophyHeistMode(false);
-    this.physics.setStageMode('arena', this.mapId);
+    this.physics.setBrawlBallMode(false);
+    this.physics.setStageMode(this.mode === 'brawl_ball' ? 'stadium' : 'arena', this.mapId);
 
     const fighters = this.getFighterMembers();
     for (const m of this.members.values()) {
@@ -859,7 +912,14 @@ export class RoomManager {
     targetX: number,
     targetZ: number
   ): void {
-    if (this.phase !== 'fighting' || this.mode === 'trophy_heist' || this.slowMoTimer > 0) return;
+    if (
+      this.phase !== 'fighting' ||
+      this.mode === 'trophy_heist' ||
+      this.mode === 'brawl_ball' ||
+      this.slowMoTimer > 0
+    ) {
+      return;
+    }
     const rec = this.members.get(playerId);
     if (!rec || rec.isSpectatorOnly) return; // Pure ☕ Spectator Bench watches fairly without throwing!
     const ch = this.physics.getCharacter(playerId);
@@ -901,26 +961,46 @@ export class RoomManager {
     this.roundWinnerText = null;
 
     const isTrophy = this.mode === 'trophy_heist';
+    const isBrawlBall = this.mode === 'brawl_ball';
     this.physics.frozen = false;
-    this.physics.autoRespawn = isTrophy;
-    this.physics.respawnDelay = isTrophy ? TROPHY_RESPAWN_DELAY : RESPAWN_DELAY;
-    this.physics.respawnImmunity = isTrophy ? TROPHY_SPAWN_IMMUNITY : 0;
+    this.physics.autoRespawn = isTrophy || isBrawlBall;
+    this.physics.respawnDelay = isBrawlBall
+      ? BRAWL_BALL_RESPAWN_DELAY
+      : isTrophy
+        ? TROPHY_RESPAWN_DELAY
+        : RESPAWN_DELAY;
+    this.physics.respawnImmunity = isBrawlBall
+      ? BRAWL_BALL_SPAWN_IMMUNITY
+      : isTrophy
+        ? TROPHY_SPAWN_IMMUNITY
+        : 0;
     this.physics.inputLocked = true;
     this.physics.hazardsActive = false;
     this.physics.overtimeActive = false;
     this.physics.goldenOvertime = false;
     this.physics.setActiveMutator(this.activeMutator);
     if (isTrophy) {
+      this.physics.setBrawlBallMode(false);
       this.physics.setTrophyHeistMode(true, (teamId, points, scorerIds, kind) =>
         this.handleTrophyScored(teamId, points, scorerIds, kind)
       );
+      this.physics.setStageMode('arena', this.mapId);
+    } else if (isBrawlBall) {
+      this.physics.setTrophyHeistMode(false);
+      this.physics.setBrawlBallMode(true, (scoringTeamId, scorerId, isOwnGoal, goalPos) =>
+        this.handleBrawlGoalScored(scoringTeamId, scorerId, isOwnGoal, goalPos)
+      );
+      this.physics.setStageMode('stadium');
     } else {
       this.physics.setTrophyHeistMode(false);
+      this.physics.setBrawlBallMode(false);
+      this.physics.setStageMode('arena', this.mapId);
     }
-    this.physics.setStageMode('arena', this.mapId);
 
     const list = this.getFighterMembers();
-    if (isTrophy) {
+    if (isBrawlBall) {
+      this.positionBrawlBallKickoff();
+    } else if (isTrophy) {
       const redMembers = list.filter((m) => m.teamId === 0);
       const blueMembers = list.filter((m) => m.teamId !== 0);
       redMembers.forEach((m, idx) => {
@@ -943,7 +1023,17 @@ export class RoomManager {
         m.spectatorGoldenReady = false;
         m.botThrowDelay = 3.0 + Math.random() * 3.0;
         m.eliminatedAtTick = null;
-        const pos = this.getCircleSpawn(idx, list.length, spawnRadius);
+        let pos: Vec3;
+        if (this.mapId === 'submarine') {
+          // Spread neatly along submarine fore/aft deck (avoiding spawning embedded inside the central conning tower!)
+          const sideX = idx % 2 === 0 ? -1 : 1;
+          const rank = Math.floor(idx / 2);
+          const xPos = sideX * (6.2 + (rank % 2) * 2.2);
+          const zPos = ((rank % 3) - 1) * 2.3;
+          pos = { x: xPos, y: 2.1, z: zPos };
+        } else {
+          pos = this.getCircleSpawn(idx, list.length, spawnRadius);
+        }
         const facingCenter = Math.atan2(-pos.x, -pos.z);
         this.physics.respawnCharacter(m.id, pos, facingCenter);
       });
@@ -992,11 +1082,20 @@ export class RoomManager {
       if (this.phaseTimer <= 0) {
         this.phase = 'fighting';
         this.phaseTimer =
-          this.mode === 'trophy_heist' ? TROPHY_HEIST_TIME_LIMIT : ROUND_FIGHT_TIME_LIMIT;
+          this.mode === 'trophy_heist'
+            ? TROPHY_HEIST_TIME_LIMIT
+            : this.mode === 'brawl_ball'
+              ? BRAWL_BALL_TIME_LIMIT
+              : ROUND_FIGHT_TIME_LIMIT;
         this.physics.inputLocked = false;
         this.physics.hazardsActive = true;
         this.physics.emitCustomEvent('fight', { x: 0, y: 2.2, z: 0 }, 1.0, {
-          label: this.mode === 'trophy_heist' ? '抢杯!' : 'FIGHT!',
+          label:
+            this.mode === 'trophy_heist'
+              ? '抢杯!'
+              : this.mode === 'brawl_ball'
+                ? '⚽ 开球!'
+                : 'FIGHT!',
         });
         this.notifyRoomState();
       }
@@ -1004,6 +1103,55 @@ export class RoomManager {
     }
 
     if (this.phase === 'fighting') {
+      if (this.mode === 'brawl_ball') {
+        if (this.goalResetTimer > 0) {
+          this.goalResetTimer = Math.max(0, this.goalResetTimer - dt);
+          if (this.goalResetTimer <= 0) {
+            this.goalBannerText = null;
+            this.positionBrawlBallKickoff();
+            this.physics.resetShockBallForKickoff();
+            this.physics.emitCustomEvent('fight', { x: 0, y: 2.2, z: 0 }, 0.9, {
+              label: '⚽ 中圈开球!',
+            });
+          }
+          return;
+        }
+        if (!this.goldenOvertime) {
+          this.phaseTimer = Math.max(0, this.phaseTimer - dt);
+          if (!this.overtimeTriggered && this.phaseTimer <= 30.0) {
+            this.overtimeTriggered = true;
+            this.physics.overtimeActive = true;
+            this.physics.emitCustomEvent('overtime', { x: 0, y: 2.5, z: 0 }, 1.4, {
+              label: '🔥 最后 30 秒冲刺！',
+            });
+          }
+          if (this.phaseTimer <= 0) {
+            const redScore = this.teamCrowns.get(0) ?? 0;
+            const blueScore = this.teamCrowns.get(1) ?? 0;
+            if (redScore !== blueScore) {
+              const winTeam = redScore > blueScore ? 0 : 1;
+              const meta = TEAM_META[winTeam];
+              this.finishBrawlBallMatch(
+                `⚽ 终场哨响！${meta.name} 以 ${Math.max(redScore, blueScore)}:${Math.min(redScore, blueScore)} 捧起电球总冠军！`
+              );
+            } else {
+              this.goldenOvertime = true;
+              this.physics.goldenOvertime = true;
+              this.physics.overtimeActive = true;
+              this.physics.emitCustomEvent('golden_overtime', { x: 0, y: 2.6, z: 0 }, 1.55, {
+                label: '⚡ 黄金金球加时！谁先进下一球瞬间绝杀！',
+              });
+              this.notifyRoomState();
+            }
+          }
+        }
+        if (this.dirtyState) {
+          this.dirtyState = false;
+          this.notifyRoomState();
+        }
+        return;
+      }
+
       if (this.mode === 'trophy_heist') {
         if (!this.goldenOvertime) {
           this.phaseTimer = Math.max(0, this.phaseTimer - dt);
@@ -1266,6 +1414,88 @@ export class RoomManager {
     this.notifyRoomState();
   }
 
+  private positionBrawlBallKickoff(): void {
+    const list = this.getFighterMembers();
+    const redMembers = list.filter((m) => m.teamId === 0);
+    const blueMembers = list.filter((m) => m.teamId !== 0);
+    redMembers.forEach((m, idx) => {
+      m.spectatorCooldown = 0;
+      m.eliminatedAtTick = null;
+      const pos = this.physics.getBrawlBallSpawnPos(0, idx, redMembers.length);
+      this.physics.respawnCharacter(m.id, pos, Math.PI * 0.5);
+    });
+    blueMembers.forEach((m, idx) => {
+      m.spectatorCooldown = 0;
+      m.eliminatedAtTick = null;
+      const pos = this.physics.getBrawlBallSpawnPos(1, idx, blueMembers.length);
+      this.physics.respawnCharacter(m.id, pos, -Math.PI * 0.5);
+    });
+  }
+
+  private handleBrawlGoalScored(
+    scoringTeamId: 0 | 1,
+    scorerId: string | null,
+    isOwnGoal: boolean,
+    goalPos: Vec3
+  ): void {
+    if (this.phase !== 'fighting' || this.mode !== 'brawl_ball') return;
+    const nextScore = (this.teamCrowns.get(scoringTeamId) ?? 0) + 1;
+    this.teamCrowns.set(scoringTeamId, nextScore);
+    for (const m of this.getFighterMembers()) {
+      if (m.teamId === scoringTeamId) m.crowns = nextScore;
+    }
+    const scorer = scorerId ? this.members.get(scorerId) : undefined;
+    if (scorer) {
+      if (isOwnGoal) scorer.stats.ownGoals += 1;
+      else scorer.stats.goalsScored += 1;
+    }
+    this.dirtyState = true;
+
+    const meta = TEAM_META[scoringTeamId] ?? TEAM_META[0];
+    this.goalBannerText = isOwnGoal && scorer
+      ? `🤡 乌龙球!! ${scorer.name} 帮${meta.name}破门 (${this.teamCrowns.get(0) ?? 0}:${this.teamCrowns.get(1) ?? 0})`
+      : scorer
+        ? `⚽ GOAL!! ${scorer.name} 劲射破门! (${this.teamCrowns.get(0) ?? 0}:${this.teamCrowns.get(1) ?? 0})`
+        : `⚽ GOAL!! ${meta.name} 得分! (${this.teamCrowns.get(0) ?? 0}:${this.teamCrowns.get(1) ?? 0})`;
+    this.notifyRoomState();
+
+    const wonMatch = this.goldenOvertime || nextScore >= this.crownsToWin;
+    this.startFinalBlowSlowMo(
+      goalPos,
+      undefined,
+      () => {
+        if (wonMatch) {
+          const bannerText = this.goldenOvertime
+            ? `⚡ 黄金金球绝杀！${meta.name} 夺得电球赛总冠军！`
+            : `⚽ ${meta.name} 率先攻入 ${this.crownsToWin} 球！捧起冠军奖杯！`;
+          this.finishBrawlBallMatch(bannerText);
+        } else {
+          this.goalResetTimer = BRAWL_BALL_GOAL_RESET_PAUSE;
+        }
+      },
+      BRAWL_BALL_GOAL_SLOWMO_DURATION,
+      false
+    );
+  }
+
+  private finishBrawlBallMatch(bannerText: string): void {
+    this.goalBannerText = null;
+    this.goalResetTimer = 0;
+    this.roundWinnerText = bannerText;
+    this.phase = 'round_end';
+    this.phaseTimer = 2.8;
+    this.physics.hazardsActive = false;
+    this.physics.overtimeActive = false;
+    this.physics.goldenOvertime = false;
+    this.overtimeTriggered = false;
+    this.goldenOvertime = false;
+    this.physics.clearTemporaryProps();
+    this.physics.emitCustomEvent('crown', { x: 0, y: 2.2, z: 0 }, 1.4, {
+      label: '🏆 夺冠!',
+    });
+    this.notifyRoomState();
+  }
+
   private handleTrophyScored(
     teamId: 0 | 1,
     points: number,
@@ -1325,7 +1555,7 @@ export class RoomManager {
   }
 
   private hasOverallChampion(): boolean {
-    if (this.mode === 'trophy_heist') {
+    if (this.mode === 'trophy_heist' || this.mode === 'brawl_ball') {
       return true; // Single-match objective mode goes straight to Podium Brawl!
     }
     if (this.mode !== 'ffa') {
@@ -1348,6 +1578,11 @@ export class RoomManager {
     // Sort active fighters by placement for the 3-tier podium!
     const ranked = this.getFighterMembers().sort((a, b) => {
       if (b.crowns !== a.crowns) return b.crowns - a.crowns;
+      if (this.mode === 'brawl_ball') {
+        const sA = a.stats.goalsScored * 25 + a.stats.superShots * 8 + a.stats.ballSaves * 10 - a.stats.ownGoals * 8;
+        const sB = b.stats.goalsScored * 25 + b.stats.superShots * 8 + b.stats.ballSaves * 10 - b.stats.ownGoals * 8;
+        return sB - sA;
+      }
       if (this.mode === 'trophy_heist') {
         const sA = a.stats.trophyPoints * 10 + a.stats.carrierInterrupts * 6 + a.stats.koDealt * 2;
         const sB = b.stats.trophyPoints * 10 + b.stats.carrierInterrupts * 6 + b.stats.koDealt * 2;
@@ -1360,7 +1595,12 @@ export class RoomManager {
     this.podiumOrder = ranked.map((m) => m.id);
 
     const top = ranked[0];
-    if (this.mode === 'trophy_heist' && top?.teamId !== null) {
+    if (this.mode === 'brawl_ball' && top?.teamId !== null) {
+      const tm = TEAM_META[top.teamId] ?? TEAM_META[0];
+      const redS = this.teamCrowns.get(0) ?? 0;
+      const blueS = this.teamCrowns.get(1) ?? 0;
+      this.championText = `⚽ 电球总冠军：${tm.name}（${redS} : ${blueS}）！`;
+    } else if (this.mode === 'trophy_heist' && top?.teamId !== null) {
       const tm = TEAM_META[top.teamId] ?? TEAM_META[0];
       const redS = this.teamCrowns.get(0) ?? 0;
       const blueS = this.teamCrowns.get(1) ?? 0;
@@ -1383,6 +1623,7 @@ export class RoomManager {
     this.physics.goldenOvertime = false;
     this.physics.setActiveMutator('none');
     this.physics.setTrophyHeistMode(false);
+    this.physics.setBrawlBallMode(false);
     this.physics.setStageMode('podium');
 
     // Teleport everyone onto the 3-tier podium & front red carpet facing the camera (+Z, yaw=0)
@@ -1444,6 +1685,82 @@ export class RoomManager {
       if (!best && !allowReuse) return pickBest(scoreFn, true);
       return best ? { member: best, score: bestScore } : null;
     };
+
+    if (this.mode === 'brawl_ball') {
+      // 1. 【⚽ 金靴射手王】
+      const striker = pickBest(
+        (m) => m.stats.goalsScored * 100 + m.stats.superShots * 18 + m.crowns * 5,
+        true
+      );
+      if (striker) {
+        usedIds.add(striker.member.id);
+        const st = striker.member.stats;
+        awards.push({
+          title: '【⚽ 金靴射手王】',
+          icon: '⚽',
+          winnerId: striker.member.id,
+          winnerName: striker.member.name,
+          reason: `狂进 ${st.goalsScored} 球、轰出 ${st.superShots} 记超级重炮爆射，绿茵场绝对巨星！`,
+        });
+      }
+
+      // 2. 【⚡ 电球爆破手】 or 【🧤 门前铁闸】
+      const defender = pickBest(
+        (m) => m.stats.ballSaves * 45 + m.stats.overloadBlasts * 35 + m.stats.superShots * 20 + m.stats.koDealt * 8,
+        list.length <= 2
+      );
+      if (defender) {
+        usedIds.add(defender.member.id);
+        const st = defender.member.stats;
+        const isKeeper = st.ballSaves >= Math.max(1, st.overloadBlasts);
+        awards.push({
+          title: isKeeper ? '【🧤 门前铁闸】' : '【⚡ 电球爆破手】',
+          icon: isKeeper ? '🧤' : '⚡',
+          winnerId: defender.member.id,
+          winnerName: defender.member.name,
+          reason: isKeeper
+            ? `门前极限解围扑救 ${st.ballSaves} 次、击晕对手 ${st.koDealt} 次，铜墙铁壁！`
+            : `引爆电球过载 ${st.overloadBlasts} 次、重炮轰射 ${st.superShots} 次，全场电麻！`,
+        });
+      }
+
+      // 3. 【全场最佳沙包】
+      const punchingBag = pickBest(
+        (m) => m.stats.damageTaken + m.stats.koTaken * 40,
+        list.length <= 3
+      );
+      if (punchingBag) {
+        usedIds.add(punchingBag.member.id);
+        awards.push({
+          title: '【全场最佳沙包】',
+          icon: '🥊',
+          winnerId: punchingBag.member.id,
+          winnerName: punchingBag.member.name,
+          reason: `承受 ${Math.round(punchingBag.member.stats.damageTaken)} 伤害、被电球连人带球轰晕 ${punchingBag.member.stats.koTaken} 次！`,
+        });
+      }
+
+      // 4. 【乌龙/摔跤喜剧球王】
+      const clown = pickBest(
+        (m) => m.stats.ownGoals * 80 + m.stats.whiffCount * 18 + m.stats.overloadBlasts * 20,
+        list.length <= 4
+      );
+      if (clown) {
+        usedIds.add(clown.member.id);
+        const st = clown.member.stats;
+        awards.push({
+          title: st.ownGoals > 0 ? '【🤡 最佳第12人】' : '【平地摔跤王】',
+          icon: st.ownGoals > 0 ? '🤡' : '🍌',
+          winnerId: clown.member.id,
+          winnerName: clown.member.name,
+          reason:
+            st.ownGoals > 0
+              ? `不慎攻入 ${st.ownGoals} 记爆笑乌龙球，敌方全队热烈鼓掌！`
+              : `飞踢扑空重摔 ${st.whiffCount} 次，绿茵场喜剧效果拉满！`,
+        });
+      }
+      return awards;
+    }
 
     if (this.mode === 'trophy_heist') {
       // 1. 【🏆 金牌搬运工】 Highest trophy scoring contribution
@@ -1610,6 +1927,26 @@ export class RoomManager {
       const m = this.members.get(id)!;
       const placement = idx + 1;
       const placeBonus = placement === 1 ? 120 : placement === 2 ? 85 : placement === 3 ? 65 : 45;
+      if (this.mode === 'brawl_ball') {
+        const goalBonus = m.stats.goalsScored * 28;
+        const playBonus = (m.stats.superShots + m.stats.ballSaves) * 12;
+        const combatBonus = m.stats.koDealt * 8;
+        const titleBonus = awardWinnerIds.has(id) ? 35 : 0;
+        const total = placeBonus + goalBonus + playBonus + combatBonus + titleBonus;
+        const parts = [`排名+${placeBonus}`];
+        if (goalBonus > 0) parts.push(`进球+${goalBonus}`);
+        if (playBonus > 0) parts.push(`重炮/扑救+${playBonus}`);
+        if (combatBonus > 0) parts.push(`乱斗+${combatBonus}`);
+        if (titleBonus > 0) parts.push(`头衔+${titleBonus}`);
+        return {
+          playerId: id,
+          name: m.name,
+          placement,
+          crowns: m.crowns,
+          biscuits: total,
+          breakdown: parts.join(' · '),
+        };
+      }
       if (this.mode === 'trophy_heist') {
         const carryBonus = m.stats.trophyPoints * 18;
         const stealBonus = m.stats.carrierInterrupts * 15;
@@ -1733,6 +2070,15 @@ export class RoomManager {
     } else if (evt.type === 'carrier_interrupt') {
       const attacker = this.members.get(evt.attackerId);
       if (attacker) attacker.stats.carrierInterrupts++;
+    } else if (evt.type === 'super_shot') {
+      const p = this.members.get(evt.playerId);
+      if (p) p.stats.superShots++;
+    } else if (evt.type === 'overload_blast') {
+      const p = this.members.get(evt.playerId);
+      if (p) p.stats.overloadBlasts++;
+    } else if (evt.type === 'ball_save') {
+      const p = this.members.get(evt.playerId);
+      if (p) p.stats.ballSaves++;
     }
   }
 

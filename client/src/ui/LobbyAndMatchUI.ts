@@ -1,4 +1,5 @@
 import {
+  BRAWL_BALL_GOAL_OPTIONS,
   MAP_CATALOG,
   MAX_ROOM_PLAYERS,
   MIN_ROOM_PLAYERS,
@@ -79,6 +80,10 @@ export class LobbyAndMatchUI {
   private showcaseCanvas = document.getElementById('showcase-canvas') as HTMLCanvasElement;
   private showcaseBadge = document.getElementById('showcase-badge')!;
   private btnShowcaseReset = document.getElementById('btn-showcase-reset') as HTMLButtonElement;
+  private showcasePreviewBar = document.getElementById('showcase-preview-bar')!;
+  private showcasePreviewText = document.getElementById('showcase-preview-text')!;
+  private btnPreviewBuyAll = document.getElementById('btn-preview-buy-all') as HTMLButtonElement;
+  private btnPreviewReset = document.getElementById('btn-preview-reset') as HTMLButtonElement;
   private studioBiscuitsChip = document.getElementById('studio-biscuits-chip')!;
 
   private wardrobeStageControls = document.getElementById('wardrobe-stage-controls')!;
@@ -162,6 +167,7 @@ export class LobbyAndMatchUI {
 
   private activeTab: LobbyTabId = 'room';
   private activeSlot: CosmeticSlot = 'BodyMaterial';
+  private previewOverrides: Partial<CosmeticLoadout> = {};
   private previewRunning = false;
   private lastGachaResults: GachaPullResult[] = [];
   private isLobbyVisible = true;
@@ -258,7 +264,41 @@ export class LobbyAndMatchUI {
     ).join('');
   }
 
+  private getActivePreviewEntries(): Array<{ slot: CosmeticSlot; itemId: string }> {
+    const entries: Array<{ slot: CosmeticSlot; itemId: string }> = [];
+    for (const { slot } of COSMETIC_SLOTS) {
+      const id = this.previewOverrides[slot];
+      if (typeof id === 'string' && !this.wardrobeStore.isUnlocked(id) && COSMETIC_BY_ID[id]) {
+        entries.push({ slot, itemId: id });
+      }
+    }
+    return entries;
+  }
+
+  private getEffectiveStageLoadout(): CosmeticLoadout {
+    const merged: CosmeticLoadout = { ...this.wardrobeStore.loadout };
+    for (const { slot, itemId } of this.getActivePreviewEntries()) {
+      if (slot === 'BodyMaterial') {
+        merged.BodyMaterial = itemId;
+      } else {
+        merged[slot] = itemId;
+      }
+    }
+    return merged;
+  }
+
+  private clearPreviewOverrides(syncNow = true): void {
+    if (Object.keys(this.previewOverrides).length === 0) return;
+    this.previewOverrides = {};
+    if (syncNow) {
+      this.syncWardrobeViews();
+    }
+  }
+
   setLobbyTab(tab: LobbyTabId): void {
+    if (tab !== 'wardrobe') {
+      this.clearPreviewOverrides(false);
+    }
     this.activeTab = tab;
     for (const btn of Array.from(this.lobbyTabsEl.querySelectorAll<HTMLButtonElement>('[data-tab]'))) {
       btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -282,6 +322,7 @@ export class LobbyAndMatchUI {
       : '🖱️ 左右拖拽旋转 · 双击或点左上角回正';
     this.btnShowcaseReset.classList.toggle('hidden', !isWardrobe);
 
+    this.syncWardrobeViews();
     this.updateStageMode();
     if (isWardrobe) {
       this.stage3d.setTargetView(this.activeSlot === 'Back' ? 'back' : 'front');
@@ -296,7 +337,7 @@ export class LobbyAndMatchUI {
     const me = this.currentRoom?.members.find((m) => m.id === this.localPlayerId);
     this.stage3d.setCharacter(
       this.wardrobeStore.species,
-      this.wardrobeStore.loadout,
+      this.activeTab === 'wardrobe' ? this.getEffectiveStageLoadout() : this.wardrobeStore.loadout,
       me?.accentColor ?? '#FF9F1C'
     );
     this.stage3d.setMode(this.activeTab === 'gacha' ? 'gacha' : 'wardrobe');
@@ -341,21 +382,49 @@ export class LobbyAndMatchUI {
     this.btnGachaSingle.disabled = busy || !store.canAffordPull(1);
     this.btnGachaMulti.disabled = busy || !store.canAffordPull(5);
 
+    // Prune any preview overrides that were just unlocked via purchase or gacha
+    for (const { slot } of COSMETIC_SLOTS) {
+      const ov = this.previewOverrides[slot];
+      if (typeof ov === 'string' && store.isUnlocked(ov)) {
+        delete this.previewOverrides[slot];
+      }
+    }
+    const previewEntries = this.getActivePreviewEntries();
+    const hasPreview = previewEntries.length > 0 && this.activeTab === 'wardrobe';
+    const previewTotalCost = previewEntries.reduce(
+      (sum, entry) => sum + store.getDirectBuyCost(entry.itemId),
+      0
+    );
+
+    this.showcasePreviewBar.classList.toggle('hidden', !hasPreview);
+    if (hasPreview) {
+      this.showcasePreviewText.textContent =
+        previewEntries.length > 1
+          ? `👁️ 正在试穿预览 (${previewEntries.length}件 · 购买后可穿入房间)`
+          : '👁️ 正在试穿预览（购买后可穿入房间）';
+      this.btnPreviewBuyAll.textContent =
+        previewEntries.length > 1
+          ? `🛒 一键购入 (${previewTotalCost}🍪)`
+          : `🛒 立即购入 (${previewTotalCost}🍪)`;
+      this.btnPreviewBuyAll.disabled = store.biscuits < previewTotalCost;
+    }
+
     // Render cosmetic cards for active slot
     const items = COSMETIC_CATALOG.filter((i) => i.slot === this.activeSlot);
     const equippedId = store.loadout[this.activeSlot];
+    const previewId = this.previewOverrides[this.activeSlot] ?? null;
 
     const unequipCard =
       this.activeSlot !== 'BodyMaterial'
         ? `
-        <button class="cosmetic-card ${equippedId === null ? 'equipped' : ''}" data-item="__none__">
+        <button class="cosmetic-card ${equippedId === null && !previewId ? 'equipped' : ''}" data-item="__none__">
           <div class="cosmetic-card-top">
             <span class="cosmetic-emoji">🚫</span>
             <span class="rarity-chip rarity-common">卸下</span>
           </div>
           <div class="cosmetic-name">不佩戴此槽位</div>
           <div class="cosmetic-desc">展示萌宠原生软萌造型</div>
-          ${equippedId === null ? '<span class="cosmetic-status-badge">✓ 当前</span>' : ''}
+          ${equippedId === null && !previewId ? '<span class="cosmetic-status-badge is-equipped">✓ 当前</span>' : ''}
         </button>
       `
         : '';
@@ -366,23 +435,30 @@ export class LobbyAndMatchUI {
         .map((item) => {
           const isUnlocked = store.isUnlocked(item.id);
           const isEquipped = equippedId === item.id;
+          const isPreviewing = !isUnlocked && previewId === item.id;
           const rMeta = RARITY_META[item.rarity];
           const cost = store.getDirectBuyCost(item.id);
           const canBuy = !isUnlocked && store.biscuits >= cost;
-          const badgeClass = isEquipped
-            ? 'is-equipped'
-            : isUnlocked
-              ? ''
-              : canBuy
-                ? 'can-buy'
-                : 'cannot-buy';
-          const badgeText = isEquipped
-            ? '✓ 穿戴中'
-            : isUnlocked
-              ? ''
-              : `🔒 ${cost}🍪 直购 / 扭蛋`;
+
+          if (isUnlocked) {
+            return `
+              <button class="cosmetic-card ${isEquipped ? 'equipped' : ''}" data-item="${item.id}">
+                <div class="cosmetic-card-top">
+                  <div class="cosmetic-icon-wrap">
+                    <span class="cosmetic-emoji">${item.emoji}</span>
+                    <span class="cosmetic-swatch" style="background:${item.swatch}"></span>
+                  </div>
+                  <span class="rarity-chip rarity-${item.rarity}">${rMeta.label}</span>
+                </div>
+                <div class="cosmetic-name">${item.name}</div>
+                <div class="cosmetic-desc">${item.description}</div>
+                <span class="cosmetic-status-badge ${isEquipped ? 'is-equipped' : ''}">${isEquipped ? '✓ 穿戴中' : '已解锁'}</span>
+              </button>
+            `;
+          }
+
           return `
-            <button class="cosmetic-card ${isEquipped ? 'equipped' : ''} ${!isUnlocked ? `locked ${canBuy ? 'can-buy' : 'cannot-buy'}` : ''}" data-item="${item.id}">
+            <div class="cosmetic-card locked ${isPreviewing ? 'previewing' : ''} ${canBuy ? 'can-buy' : 'cannot-buy'}" data-item="${item.id}" role="button" tabindex="0">
               <div class="cosmetic-card-top">
                 <div class="cosmetic-icon-wrap">
                   <span class="cosmetic-emoji">${item.emoji}</span>
@@ -392,15 +468,26 @@ export class LobbyAndMatchUI {
               </div>
               <div class="cosmetic-name">${item.name}</div>
               <div class="cosmetic-desc">${item.description}</div>
-              <span class="cosmetic-status-badge ${badgeClass}">${badgeText}</span>
-            </button>
+              <div class="cosmetic-locked-actions">
+                <button type="button" class="cosmetic-try-btn ${isPreviewing ? 'is-active' : ''}" data-try-item="${item.id}" title="在左侧 3D 展台免费试穿，不扣饼干">
+                  ${isPreviewing ? '👁️ 试穿中' : '👁️ 试穿'}
+                </button>
+                <button type="button" class="cosmetic-buy-btn ${canBuy ? 'can-buy' : 'cannot-buy'}" data-buy-item="${item.id}" title="花费 ${cost} 摸鱼小饼干正式解锁穿戴">
+                  🛒 ${cost}🍪 购买
+                </button>
+              </div>
+            </div>
           `;
         })
         .join('');
 
-    // Sync 3D turntable rig if visible
+    // Sync 3D turntable rig with local preview overlay (formal wardrobeStore.loadout remains strictly untouched!)
     const me = this.currentRoom?.members.find((m) => m.id === this.localPlayerId);
-    this.stage3d.setCharacter(store.species, store.loadout, me?.accentColor ?? '#FF9F1C');
+    this.stage3d.setCharacter(
+      store.species,
+      this.activeTab === 'wardrobe' ? this.getEffectiveStageLoadout() : store.loadout,
+      me?.accentColor ?? '#FF9F1C'
+    );
     this.renderPresetSlots();
   }
 
@@ -589,6 +676,7 @@ export class LobbyAndMatchUI {
           this.showToast(`💾 已将「${sp.emoji} ${sp.displayName}」整套造型存入收藏槽位 ${idx + 1}！`);
         }
       } else if (action === 'apply') {
+        this.clearPreviewOverrides(false);
         const applied = this.wardrobeStore.applyPreset(idx);
         if (applied) {
           this.broadcastCosmetics();
@@ -604,10 +692,49 @@ export class LobbyAndMatchUI {
       }
     });
 
-    // Showcase Reset View Button
+    // Showcase Reset View & Free Try-On Preview Actions
     this.btnShowcaseReset.addEventListener('click', () => {
       this.stage3d.resetView();
       this.cb.onPlayUiSfx?.('click');
+    });
+
+    this.btnPreviewReset.addEventListener('click', () => {
+      this.clearPreviewOverrides(true);
+      this.cb.onPlayUiSfx?.('click');
+      this.showToast('↩️ 已还原为已解锁的正式穿搭！');
+    });
+
+    this.btnPreviewBuyAll.addEventListener('click', () => {
+      const entries = this.getActivePreviewEntries();
+      if (entries.length === 0) return;
+      const totalCost = entries.reduce(
+        (sum, entry) => sum + this.wardrobeStore.getDirectBuyCost(entry.itemId),
+        0
+      );
+      if (this.wardrobeStore.biscuits < totalCost) {
+        this.cb.onPlayUiSfx?.('click');
+        this.showToast(`🍪 饼干不足！购入当前 ${entries.length} 件试穿穿搭共需 ${totalCost} 🍪`);
+        return;
+      }
+      let topRarity: CosmeticRarity = 'common';
+      const rank: Record<CosmeticRarity, number> = { common: 1, rare: 2, epic: 3, legendary: 4 };
+      const boughtNames: string[] = [];
+      for (const entry of entries) {
+        const purchased = this.wardrobeStore.buyAndEquipItem(entry.itemId);
+        if (purchased) {
+          boughtNames.push(purchased.spec.name);
+          delete this.previewOverrides[entry.slot];
+          if (rank[purchased.spec.rarity] > rank[topRarity]) {
+            topRarity = purchased.spec.rarity;
+          }
+        }
+      }
+      if (boughtNames.length > 0) {
+        this.broadcastCosmetics();
+        this.syncWardrobeViews();
+        this.cb.onPlayUiSfx?.('purchase', topRarity);
+        this.showToast(`🛍️ 花费 ${totalCost} 🍪 正式购入并穿戴：${boughtNames.join(' + ')}！`);
+      }
     });
 
     // Cosmetic Slot Tabs (smoothly turn to back view for Back accessories, front for others)
@@ -620,32 +747,66 @@ export class LobbyAndMatchUI {
       this.syncWardrobeViews();
     });
 
-    // Cosmetic Item Equip / Locked hint
+    // Cosmetic Item Equip / Free Try-On Preview / Explicit Purchase Separation!
     this.cosmeticGrid.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-item]');
-      if (!btn) return;
-      const itemId = btn.dataset.item!;
-      if (itemId === '__none__') {
-        this.wardrobeStore.equipItem(this.activeSlot, null);
-        this.broadcastCosmetics();
-        this.cb.onPlayUiSfx?.('click');
-        return;
-      }
-      if (!this.wardrobeStore.isUnlocked(itemId)) {
+      const targetEl = e.target as HTMLElement;
+
+      // 1) Explicit "🛒 XX🍪 购买" button — the ONLY path that deducts biscuits!
+      const buyBtn = targetEl.closest<HTMLButtonElement>('[data-buy-item]');
+      if (buyBtn) {
+        e.stopPropagation();
+        const itemId = buyBtn.dataset.buyItem!;
         const spec = COSMETIC_BY_ID[itemId];
         if (!spec) return;
         const cost = this.wardrobeStore.getDirectBuyCost(itemId);
         const purchased = this.wardrobeStore.buyAndEquipItem(itemId);
         if (purchased) {
+          delete this.previewOverrides[spec.slot];
           this.broadcastCosmetics();
+          this.syncWardrobeViews();
           this.cb.onPlayUiSfx?.('purchase', spec.rarity);
-          this.showToast(`🛍️ 花费 ${purchased.cost} 🍪 直购解锁并穿戴【${spec.name}】！`);
+          this.showToast(`🛍️ 花费 ${purchased.cost} 🍪 正式购入并穿戴【${spec.name}】！`);
         } else {
           this.cb.onPlayUiSfx?.('click');
-          this.showToast(`🍪 饼干不足！直购【${spec.name}】需要 ${cost} 🍪（或去 🎰 扭蛋机 50🍪 碰运气！）`);
+          this.showToast(`🍪 饼干不足！购买【${spec.name}】需要 ${cost} 🍪（或去 🎰 扭蛋机 50🍪 碰运气！）`);
         }
         return;
       }
+
+      // 2) Card body or "👁️ 试穿" button
+      const card = targetEl.closest<HTMLElement>('[data-item]');
+      if (!card) return;
+      const itemId = card.dataset.item!;
+
+      if (itemId === '__none__') {
+        delete this.previewOverrides[this.activeSlot];
+        this.wardrobeStore.equipItem(this.activeSlot, null);
+        this.broadcastCosmetics();
+        this.cb.onPlayUiSfx?.('click');
+        return;
+      }
+
+      if (!this.wardrobeStore.isUnlocked(itemId)) {
+        // Free local 3D try-on preview (NEVER spends biscuits, NEVER syncs to server!)
+        const spec = COSMETIC_BY_ID[itemId];
+        if (!spec) return;
+        if (this.previewOverrides[spec.slot] === itemId) {
+          delete this.previewOverrides[spec.slot];
+          this.showToast(`👁️ 已取消试穿【${spec.name}】`);
+        } else {
+          this.previewOverrides[spec.slot] = itemId;
+          if (spec.slot === 'Back') {
+            this.stage3d.setTargetView('back');
+          }
+          this.showToast(`👁️ 正在 3D 展台免费试穿【${spec.name}】（不扣饼干，点 🛒 购买后可带入房间）`);
+        }
+        this.cb.onPlayUiSfx?.('click');
+        this.syncWardrobeViews();
+        return;
+      }
+
+      // 3) Already unlocked item: clear any preview on this slot and equip formally!
+      delete this.previewOverrides[this.activeSlot];
       this.wardrobeStore.equipItem(this.activeSlot, itemId);
       if (this.activeSlot === 'Back') {
         this.stage3d.setTargetView('back');
@@ -675,6 +836,7 @@ export class LobbyAndMatchUI {
 
     // One-click Random Wacky Outfit!
     this.btnRandomOutfit.addEventListener('click', () => {
+      this.clearPreviewOverrides(false);
       this.wardrobeStore.randomizeWackyOutfit();
       this.broadcastCosmetics();
       this.cb.onPlayUiSfx?.('random');
@@ -866,6 +1028,9 @@ export class LobbyAndMatchUI {
 
     const isLobby = room.phase === 'lobby';
     const isPhoto = room.phase === 'podium_photo';
+    if (!isLobby) {
+      this.clearPreviewOverrides(false);
+    }
     if (!isPhoto) {
       this.awardedMatchKey = '';
     }
@@ -895,6 +1060,7 @@ export class LobbyAndMatchUI {
   private renderLobby(room: RoomStateSnapshot, localPlayerId: string | null): void {
     const isHost = room.hostId === localPlayerId;
     const isTrophyHeist = room.mode === 'trophy_heist';
+    const isBrawlBall = room.mode === 'brawl_ball';
     const isTeamMode = room.mode !== 'ffa';
     const teamCount = room.mode === 'team_2v2v2' ? 3 : isTeamMode ? 2 : 0;
 
@@ -923,7 +1089,10 @@ export class LobbyAndMatchUI {
     const botCount = fighters.filter((m) => m.isBot).length;
     this.btnRemBot.disabled = botCount === 0;
     this.teamFfTip.classList.toggle('hidden', !isTeamMode);
-    if (isTrophyHeist) {
+    if (isBrawlBall) {
+      this.teamFfTip.innerHTML =
+        '⚽ <strong>猛兽电球赛：红队(守左门) vs 蓝队(守右门)</strong> · 飞踢触发🔥超级重炮 · 抱球3.5秒⚡过载自爆！点击色标换队';
+    } else if (isTrophyHeist) {
       this.teamFfTip.innerHTML =
         '🏆 <strong>金杯争夺战：红队 vs 蓝队</strong> · 3秒基地复活 · 双人合力抬金杯飞快！点击队员色标可换队';
     } else if (isTeamMode) {
@@ -937,14 +1106,22 @@ export class LobbyAndMatchUI {
       btn.disabled = !isHost;
     }
 
-    // Dynamically switch target selector between Crowns (2/3/4/5) and Trophy Points (4/6/8/10)!
-    this.targetScoreLabel.textContent = isTrophyHeist ? '🏆 夺冠目标积分' : '👑 夺冠所需皇冠数';
-    const scoreOpts = isTrophyHeist ? TROPHY_SCORE_OPTIONS : SURVIVAL_CROWN_OPTIONS;
+    // Dynamically switch target selector between Crowns (2/3/4/5), Trophy Points (4/6/8/10), and Brawl Ball Goals (2/3/4/5)!
+    this.targetScoreLabel.textContent = isBrawlBall
+      ? '⚽ 获胜目标进球'
+      : isTrophyHeist
+        ? '🏆 夺冠目标积分'
+        : '👑 夺冠所需皇冠数';
+    const scoreOpts = isTrophyHeist
+      ? TROPHY_SCORE_OPTIONS
+      : isBrawlBall
+        ? BRAWL_BALL_GOAL_OPTIONS
+        : SURVIVAL_CROWN_OPTIONS;
     const crownBtns = Array.from(this.crownSelector.querySelectorAll<HTMLButtonElement>('[data-crowns]'));
     crownBtns.forEach((btn, idx) => {
       const val = scoreOpts[idx] ?? scoreOpts[scoreOpts.length - 1];
       btn.dataset.crowns = String(val);
-      btn.textContent = isTrophyHeist ? `🏆 ${val} 分` : `👑 ${val} 颗`;
+      btn.textContent = isBrawlBall ? `⚽ ${val} 球` : isTrophyHeist ? `🏆 ${val} 分` : `👑 ${val} 颗`;
       btn.classList.toggle('active', val === room.crownsToWin);
       btn.disabled = !isHost;
     });
@@ -955,9 +1132,10 @@ export class LobbyAndMatchUI {
     this.btnChaosToggle.textContent = chaosOn ? '🔥 已开启' : '关闭中';
 
     const activeSel = room.mapSelection ?? room.mapId;
+    this.mapSelector.classList.toggle('is-stadium-locked', isBrawlBall);
     for (const btn of Array.from(this.mapSelector.querySelectorAll<HTMLButtonElement>('[data-map]'))) {
-      btn.classList.toggle('active', btn.dataset.map === activeSel);
-      btn.disabled = !isHost;
+      btn.classList.toggle('active', !isBrawlBall && btn.dataset.map === activeSel);
+      btn.disabled = !isHost || isBrawlBall;
     }
 
     this.rosterList.innerHTML = '';
@@ -1057,9 +1235,11 @@ export class LobbyAndMatchUI {
         ? `🚀 开始派对！(${fighters.length} 只参战${spectators.length > 0 ? ` · ${spectators.length} 吃瓜` : ''})`
         : '至少需要 2 只参战猛兽才能开局';
       this.lobbyHint.textContent = canStart
-        ? isTrophyHeist
-          ? `红蓝抢杯对决！率先达成 ${room.crownsToWin} 分或 150 秒高分夺冠（双人合力抬大金杯飞快！），赛后领奖台互殴拍照！`
-          : `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
+        ? isBrawlBall
+          ? `🏟️ 专属封闭科幻绿茵球场！率先踢进 ${room.crownsToWin} 球或 150 秒领先夺冠（平分进入⚡黄金金球加时！），赛后领奖台互殴拍照！`
+          : isTrophyHeist
+            ? `红蓝抢杯对决！率先达成 ${room.crownsToWin} 分或 150 秒高分夺冠（双人合力抬大金杯飞快！），赛后领奖台互殴拍照！`
+            : `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
         : '点击上方「🤖 + AI」或切回参战席凑齐至少 2 只猛兽开战！';
     } else if (me?.isSpectatorOnly) {
       this.btnLobbyPrimary.disabled = true;
@@ -1078,7 +1258,9 @@ export class LobbyAndMatchUI {
   } {
     const bossIds = new Set<string>();
     const bossNames: string[] = [];
-    if (!room || room.crownsToWin < 2 || room.mode === 'trophy_heist') return { bossIds, bossNames };
+    if (!room || room.crownsToWin < 2 || room.mode === 'trophy_heist' || room.mode === 'brawl_ball') {
+      return { bossIds, bossNames };
+    }
     const threshold = room.crownsToWin - 1;
 
     if (room.mode !== 'ffa') {
@@ -1112,11 +1294,13 @@ export class LobbyAndMatchUI {
     liveTimer: number,
     liveGoldenOt = false
   ): void {
-    if (room.mode === 'trophy_heist') {
+    if (room.mode === 'trophy_heist' || room.mode === 'brawl_ball') {
+      const isBall = room.mode === 'brawl_ball';
+      const icon = isBall ? '⚽' : '🏆';
       const redScore = room.teamScores.find((t) => t.teamId === 0)?.crowns ?? 0;
       const blueScore = room.teamScores.find((t) => t.teamId === 1)?.crowns ?? 0;
       const isGoldenOt = liveGoldenOt || Boolean(room.goldenOvertime);
-      const isFrenzy = room.phase === 'fighting' && !isGoldenOt && liveTimer <= 35.05;
+      const isFrenzy = room.phase === 'fighting' && !isGoldenOt && liveTimer <= (isBall ? 30.05 : 35.05);
       const secTotal = Math.max(0, Math.ceil(liveTimer));
       const mm = String(Math.floor(secTotal / 60)).padStart(2, '0');
       const ss = String(secTotal % 60).padStart(2, '0');
@@ -1124,17 +1308,21 @@ export class LobbyAndMatchUI {
         room.phase === 'podium_brawl'
           ? `📸 ${Math.max(1, Math.ceil(liveTimer))}s`
           : isGoldenOt
-            ? '⚡ 黄金加时!'
+            ? isBall
+              ? '⚡ 黄金金球!'
+              : '⚡ 黄金加时!'
             : room.phase === 'fighting'
               ? `${isFrenzy ? '🔥 ' : '⏱️ '}${mm}:${ss}`
-              : '🏆 金杯争夺战';
+              : isBall
+                ? '⚽ 猛兽电球赛'
+                : '🏆 金杯争夺战';
 
       const parts: string[] = [
         `
         <div class="trophy-score-strip">
-          <div class="trophy-team-box is-red">🔴 红队 <span class="trophy-score-num">${redScore}/${room.crownsToWin}</span> 🏆</div>
+          <div class="trophy-team-box is-red">🔴 红队 <span class="trophy-score-num">${redScore}/${room.crownsToWin}</span> ${icon}</div>
           <div class="trophy-timer-pill ${isGoldenOt ? 'is-golden-ot' : isFrenzy ? 'is-frenzy' : ''}">${centerText}</div>
-          <div class="trophy-team-box is-blue">🏆 <span class="trophy-score-num">${blueScore}/${room.crownsToWin}</span> 蓝队 🔵</div>
+          <div class="trophy-team-box is-blue">${icon} <span class="trophy-score-num">${blueScore}/${room.crownsToWin}</span> 蓝队 🔵</div>
         </div>
       `,
       ];
@@ -1215,7 +1403,8 @@ export class LobbyAndMatchUI {
     mapState?: MapDynamicSnapshot,
     liveMutator?: MutatorId,
     liveGoldenOt = false,
-    spectatorStatus?: { hits: number; goldenReady: boolean }
+    spectatorStatus?: { hits: number; goldenReady: boolean },
+    goalBannerText?: string
   ): void {
     if (room && (phase === 'fighting' || phase === 'podium_brawl')) {
       this.renderScoreboard(room, localPlayerId, phaseTimer, liveGoldenOt);
@@ -1224,6 +1413,7 @@ export class LobbyAndMatchUI {
     const activeMutId: MutatorId = liveMutator ?? room?.activeMutator ?? 'none';
     const activeMut = activeMutId !== 'none' ? MUTATOR_BY_ID[activeMutId] : null;
     const isTrophyHeist = room?.mode === 'trophy_heist';
+    const isBrawlBall = room?.mode === 'brawl_ball';
 
     const { bossNames } = this.getMatchPointBossInfo(room);
     let sub = '';
@@ -1238,7 +1428,10 @@ export class LobbyAndMatchUI {
 
     if (phase === 'round_intro') {
       const sec = Math.ceil(phaseTimer);
-      if (isTrophyHeist) {
+      if (isBrawlBall) {
+        sub = '⚽ 猛兽电球赛 · 飞踢重炮爆射 · 抱球 3.5 秒过载自爆！';
+        main = sec >= 1 ? String(Math.min(3, sec)) : '开球!';
+      } else if (isTrophyHeist) {
         sub = '🏆 红蓝抢杯对决 · 双人合力抬金杯飞快！';
         main = sec >= 1 ? String(Math.min(3, sec)) : '抢杯!';
       } else if (bossNames.length > 0) {
@@ -1252,6 +1445,22 @@ export class LobbyAndMatchUI {
       if (activeMut) {
         mutatorLine = `🎲 胡闹词条 ${activeMut.title} · ${activeMut.bannerDesc}`;
       }
+    } else if (isBrawlBall && phase === 'fighting' && goalBannerText) {
+      goldenOtMode = goalBannerText.includes('GOAL');
+      compact = true;
+      sub = '🎬 进球慢动作高光时刻！即将中圈复位开球';
+      main = goalBannerText;
+    } else if (isBrawlBall && phase === 'fighting' && phaseTimer > 148.2 && !liveGoldenOt) {
+      sub = '🔴 红队守左门 · 🔵 蓝队守右门 · 助跑飞踢触发超级重炮爆射！';
+      main = '⚽ 开球!';
+      if (activeMut) {
+        mutatorLine = `🎲 ${activeMut.title} · ${activeMut.shortDesc}`;
+      }
+    } else if (isBrawlBall && phase === 'fighting' && liveGoldenOt) {
+      goldenOtMode = true;
+      compact = true;
+      sub = '时间到平分！黄金金球决胜，谁先进下一球瞬间绝杀！';
+      main = '⚡ 黄金金球加时 · 突然死亡！';
     } else if (isTrophyHeist && phase === 'fighting' && phaseTimer > 148.2 && !liveGoldenOt) {
       sub = '把 🏆巨型金杯(+2分) / 🧧摸鱼福袋(+1分) 搬进自家打卡圈！';
       main = '抢杯!';
@@ -1263,7 +1472,7 @@ export class LobbyAndMatchUI {
       compact = true;
       sub = '双方平分！不设上限 · 哪队先再得任意分数立刻绝杀！';
       main = '⚡ 黄金加时 · 突然死亡！';
-    } else if (!isTrophyHeist && phase === 'fighting' && phaseTimer > 88.8) {
+    } else if (!isTrophyHeist && !isBrawlBall && phase === 'fighting' && phaseTimer > 88.8) {
       if (bossNames.length > 0) {
         bossAlert = true;
         sub = `🎯 围殴【${bossNames.join(' / ')}】！别让赛点大魔王拿冠！`;
@@ -1281,6 +1490,19 @@ export class LobbyAndMatchUI {
       sub = `⚠️ 深空反应堆奇点启动 · ${remain.toFixed(1)}s 后爆发强引力！`;
       main = '🌀 黑洞引力预警！快按住 [右键 / I] 抱紧四周铁链柱！';
     } else if (
+      phase === 'fighting' &&
+      mapState?.submarine &&
+      mapState.submarine.diveStage >= 1 &&
+      mapState.elapsed >= 22.0 &&
+      mapState.elapsed <= 26.2
+    ) {
+      blackHoleMode = true;
+      compact = true;
+      sub = isTrophyHeist
+        ? '中段甲板进水变浅水区，左右舰首舰尾打卡台保持干燥！'
+        : '海水正漫过主甲板！快沿两侧斜坡登上中央指挥塔并扒紧救命护栏！';
+      main = '🚨 声呐警报！核潜艇开始下潜！';
+    } else if (
       isTrophyHeist &&
       phase === 'fighting' &&
       !liveGoldenOt &&
@@ -1291,13 +1513,18 @@ export class LobbyAndMatchUI {
       compact = true;
       sub = '最后 35 秒狂暴冲刺！中央同时存在 2 座巨型金杯！';
       main = '🔥 加班狂暴冲刺！中央双金杯空降！';
-    } else if (!isTrophyHeist && phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
+    } else if (!isTrophyHeist && !isBrawlBall && phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
       overtimeMode = true;
       compact = true;
       sub = '最后 30 秒 · 炸弹咸鱼空投狂飙 · 机关全开加速决胜！';
       main = '🔥 加班狂暴时刻！';
+    } else if (isBrawlBall && phase === 'fighting' && !liveGoldenOt && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 26.2) {
+      overtimeMode = true;
+      compact = true;
+      sub = '最后 30 秒绝杀冲刺！平分将进入⚡黄金金球加时！';
+      main = '🔥 终场冲刺时刻！';
     } else if (phase === 'round_end' && room?.roundWinnerText) {
-      sub = isTrophyHeist ? '比赛结束' : '回合结算';
+      sub = isTrophyHeist || isBrawlBall ? '比赛结束' : '回合结算';
       main = room.roundWinnerText;
       compact = true;
     } else if (phase === 'podium_brawl') {
