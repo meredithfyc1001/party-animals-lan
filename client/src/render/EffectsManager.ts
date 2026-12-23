@@ -32,9 +32,34 @@ interface ComicBubble {
   tiltDeg: number;
   age: number;
   life: number;
+  isEmote: boolean;
+  lastScreenX: number;
+  lastScreenY: number;
 }
 
 const KEYCAP_COLORS = ['#FF5964', '#FFE066', '#4ECDC4', '#A06CD5', '#5BC0EB', '#FF9F1C', '#FFFFFF'];
+
+/** Only true combat highlights & scoring/KO moments get floating micro-bubbles (emotes handled separately) */
+const HIGHLIGHT_BUBBLE_KINDS = new Set<CombatEvent['kind']>([
+  'ko',
+  'crit',
+  'perfect_dodge',
+  'deflect',
+  'edge_stomp',
+  'ringout',
+  'freeze_death',
+  'shredder',
+  'black_hole_swallow',
+  'tomato_smash',
+  'explosion',
+  'back_throw',
+  'final_blow',
+  'trophy_score',
+  'goal_scored',
+  'own_goal',
+  'ball_super_shot',
+  'ball_overload',
+]);
 
 /**
  * Handles cartoon smoke puff clusters, colorful flying keyboard keycaps, jagged taser arcs,
@@ -81,7 +106,11 @@ export class EffectsManager {
   private directionalKick = new THREE.Vector3();
   private directionalVel = new THREE.Vector3();
   public hitstopTimer = 0;
-  private lowQuality = false;
+  private lowQuality = true;
+  private lastCamera: THREE.Camera | null = null;
+  private lastViewportW = window.innerWidth;
+  private lastViewportH = window.innerHeight;
+  private bubbleSideToggle = 1;
 
   constructor(
     private scene: THREE.Scene,
@@ -147,7 +176,7 @@ export class EffectsManager {
     if (evt.kind === 'emote') {
       this.spawnPuffs(pos, 4, this.puffMatGold, 0.65);
       if (evt.label) {
-        this.spawnBubble(pos, evt.label, 'bubble-emote', 1.9, 0.55);
+        this.spawnBubble(pos, evt.label, 'bubble-emote', 1.75, 1.52);
       }
       return;
     }
@@ -157,7 +186,7 @@ export class EffectsManager {
       this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
       this.shakeAmount = Math.min(0.85, this.shakeAmount + 0.45);
       if (evt.label) {
-        this.spawnBubble(pos, evt.label, 'bubble-ko', 0.95, 1.05);
+        this.spawnBubble(pos, evt.label, 'bubble-ko', 0.72, 1.55);
       }
       return;
     }
@@ -178,24 +207,18 @@ export class EffectsManager {
       this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
       this.shakeAmount = Math.min(0.85, this.shakeAmount + 0.42);
       if (evt.label) {
-        this.spawnBubble(pos, evt.label, evt.kind === 'own_goal' ? 'bubble-ko' : 'bubble-crit', 1.5, 1.0);
+        this.spawnBubble(pos, evt.label, evt.kind === 'own_goal' ? 'bubble-ko' : 'bubble-crit', 0.95, 1.55);
       }
       return;
     }
 
     if (evt.kind === 'trophy_coop') {
       this.spawnPuffs(pos, 10, this.puffMatGold, 1.25);
-      if (evt.label) {
-        this.spawnBubble(pos, evt.label, 'bubble-crit', 1.15, 0.85);
-      }
       return;
     }
 
     if (evt.kind === 'trophy_respawn') {
       this.spawnPuffs(pos, 12, this.puffMatGold, 1.4);
-      if (evt.label) {
-        this.spawnBubble(pos, evt.label, 'bubble-whiff', 1.1, 0.8);
-      }
       return;
     }
 
@@ -318,19 +341,6 @@ export class EffectsManager {
       this.directionalVel.x += (dx / len) * impulse * 18;
       this.directionalVel.y += (dy / len) * impulse * 12;
       this.directionalVel.z += (dz / len) * impulse * 14;
-    } else if (evt.kind === 'ball_super_shot') {
-      this.spawnShockwaveRing(pos, '#FF7B00', 3.4);
-      this.spawnPuffs(pos, 14, this.puffMatGold, 1.85);
-    } else if (evt.kind === 'ball_overload') {
-      this.spawnShockwaveRing(pos, '#FFE74C', 4.4);
-      this.spawnPuffs(pos, 18, this.puffMatGold, 1.95);
-      this.spawnPuffs(pos, 10, this.puffMatIce, 1.6);
-    } else if (evt.kind === 'ball_kick') {
-      this.spawnPuffs(pos, 7, this.puffMatIce, 1.15);
-    } else if (evt.kind === 'steam_blast' || evt.kind === 'steam_warning') {
-      this.spawnPuffs(pos, evt.kind === 'steam_blast' ? 16 : 6, this.puffMatWhite, evt.kind === 'steam_blast' ? 2.1 : 1.0);
-    } else if (evt.kind === 'submarine_alarm') {
-      this.spawnShockwaveRing(pos, '#38BDF8', 4.2);
     } else {
       this.directionalVel.y -= kickMag * 10;
     }
@@ -340,9 +350,9 @@ export class EffectsManager {
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.045);
     }
 
-    // 3D Comic Onomatopoeia Callout Bubble
-    if (evt.label) {
-      const styleClass =
+    // Lightweight 3D Highlight Callout Bubble (only true highlights; trivial swings/grabs/splashes stay clean!)
+    if (evt.label && HIGHLIGHT_BUBBLE_KINDS.has(evt.kind)) {
+      const isKoStyle =
         evt.kind === 'ko' ||
         evt.kind === 'ringout' ||
         evt.kind === 'explosion' ||
@@ -350,32 +360,10 @@ export class EffectsManager {
         evt.kind === 'freeze_death' ||
         evt.kind === 'tomato_smash' ||
         evt.kind === 'black_hole_swallow' ||
-        evt.kind === 'edge_stomp'
-          ? 'bubble-ko'
-          : evt.kind === 'crit' ||
-              evt.kind === 'dropkick' ||
-              evt.kind === 'heavy_punch' ||
-              evt.kind === 'back_throw' ||
-              evt.kind === 'deflect' ||
-              evt.kind === 'perfect_dodge' ||
-              evt.kind === 'boba_drink' ||
-              evt.kind === 'coffee_thaw' ||
-              evt.kind === 'spectator_bounty' ||
-              evt.kind === 'fish_slap' ||
-              evt.kind === 'keyboard_smash' ||
-              evt.kind === 'pan_clang' ||
-              evt.kind === 'americano_drink'
-            ? 'bubble-crit'
-            : evt.kind === 'whiff' ||
-                evt.kind === 'slip' ||
-                evt.kind === 'spectator_throw' ||
-                evt.kind === 'taser_zap' ||
-                evt.kind === 'electric_chain' ||
-                evt.kind === 'freeze_hit' ||
-                evt.kind === 'ice_shatter'
-              ? 'bubble-whiff'
-              : 'bubble-hit';
-      this.spawnBubble(pos, evt.label, styleClass);
+        evt.kind === 'edge_stomp' ||
+        evt.kind === 'ball_overload';
+      const styleClass = isKoStyle ? 'bubble-ko' : 'bubble-crit';
+      this.spawnBubble(pos, evt.label, styleClass, isKoStyle ? 0.65 : 0.55, 1.48);
     }
   }
 
@@ -582,34 +570,74 @@ export class EffectsManager {
     worldPos: THREE.Vector3,
     text: string,
     styleClass: string,
-    life = 0.85,
-    yOffset = 0.72
+    life = 0.55,
+    yOffset = 1.48
   ): void {
-    // Cap simultaneous on-screen comic bubbles to avoid visual clutter during multi-player brawls
-    const MAX_BUBBLES = 6;
-    while (this.bubbles.length >= MAX_BUBBLES) {
-      const oldest = this.bubbles.shift();
-      oldest?.el.remove();
-    }
-    const el = document.createElement('div');
     const isEmote = styleClass === 'bubble-emote';
+    this.bubbleSideToggle = -this.bubbleSideToggle;
+    const lateralX = isEmote ? 0 : this.bubbleSideToggle * (0.28 + Math.random() * 0.2);
+    const jitterZ = isEmote ? 0 : (Math.random() - 0.5) * 0.2;
+    const spawnPos = worldPos.clone().add(new THREE.Vector3(lateralX, yOffset, jitterZ));
+
+    // Project candidate screen position if camera is known, for anti-overlap checks
+    let candSX = -9999;
+    let candSY = -9999;
+    if (this.lastCamera) {
+      const p = spawnPos.clone().project(this.lastCamera);
+      candSX = (p.x * 0.5 + 0.5) * this.lastViewportW;
+      candSY = (-p.y * 0.5 + 0.5) * this.lastViewportH;
+    }
+
+    if (!isEmote) {
+      // Anti-stacking: replace any existing combat bubble within 1.2m world distance or 52px screen distance!
+      for (let i = this.bubbles.length - 1; i >= 0; i--) {
+        const b = this.bubbles[i];
+        if (b.isEmote) continue;
+        const tooCloseWorld = b.worldPos.distanceTo(spawnPos) < 1.2;
+        const tooCloseScreen =
+          candSX > -9000 &&
+          b.lastScreenX > -9000 &&
+          Math.hypot(b.lastScreenX - candSX, b.lastScreenY - candSY) < 52;
+        if (tooCloseWorld || tooCloseScreen) {
+          b.el.remove();
+          this.bubbles.splice(i, 1);
+        }
+      }
+
+      // Hard cap: max 3 simultaneous combat callout bubbles on screen at once!
+      const MAX_COMBAT_BUBBLES = 3;
+      let combatCount = this.bubbles.reduce((n, b) => n + (b.isEmote ? 0 : 1), 0);
+      while (combatCount >= MAX_COMBAT_BUBBLES) {
+        const oldestIdx = this.bubbles.findIndex((b) => !b.isEmote);
+        if (oldestIdx === -1) break;
+        this.bubbles[oldestIdx].el.remove();
+        this.bubbles.splice(oldestIdx, 1);
+        combatCount--;
+      }
+    }
+
+    const el = document.createElement('div');
     const longClass = !isEmote && text.length > 7 ? ' bubble-long' : '';
     el.className = `comic-bubble ${styleClass}${longClass}`;
     el.textContent = text;
     this.overlayContainer.appendChild(el);
-    const tiltDeg = isEmote ? (Math.random() - 0.5) * 6 : (Math.random() - 0.5) * 16;
-    const jitterX = isEmote ? 0 : (Math.random() - 0.5) * 0.55;
-    const jitterZ = isEmote ? 0 : (Math.random() - 0.5) * 0.45;
+    const tiltDeg = isEmote ? (Math.random() - 0.5) * 4 : (Math.random() - 0.5) * 8;
     this.bubbles.push({
       el,
-      worldPos: worldPos.clone().add(new THREE.Vector3(jitterX, yOffset, jitterZ)),
+      worldPos: spawnPos,
       tiltDeg,
       age: 0,
       life,
+      isEmote,
+      lastScreenX: candSX,
+      lastScreenY: candSY,
     });
   }
 
   update(dt: number, camera: THREE.Camera, viewportW: number, viewportH: number, rawDt = dt): void {
+    this.lastCamera = camera;
+    this.lastViewportW = viewportW;
+    this.lastViewportH = viewportH;
     // Hitstop timer ticks in real time so 45ms is always crisp 45ms!
     this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
     this.shakeAmount = Math.max(0, this.shakeAmount - rawDt * 2.5);
@@ -699,21 +727,23 @@ export class EffectsManager {
         continue;
       }
       const t = b.age / b.life;
-      const isEmote = b.el.classList.contains('bubble-emote');
-      b.worldPos.y += rawDt * (isEmote ? 0.42 : 1.15);
+      b.worldPos.y += rawDt * (b.isEmote ? 0.36 : 0.72);
       projected.copy(b.worldPos).project(camera);
       const sx = (projected.x * 0.5 + 0.5) * viewportW;
       const sy = (-projected.y * 0.5 + 0.5) * viewportH;
-      const pop = isEmote
+      b.lastScreenX = sx;
+      b.lastScreenY = sy;
+      const pop = b.isEmote
         ? t < 0.14
-          ? 0.35 + (t / 0.14) * 0.85
+          ? 0.55 + (t / 0.14) * 0.52
           : t < 0.24
-            ? 1.2 - ((t - 0.14) / 0.1) * 0.2
+            ? 1.07 - ((t - 0.14) / 0.1) * 0.07
             : 1.0
         : t < 0.16
-          ? 0.48 + (t / 0.16) * 0.78
-          : 1.26 - (t - 0.16) * 0.3;
-      const opacity = t > 0.76 ? Math.max(0, 1 - (t - 0.76) / 0.24) : 1;
+          ? 0.72 + (t / 0.16) * 0.33
+          : 1.05 - (t - 0.16) * 0.12;
+      const baseOpacity = b.isEmote ? 0.96 : 0.88;
+      const opacity = t > 0.68 ? Math.max(0, (1 - (t - 0.68) / 0.32) * baseOpacity) : baseOpacity;
 
       b.el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) rotate(${b.tiltDeg.toFixed(1)}deg) scale(${pop.toFixed(2)})`;
       b.el.style.opacity = opacity.toFixed(2);

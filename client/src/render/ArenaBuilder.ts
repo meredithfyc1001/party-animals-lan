@@ -20,17 +20,20 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
+  // Logical 2048 layout rasterized at lightweight 1024x1024 (bump 512x512)
   const size = 2048;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 1024;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const bSize = 1024;
   const bCanvas = document.createElement('canvas');
-  bCanvas.width = bSize;
-  bCanvas.height = bSize;
+  bCanvas.width = 512;
+  bCanvas.height = 512;
   const bCtx = bCanvas.getContext('2d')!;
+  bCtx.scale(0.5, 0.5);
   const bs = bSize / size;
 
   // 2K Warm Sunlit Stone-Brick & Inlaid Timber Checkerboard Arena
@@ -192,133 +195,177 @@ export interface ArenaSceneHandle {
  * Builds both the Main Dynamic-Theme Cliffside Arena and the Festive 3-Tier Podium Stage
  * so switching seamlessly between Last Stand rounds and Post-Match Podium Brawl is instant!
  */
-export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
+export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   const root = new THREE.Group();
-  const arenaGroup = new THREE.Group();
-  const brokenIceVisuals = new BrokenIceVisuals(maxAnisotropy);
-  const officeDeskVisuals = new OfficeDeskVisuals(maxAnisotropy);
-  const blackHoleVisuals = new BlackHoleVisuals(maxAnisotropy);
-  const submarineVisuals = new SubmarineVisuals(maxAnisotropy);
-  const stadiumVisuals = new StadiumVisuals(maxAnisotropy);
+  let arenaGroup: THREE.Group | null = null;
+  let brokenIceVisuals: BrokenIceVisuals | null = null;
+  let officeDeskVisuals: OfficeDeskVisuals | null = null;
+  let blackHoleVisuals: BlackHoleVisuals | null = null;
+  let submarineVisuals: SubmarineVisuals | null = null;
+  let stadiumVisuals: StadiumVisuals | null = null;
   const trophyGoalVisuals = new TrophyGoalVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
-  root.add(
-    arenaGroup,
-    brokenIceVisuals.group,
-    officeDeskVisuals.group,
-    blackHoleVisuals.group,
-    submarineVisuals.group,
-    stadiumVisuals.group,
-    trophyGoalVisuals.group,
-    podiumGroup
-  );
+  root.add(trophyGoalVisuals.group, podiumGroup);
 
-  const size = ARENA_HALF_SIZE * 2;
-  const { map: cliffsideTexture, bumpMap: cliffsideBump } = createCliffsideFloorTextures(maxAnisotropy);
+  let currentQualityMode: 'high' | 'low' = 'low';
 
-  // 1. Main cliffside deck top + layered island skirt (2K beveled stone/timber + bump!)
-  const topMat = new THREE.MeshStandardMaterial({
-    map: cliffsideTexture,
-    bumpMap: cliffsideBump,
-    bumpScale: 0.032,
-    roughness: 0.62,
-    metalness: 0.04,
-  });
-  const sideMat = new THREE.MeshStandardMaterial({
-    color: '#D89E72',
-    roughness: 0.85,
-  });
-  const bottomMat = new THREE.MeshStandardMaterial({
-    color: '#A7724E',
-    roughness: 0.9,
-  });
+  const ensureCliffsideArena = (): THREE.Group => {
+    if (arenaGroup) return arenaGroup;
+    arenaGroup = new THREE.Group();
+    const size = ARENA_HALF_SIZE * 2;
+    const { map: cliffsideTexture, bumpMap: cliffsideBump } = createCliffsideFloorTextures(maxAnisotropy);
 
-  const deckGeo = new THREE.BoxGeometry(size, ARENA_THICKNESS, size);
-  const deckMesh = new THREE.Mesh(deckGeo, [
-    sideMat,
-    sideMat,
-    topMat,
-    bottomMat,
-    sideMat,
-    sideMat,
-  ]);
-  deckMesh.position.set(0, ARENA_TOP_Y - ARENA_THICKNESS / 2, 0);
-  deckMesh.receiveShadow = true;
-  deckMesh.castShadow = true;
-  arenaGroup.add(deckMesh);
-
-  const underRockGeo = new THREE.ConeGeometry(ARENA_HALF_SIZE * 1.15, 5.5, 4);
-  const underRockMat = new THREE.MeshStandardMaterial({
-    color: '#B57F59',
-    roughness: 0.92,
-    flatShading: true,
-  });
-  const underRock = new THREE.Mesh(underRockGeo, underRockMat);
-  underRock.rotation.x = Math.PI;
-  underRock.rotation.y = Math.PI / 4;
-  underRock.position.set(0, -ARENA_THICKNESS - 2.7, 0);
-  arenaGroup.add(underRock);
-
-  // Grab-able rounded cliff rim bumper lip
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: '#FFCE5C',
-    roughness: 0.55,
-  });
-  const rimRadius = 0.14;
-  const edgeGeos: [number, number, number, number, number, number][] = [
-    [0, -0.05, ARENA_HALF_SIZE, 0, 0, Math.PI / 2],
-    [0, -0.05, -ARENA_HALF_SIZE, 0, 0, Math.PI / 2],
-    [ARENA_HALF_SIZE, -0.05, 0, Math.PI / 2, 0, 0],
-    [-ARENA_HALF_SIZE, -0.05, 0, Math.PI / 2, 0, 0],
-  ];
-  const barGeo = new THREE.CylinderGeometry(rimRadius, rimRadius, size, 12);
-  for (const [x, y, z, rx, ry, rz] of edgeGeos) {
-    const bar = new THREE.Mesh(barGeo, rimMat);
-    bar.position.set(x, y, z);
-    bar.rotation.set(rx, ry, rz);
-    bar.receiveShadow = true;
-    bar.castShadow = true;
-    arenaGroup.add(bar);
-  }
-
-  // 2. Four corner bumper bollards (matching server physics cylinder colliders!)
-  const cornerOffset = ARENA_HALF_SIZE - 0.85;
-  const bollardColors = ['#FF6B6B', '#4ECDC4', '#FFD166', '#9B89F5'];
-  const corners: [number, number][] = [
-    [-cornerOffset, -cornerOffset],
-    [cornerOffset, -cornerOffset],
-    [-cornerOffset, cornerOffset],
-    [cornerOffset, cornerOffset],
-  ];
-  const whiteBandMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.45 });
-
-  corners.forEach(([cx, cz], idx) => {
-    const postGroup = new THREE.Group();
-    postGroup.position.set(cx, ARENA_TOP_Y, cz);
-
-    const colMat = new THREE.MeshStandardMaterial({
-      color: bollardColors[idx],
-      roughness: 0.45,
+    // 1. Main cliffside deck top + layered island skirt (1K beveled stone/timber + bump!)
+    const topMat = new THREE.MeshStandardMaterial({
+      map: cliffsideTexture,
+      bumpMap: cliffsideBump,
+      bumpScale: 0.032,
+      roughness: 0.62,
+      metalness: 0.04,
     });
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.38, 0.78, 20), colMat);
-    cyl.position.y = 0.39;
-    cyl.castShadow = true;
-    cyl.receiveShadow = true;
-    postGroup.add(cyl);
+    const sideMat = new THREE.MeshStandardMaterial({
+      color: '#D89E72',
+      roughness: 0.85,
+    });
+    const bottomMat = new THREE.MeshStandardMaterial({
+      color: '#A7724E',
+      roughness: 0.9,
+    });
 
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.35, 18, 12), colMat);
-    cap.scale.set(1, 0.45, 1);
-    cap.position.y = 0.78;
-    cap.castShadow = true;
-    postGroup.add(cap);
+    const deckGeo = new THREE.BoxGeometry(size, ARENA_THICKNESS, size);
+    const deckMesh = new THREE.Mesh(deckGeo, [
+      sideMat,
+      sideMat,
+      topMat,
+      bottomMat,
+      sideMat,
+      sideMat,
+    ]);
+    deckMesh.position.set(0, ARENA_TOP_Y - ARENA_THICKNESS / 2, 0);
+    deckMesh.receiveShadow = true;
+    deckMesh.castShadow = true;
+    arenaGroup.add(deckMesh);
 
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.365, 0.365, 0.14, 20), whiteBandMat);
-    stripe.position.y = 0.5;
-    postGroup.add(stripe);
+    const underRockGeo = new THREE.ConeGeometry(ARENA_HALF_SIZE * 1.15, 5.5, 4);
+    const underRockMat = new THREE.MeshStandardMaterial({
+      color: '#B57F59',
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const underRock = new THREE.Mesh(underRockGeo, underRockMat);
+    underRock.rotation.x = Math.PI;
+    underRock.rotation.y = Math.PI / 4;
+    underRock.position.set(0, -ARENA_THICKNESS - 2.7, 0);
+    arenaGroup.add(underRock);
 
-    arenaGroup.add(postGroup);
-  });
+    // Grab-able rounded cliff rim bumper lip
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: '#FFCE5C',
+      roughness: 0.55,
+    });
+    const rimRadius = 0.14;
+    const edgeGeos: [number, number, number, number, number, number][] = [
+      [0, -0.05, ARENA_HALF_SIZE, 0, 0, Math.PI / 2],
+      [0, -0.05, -ARENA_HALF_SIZE, 0, 0, Math.PI / 2],
+      [ARENA_HALF_SIZE, -0.05, 0, Math.PI / 2, 0, 0],
+      [-ARENA_HALF_SIZE, -0.05, 0, Math.PI / 2, 0, 0],
+    ];
+    const barGeo = new THREE.CylinderGeometry(rimRadius, rimRadius, size, 12);
+    for (const [x, y, z, rx, ry, rz] of edgeGeos) {
+      const bar = new THREE.Mesh(barGeo, rimMat);
+      bar.position.set(x, y, z);
+      bar.rotation.set(rx, ry, rz);
+      bar.receiveShadow = true;
+      bar.castShadow = true;
+      arenaGroup.add(bar);
+    }
+
+    // 2. Four corner bumper bollards (matching server physics cylinder colliders!)
+    const cornerOffset = ARENA_HALF_SIZE - 0.85;
+    const bollardColors = ['#FF6B6B', '#4ECDC4', '#FFD166', '#9B89F5'];
+    const corners: [number, number][] = [
+      [-cornerOffset, -cornerOffset],
+      [cornerOffset, -cornerOffset],
+      [-cornerOffset, cornerOffset],
+      [cornerOffset, cornerOffset],
+    ];
+    const whiteBandMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.45 });
+
+    corners.forEach(([cx, cz], idx) => {
+      const postGroup = new THREE.Group();
+      postGroup.position.set(cx, ARENA_TOP_Y, cz);
+
+      const colMat = new THREE.MeshStandardMaterial({
+        color: bollardColors[idx],
+        roughness: 0.45,
+      });
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.38, 0.78, 20), colMat);
+      cyl.position.y = 0.39;
+      cyl.castShadow = true;
+      cyl.receiveShadow = true;
+      postGroup.add(cyl);
+
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.35, 18, 12), colMat);
+      cap.scale.set(1, 0.45, 1);
+      cap.position.y = 0.78;
+      cap.castShadow = true;
+      postGroup.add(cap);
+
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.365, 0.365, 0.14, 20), whiteBandMat);
+      stripe.position.y = 0.5;
+      postGroup.add(stripe);
+
+      arenaGroup!.add(postGroup);
+    });
+
+    root.add(arenaGroup);
+    return arenaGroup;
+  };
+
+  const ensureBrokenIce = (): BrokenIceVisuals => {
+    if (!brokenIceVisuals) {
+      brokenIceVisuals = new BrokenIceVisuals(maxAnisotropy);
+      brokenIceVisuals.setQualityMode(currentQualityMode);
+      root.add(brokenIceVisuals.group);
+    }
+    return brokenIceVisuals;
+  };
+
+  const ensureOfficeDesk = (): OfficeDeskVisuals => {
+    if (!officeDeskVisuals) {
+      officeDeskVisuals = new OfficeDeskVisuals(maxAnisotropy);
+      officeDeskVisuals.setQualityMode(currentQualityMode);
+      root.add(officeDeskVisuals.group);
+    }
+    return officeDeskVisuals;
+  };
+
+  const ensureBlackHole = (): BlackHoleVisuals => {
+    if (!blackHoleVisuals) {
+      blackHoleVisuals = new BlackHoleVisuals(maxAnisotropy);
+      blackHoleVisuals.setQualityMode(currentQualityMode);
+      root.add(blackHoleVisuals.group);
+    }
+    return blackHoleVisuals;
+  };
+
+  const ensureSubmarine = (): SubmarineVisuals => {
+    if (!submarineVisuals) {
+      submarineVisuals = new SubmarineVisuals(maxAnisotropy);
+      submarineVisuals.setQualityMode(currentQualityMode);
+      root.add(submarineVisuals.group);
+    }
+    return submarineVisuals;
+  };
+
+  const ensureStadium = (): StadiumVisuals => {
+    if (!stadiumVisuals) {
+      stadiumVisuals = new StadiumVisuals(maxAnisotropy);
+      root.add(stadiumVisuals.group);
+    }
+    return stadiumVisuals;
+  };
 
   // 3. Festive 3-Tier Podium Stage (matching Rapier3D PODIUM_STAGE & PODIUM_BLOCKS!)
   const stageW = PODIUM_STAGE_HALF_X * 2;
@@ -481,19 +528,31 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
     clouds.push(cg);
   }
 
-  let activeMap: MapId = 'cliffside';
+  let activeMap: MapId | null = null;
   let currentStageMode: 'arena' | 'podium' | 'stadium' = 'arena';
 
   const applyVisibility = () => {
     const isArena = currentStageMode === 'arena';
     const isStadium = currentStageMode === 'stadium';
     podiumGroup.visible = currentStageMode === 'podium';
-    stadiumVisuals.group.visible = isStadium;
-    arenaGroup.visible = isArena && activeMap === 'cliffside';
-    brokenIceVisuals.group.visible = isArena && activeMap === 'broken_ice';
-    officeDeskVisuals.group.visible = isArena && activeMap === 'office_desk';
-    blackHoleVisuals.group.visible = isArena && activeMap === 'black_hole';
-    submarineVisuals.group.visible = isArena && activeMap === 'submarine';
+
+    if (isStadium) {
+      ensureStadium();
+    } else if (isArena && activeMap) {
+      if (activeMap === 'cliffside') ensureCliffsideArena();
+      else if (activeMap === 'broken_ice') ensureBrokenIce();
+      else if (activeMap === 'office_desk') ensureOfficeDesk();
+      else if (activeMap === 'black_hole') ensureBlackHole();
+      else if (activeMap === 'submarine') ensureSubmarine();
+    }
+
+    if (stadiumVisuals) stadiumVisuals.group.visible = isStadium;
+    if (arenaGroup) arenaGroup.visible = isArena && activeMap === 'cliffside';
+    if (brokenIceVisuals) brokenIceVisuals.group.visible = isArena && activeMap === 'broken_ice';
+    if (officeDeskVisuals) officeDeskVisuals.group.visible = isArena && activeMap === 'office_desk';
+    if (blackHoleVisuals) blackHoleVisuals.group.visible = isArena && activeMap === 'black_hole';
+    if (submarineVisuals) submarineVisuals.group.visible = isArena && activeMap === 'submarine';
+
     sea.visible = currentStageMode === 'podium' || (isArena && activeMap === 'cliffside');
     const showClouds = !isArena || activeMap !== 'black_hole';
     for (const cg of clouds) {
@@ -515,15 +574,17 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
       applyVisibility();
     },
     setStageMode(mode: 'arena' | 'podium' | 'stadium') {
+      if (mode === currentStageMode) return;
       currentStageMode = mode;
       applyVisibility();
     },
     setQualityMode(mode: 'high' | 'low') {
+      currentQualityMode = mode;
       const low = mode === 'low';
-      brokenIceVisuals.setQualityMode(mode);
-      officeDeskVisuals.setQualityMode(mode);
-      blackHoleVisuals.setQualityMode(mode);
-      submarineVisuals.setQualityMode(mode);
+      brokenIceVisuals?.setQualityMode(mode);
+      officeDeskVisuals?.setQualityMode(mode);
+      blackHoleVisuals?.setQualityMode(mode);
+      submarineVisuals?.setQualityMode(mode);
       confetti.forEach((cm, idx) => {
         cm.visible = !low || idx % 3 === 0;
       });
@@ -540,17 +601,17 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
       }
       if (currentStageMode === 'arena') {
         if (activeMap === 'broken_ice') {
-          brokenIceVisuals.update(mapState?.brokenIce, time, dt);
+          brokenIceVisuals?.update(mapState?.brokenIce, time, dt);
         } else if (activeMap === 'office_desk') {
-          officeDeskVisuals.update(mapState?.officeDesk, time, dt);
+          officeDeskVisuals?.update(mapState?.officeDesk, time, dt);
         } else if (activeMap === 'black_hole') {
-          blackHoleVisuals.update(mapState?.blackHole, time, dt);
+          blackHoleVisuals?.update(mapState?.blackHole, time, dt);
         } else if (activeMap === 'submarine') {
-          submarineVisuals.update(mapState?.submarine, time, dt);
+          submarineVisuals?.update(mapState?.submarine, time, dt);
         }
         trophyGoalVisuals.update(trophyGoalZones, time, highlightTeamId);
       } else if (currentStageMode === 'stadium') {
-        stadiumVisuals.update(time);
+        stadiumVisuals?.update(time);
         trophyGoalVisuals.update(undefined, time, null);
       } else {
         trophyGoalVisuals.update(undefined, time, null);

@@ -33,19 +33,22 @@ function createIceTextures(
   seed: number,
   maxAnisotropy: number
 ): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  // Logical 2048 layout rasterized at lightweight 1024x1024 (bump 512x512)
   const size = 2048;
   const rng = makeRng(seed * 97 + 13);
 
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 1024;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const bumpSize = 1024;
   const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = bumpSize;
-  bumpCanvas.height = bumpSize;
+  bumpCanvas.width = 512;
+  bumpCanvas.height = 512;
   const bCtx = bumpCanvas.getContext('2d')!;
+  bCtx.scale(0.5, 0.5);
   const bScale = bumpSize / size;
 
   // Base glacial radial gradient
@@ -322,15 +325,15 @@ export class BrokenIceVisuals {
   constructor(maxAnisotropy = 8) {
     this.group.visible = false;
 
-    // Create 3 distinct 2048x2048 glacial texture pairs (fast startup + rich variation across 5 floes)
-    for (let i = 0; i < 3; i++) {
+    // Create 2 distinct 1024x1024 glacial texture pairs (lightweight VRAM + rich variation across 5 floes)
+    for (let i = 0; i < 2; i++) {
       this.sharedTexturePairs.push(createIceTextures(i + 1, maxAnisotropy));
     }
     this.oceanWaveBump = createOceanWaveBumpTexture(maxAnisotropy);
     this.foamTex = createFoamBorderTexture(maxAnisotropy);
 
-    // 1. Arctic Freezing Ocean surface right at ICE_WATER_Y (-0.65) with PBR wave specular!
-    const oceanGeo = new THREE.PlaneGeometry(240, 240, 32, 32);
+    // 1. Arctic Freezing Ocean surface right at ICE_WATER_Y (-0.65) with lightweight bump ripples!
+    const oceanGeo = new THREE.PlaneGeometry(240, 240, 8, 8);
     this.oceanMat = new THREE.MeshPhysicalMaterial({
       color: '#177BB8',
       emissive: '#0B3E66',

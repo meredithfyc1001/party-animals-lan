@@ -29,19 +29,24 @@ function createSubmarineDeckTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
+  // Logical 2048x1024 layout rendered cleanly at lightweight 1024x512 (bump 512x256)
   const w = 2048;
   const h = 1024;
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = 1024;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
+  const bw = 1024;
+  const bh = 512;
   const b = document.createElement('canvas');
-  b.width = 1024;
-  b.height = 512;
+  b.width = 512;
+  b.height = 256;
   const bCtx = b.getContext('2d')!;
-  const sx = b.width / w;
-  const sy = b.height / h;
+  bCtx.scale(0.5, 0.5);
+  const sx = bw / w;
+  const sy = bh / h;
 
   // Base tactical matte charcoal-navy anti-slip submarine steel
   const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -52,7 +57,7 @@ function createSubmarineDeckTextures(maxAnisotropy: number): {
   ctx.fillRect(0, 0, w, h);
 
   bCtx.fillStyle = '#707070';
-  bCtx.fillRect(0, 0, b.width, b.height);
+  bCtx.fillRect(0, 0, bw, bh);
 
   // Welded steel hull plates + corner rivets
   const cols = 16;
@@ -170,7 +175,8 @@ export class SubmarineVisuals {
   private seaPosAttr: THREE.BufferAttribute;
   private seaBaseZ: Float32Array;
   private wakeFoamMeshes: THREE.Mesh[] = [];
-  private lowQuality = false;
+  private lowQuality = true;
+  private waveUpdateAccum = 0;
 
   constructor(maxAnisotropy = 8) {
     this.group.visible = false;
@@ -236,24 +242,27 @@ export class SubmarineVisuals {
     this.hullGroup.add(mainDeck);
 
     // Streamlined submarine rounded lower hull & rounded bow/stern nose cones!
+    // Calibrated so the highest point of every lower-hull mesh stays strictly below y <= -0.10 (never clips y = 0 deck!)
     const hullCyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(SUBMARINE_HALF_Z * 1.03, SUBMARINE_HALF_Z * 1.03, deckW * 0.96, 28),
+      new THREE.CylinderGeometry(SUBMARINE_HALF_Z, SUBMARINE_HALF_Z, deckW * 0.94, 24),
       hullMat
     );
     hullCyl.rotation.z = Math.PI / 2;
-    hullCyl.scale.set(0.42, 1.0, 1.02);
-    hullCyl.position.set(0, -1.55, 0);
+    // After rotation.z = PI/2, local X maps to world Y: worldYRadius = 5.75 * 0.32 = 1.84m -> top = -1.94 + 1.84 = -0.10m
+    hullCyl.scale.set(0.32, 1.0, 1.01);
+    hullCyl.position.set(0, -1.94, 0);
     this.hullGroup.add(hullCyl);
 
     for (const side of [-1, 1]) {
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(SUBMARINE_HALF_Z * 0.98, 22, 16), hullMat);
-      nose.scale.set(0.58, 0.36, 1.0);
-      nose.position.set(side * (SUBMARINE_HALF_X - 0.2), -1.15, 0);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(SUBMARINE_HALF_Z * 0.98, 20, 14), hullMat);
+      // worldYRadius = 5.635 * 0.30 = 1.6905m -> top = -1.80 + 1.6905 = -0.1095m (strictly below deck!)
+      nose.scale.set(0.52, 0.3, 1.01);
+      nose.position.set(side * (SUBMARINE_HALF_X - 0.15), -1.8, 0);
       this.hullGroup.add(nose);
 
-      // Hydroplane side diving fins near bow/stern
+      // Hydroplane side diving fins near bow/stern (strictly underwater/below deck)
       const fin = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 2.2), hullMat);
-      fin.position.set(side * 8.6, -0.75, SUBMARINE_HALF_Z + 0.85);
+      fin.position.set(side * 8.6, -0.95, SUBMARINE_HALF_Z + 0.85);
       fin.rotation.y = side * 0.18;
       const fin2 = fin.clone();
       fin2.position.z = -(SUBMARINE_HALF_Z + 0.85);
@@ -261,25 +270,40 @@ export class SubmarineVisuals {
       this.hullGroup.add(fin, fin2);
     }
 
-    // Grab-able yellow perimeter rim bars around the main hull edge
-    const rimGeoX = new THREE.CylinderGeometry(0.11, 0.11, deckW, 10);
+    // Grab-able yellow perimeter rim bars flush with each deck section (never protruding above surface!)
+    const rimRadius = 0.09;
+    const midDeckRimLen = SUBMARINE_BOW_PLATFORM_X * 2;
+    const endW = SUBMARINE_HALF_X - SUBMARINE_BOW_PLATFORM_X;
+    const endCenterX = SUBMARINE_BOW_PLATFORM_X + endW * 0.5;
+
+    const rimGeoX = new THREE.CylinderGeometry(rimRadius, rimRadius, midDeckRimLen, 10);
+    const endRimGeoX = new THREE.CylinderGeometry(rimRadius, rimRadius, endW, 10);
     for (const sz of [-SUBMARINE_HALF_Z, SUBMARINE_HALF_Z]) {
-      const bar = new THREE.Mesh(rimGeoX, railYellowMat);
-      bar.rotation.z = Math.PI / 2;
-      bar.position.set(0, -0.04, sz);
-      this.hullGroup.add(bar);
+      const midBar = new THREE.Mesh(rimGeoX, railYellowMat);
+      midBar.rotation.z = Math.PI / 2;
+      midBar.position.set(0, -rimRadius, sz);
+      this.hullGroup.add(midBar);
+
+      for (const side of [-1, 1]) {
+        const endBar = new THREE.Mesh(endRimGeoX, railYellowMat);
+        endBar.rotation.z = Math.PI / 2;
+        endBar.position.set(side * endCenterX, SUBMARINE_BOW_PLATFORM_Y - rimRadius, sz);
+        this.hullGroup.add(endBar);
+      }
     }
-    const rimGeoZ = new THREE.CylinderGeometry(0.11, 0.11, deckD, 10);
+    const rimGeoZ = new THREE.CylinderGeometry(rimRadius, rimRadius, deckD, 10);
     for (const sx of [-SUBMARINE_HALF_X, SUBMARINE_HALF_X]) {
       const bar = new THREE.Mesh(rimGeoZ, railYellowMat);
       bar.rotation.x = Math.PI / 2;
-      bar.position.set(sx, SUBMARINE_BOW_PLATFORM_Y - 0.04, 0);
+      bar.position.set(sx, SUBMARINE_BOW_PLATFORM_Y - rimRadius, 0);
       this.hullGroup.add(bar);
     }
 
-    // 2. Raised Fore & Aft Wave-Guard Platforms (+0.55m for |x| in [7.8, 11.25]) + ramps
-    const endW = SUBMARINE_HALF_X - SUBMARINE_BOW_PLATFORM_X;
-    const endCenterX = SUBMARINE_BOW_PLATFORM_X + endW * 0.5;
+    // 2. Raised Fore & Aft Wave-Guard Platforms (+0.55m for |x| in [7.8, 11.25]) + 1:1 aligned transition ramps
+    const bowRampRun = 1.05;
+    const bowRampLen = Math.hypot(bowRampRun, SUBMARINE_BOW_PLATFORM_Y);
+    const bowRampAngle = Math.atan2(SUBMARINE_BOW_PLATFORM_Y, bowRampRun);
+    const bowRampThick = 0.24;
     for (const side of [-1, 1]) {
       const plat = new THREE.Mesh(
         new THREE.BoxGeometry(endW, SUBMARINE_BOW_PLATFORM_Y, deckD),
@@ -290,16 +314,13 @@ export class SubmarineVisuals {
       plat.castShadow = true;
       this.hullGroup.add(plat);
 
-      const bowRampRun = 1.05;
-      const bowRampLen = Math.hypot(bowRampRun, SUBMARINE_BOW_PLATFORM_Y);
-      const bowRampAngle = Math.atan2(SUBMARINE_BOW_PLATFORM_Y, bowRampRun);
       const bRamp = new THREE.Mesh(
-        new THREE.BoxGeometry(bowRampLen, 0.22, deckD - 0.2),
+        new THREE.BoxGeometry(bowRampLen, bowRampThick, (SUBMARINE_HALF_Z - 0.08) * 2),
         rampMat
       );
       bRamp.position.set(
-        side * (SUBMARINE_BOW_PLATFORM_X - bowRampRun * 0.5),
-        SUBMARINE_BOW_PLATFORM_Y * 0.5 - 0.09,
+        side * (SUBMARINE_BOW_PLATFORM_X - bowRampRun * 0.5 + bowRampThick * 0.5 * Math.sin(bowRampAngle)),
+        SUBMARINE_BOW_PLATFORM_Y * 0.5 - bowRampThick * 0.5 * Math.cos(bowRampAngle),
         0
       );
       bRamp.rotation.z = side * bowRampAngle;
@@ -334,34 +355,35 @@ export class SubmarineVisuals {
       }
     }
 
-    // Dual Side Ramps with bright grip treads!
+    // Dual Side Ramps with bright grip treads (exact 1:1 alignment with Rapier ramp colliders!)
     const rampRun = SUBMARINE_RAMP_OUTER_X - SUBMARINE_TOWER_HALF_X;
     const rampLen = Math.hypot(rampRun, SUBMARINE_TOWER_HEIGHT);
     const rampAngle = Math.atan2(SUBMARINE_TOWER_HEIGHT, rampRun);
+    const rampThick = 0.32;
     for (const side of [-1, 1]) {
       const rampGroup = new THREE.Group();
       rampGroup.position.set(
-        side * (SUBMARINE_TOWER_HALF_X + rampRun * 0.5),
-        SUBMARINE_TOWER_HEIGHT * 0.5 - 0.16,
+        side * (SUBMARINE_TOWER_HALF_X + rampRun * 0.5 - rampThick * 0.5 * Math.sin(rampAngle)),
+        SUBMARINE_TOWER_HEIGHT * 0.5 - rampThick * 0.5 * Math.cos(rampAngle),
         0
       );
       rampGroup.rotation.z = -side * rampAngle;
 
       const rampMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(rampLen + 0.16, 0.32, SUBMARINE_RAMP_HALF_Z * 2),
+        new THREE.BoxGeometry(rampLen, rampThick, SUBMARINE_RAMP_HALF_Z * 2),
         rampMat
       );
       rampMesh.receiveShadow = true;
       rampMesh.castShadow = true;
       rampGroup.add(rampMesh);
 
-      // Yellow safety tread stripes on the ramp so players spot the climb path immediately!
+      // Flush yellow safety tread stripes on the ramp so players spot the climb path immediately!
       for (let t = -3; t <= 3; t++) {
         const tread = new THREE.Mesh(
-          new THREE.BoxGeometry(0.11, 0.04, SUBMARINE_RAMP_HALF_Z * 1.85),
+          new THREE.BoxGeometry(0.11, 0.014, SUBMARINE_RAMP_HALF_Z * 1.85),
           railYellowMat
         );
-        tread.position.set(t * 0.42, 0.17, 0);
+        tread.position.set(t * 0.42, rampThick * 0.5 + 0.007, 0);
         rampGroup.add(tread);
       }
       this.hullGroup.add(rampGroup);
@@ -482,7 +504,8 @@ export class SubmarineVisuals {
     }
 
     // 7. Animated Deep-Sea Ocean Surface + Cruising Bow/Stern Foam Wake!
-    const seaGeo = new THREE.PlaneGeometry(160, 160, 40, 40);
+    // Lightweight 18x18 grid (361 verts vs 1,681) with frame-rate-friendly wave updates
+    const seaGeo = new THREE.PlaneGeometry(160, 160, 18, 18);
     this.seaPosAttr = seaGeo.attributes.position as THREE.BufferAttribute;
     this.seaBaseZ = new Float32Array(this.seaPosAttr.count);
     for (let i = 0; i < this.seaPosAttr.count; i++) {
@@ -583,14 +606,16 @@ export class SubmarineVisuals {
       }
     }
 
-    // Animate deep-sea waves
+    // Animate deep-sea waves (throttled to ~15Hz on a lightweight 18x18 grid for smooth FPS!)
     this.seaMesh.position.y = waterY;
-    if (!this.lowQuality) {
+    this.waveUpdateAccum += _dt;
+    if (this.waveUpdateAccum >= 0.066) {
+      this.waveUpdateAccum = 0;
       const count = this.seaPosAttr.count;
       for (let i = 0; i < count; i++) {
         const px = this.seaPosAttr.getX(i);
         const py = this.seaPosAttr.getY(i);
-        const wave = Math.sin(px * 0.16 + time * 2.1) * 0.14 + Math.cos(py * 0.18 - time * 1.6) * 0.1;
+        const wave = Math.sin(px * 0.16 + time * 2.0) * 0.13 + Math.cos(py * 0.18 - time * 1.5) * 0.09;
         this.seaPosAttr.setZ(i, this.seaBaseZ[i] + wave);
       }
       this.seaPosAttr.needsUpdate = true;

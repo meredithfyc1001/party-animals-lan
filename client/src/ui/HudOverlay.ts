@@ -94,7 +94,6 @@ const PURE_KB_BAR: [string, string][] = [
 export class HudOverlay {
   private netStatusEl = document.getElementById('net-status')!;
   private perfPillEl = document.getElementById('perf-pill')!;
-  private btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
   private btnScheme = document.getElementById('btn-scheme') as HTMLButtonElement;
   private btnBgm = document.getElementById('btn-bgm') as HTMLButtonElement;
   private btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
@@ -140,8 +139,6 @@ export class HudOverlay {
   constructor(callbacks: {
     initialMuted?: boolean;
     initialBgmMuted?: boolean;
-    initialQuality?: 'high' | 'low';
-    onToggleQuality: () => 'high' | 'low';
     onToggleScheme: () => ControlScheme;
     onToggleBgmMute: () => boolean;
     onToggleMute: () => boolean;
@@ -174,14 +171,8 @@ export class HudOverlay {
     this.worldOverlay.appendChild(this.goalGuideEl);
 
     this.renderGuide('mouse-keyboard');
-    this.renderQualityState(callbacks.initialQuality ?? 'high');
     this.renderBgmState(Boolean(callbacks.initialBgmMuted));
     this.renderMuteState(Boolean(callbacks.initialMuted));
-
-    this.btnQuality.addEventListener('click', () => {
-      const next = callbacks.onToggleQuality();
-      this.renderQualityState(next);
-    });
 
     this.btnScheme.addEventListener('click', () => {
       const next = callbacks.onToggleScheme();
@@ -241,12 +232,6 @@ export class HudOverlay {
     } else {
       this.btnHelp.textContent = '⌨️ 键位栏 [H]';
     }
-  }
-
-  private renderQualityState(mode: 'high' | 'low'): void {
-    const isLow = mode === 'low';
-    this.btnQuality.textContent = isLow ? '⚡ 画质: 流畅' : '✨ 画质: 高清';
-    this.btnQuality.classList.toggle('is-low-quality', isLow);
   }
 
   private renderBgmState(bgmMuted: boolean): void {
@@ -937,7 +922,7 @@ export class HudOverlay {
 
   private createTag(name: string, isSelf: boolean): TagElements {
     const root = document.createElement('div');
-    root.className = 'char-tag';
+    root.className = isSelf ? 'char-tag is-self' : 'char-tag is-other';
 
     const bossBadge = document.createElement('div');
     bossBadge.className = 'char-boss-badge';

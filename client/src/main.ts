@@ -1,9 +1,5 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {
   ARENA_HALF_SIZE,
@@ -34,7 +30,7 @@ import { NetClient } from './net/NetClient';
 import { HudOverlay } from './ui/HudOverlay';
 import { LobbyAndMatchUI } from './ui/LobbyAndMatchUI';
 
-const STORAGE_QUALITY_KEY = 'party_animals_quality';
+const MAX_RENDER_DPR = 1.25;
 
 async function startClient(): Promise<void> {
   // Initialize Rapier WASM module upfront per GDD architecture contract
@@ -43,30 +39,22 @@ async function startClient(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const worldOverlay = document.getElementById('world-overlay') as HTMLElement;
 
-  let qualityMode: 'high' | 'low' = 'high';
-  try {
-    if (localStorage.getItem(STORAGE_QUALITY_KEY) === 'low') {
-      qualityMode = 'low';
-    }
-  } catch {
-    qualityMode = 'high';
-  }
-
-  // 1. Three.js Renderer (preserveDrawingBuffer: true enables crisp Polaroid photo capture!)
+  // 1. Lightweight Single-Pass Three.js Renderer (preserveDrawingBuffer: false avoids per-frame GPU copy;
+  // Polaroid photo captures synchronously immediately after renderer.render() in the same frame!)
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: false,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_DPR));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
 
-  const maxAnisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const maxAnisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   setPlushTextureAnisotropy(maxAnisotropy);
 
   const scene = new THREE.Scene();
@@ -99,7 +87,7 @@ async function startClient(): Promise<void> {
   const sunLight = new THREE.DirectionalLight('#FFF3DA', 1.48);
   sunLight.position.set(14, 24, 15);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 72;
   const shadowExtent = 20;
@@ -107,41 +95,15 @@ async function startClient(): Promise<void> {
   sunLight.shadow.camera.right = shadowExtent;
   sunLight.shadow.camera.top = shadowExtent;
   sunLight.shadow.camera.bottom = -shadowExtent;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.024;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.028;
   scene.add(sunLight);
 
   const rimLight = new THREE.DirectionalLight('#FFD2A6', 0.58);
   rimLight.position.set(-14, 11, -15);
   scene.add(rimLight);
 
-  // Lightweight Selective Bloom Post-Processing (high threshold 0.94 so sunny surfaces NEVER wash out!)
-  // Uses MSAA HalfFloat render target & OutputPass to keep edges sharp and Polaroid toDataURL crisp!
-  let composer: EffectComposer | null = null;
-  let bloomPass: UnrealBloomPass | null = null;
-  try {
-    const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
-      type: THREE.HalfFloatType,
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
-    });
-    composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    composer.setSize(window.innerWidth, window.innerHeight);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.18, // gentle selective glow strength
-      0.36, // soft radius
-      0.94 // high threshold: only bright emissives (trophy, black hole, arcs, neon, hit stars) glow!
-    );
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-  } catch {
-    composer = null;
-    bloomPass = null;
-  }
-
-  // 2. Build Dynamic-Theme 2K Cliffside Arena + Festive 3-Tier Podium Stage
+  // 2. Build Lazy-Loaded 1K Cartoon Arenas + Festive 3-Tier Podium Stage
   const arena = buildTestArena(maxAnisotropy);
   scene.add(arena.group);
 
@@ -149,9 +111,11 @@ async function startClient(): Promise<void> {
   const reticle = createSpectatorReticle();
   scene.add(reticle.group);
 
-  // 3. Systems
+  // 3. Systems (always run in ultra-smooth lightweight mode, ignoring legacy localStorage quality flags)
   const audio = new SoundSynth();
   const effects = new EffectsManager(scene, worldOverlay);
+  arena.setQualityMode('low');
+  effects.setQualityMode('low');
   const input = new InputManager(canvas);
   const unlockAudio = () => audio.unlock();
   input.onInteraction = unlockAudio;
@@ -160,57 +124,10 @@ async function startClient(): Promise<void> {
 
   const net = new NetClient();
 
-  let useBloom = qualityMode === 'high';
-  const applyQualityMode = (mode: 'high' | 'low') => {
-    qualityMode = mode;
-    useBloom = mode === 'high';
-    const dpr = mode === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
-    const shadowRes = mode === 'high' ? 2048 : 512;
-    if (sunLight.shadow.mapSize.x !== shadowRes) {
-      sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-      if (sunLight.shadow.map) {
-        sunLight.shadow.map.dispose();
-        sunLight.shadow.map = null;
-      }
-    }
-
-    if (composer) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(window.innerWidth, window.innerHeight);
-    }
-    if (bloomPass) {
-      bloomPass.setSize(window.innerWidth, window.innerHeight);
-    }
-    renderer.setRenderTarget(null);
-    arena.setQualityMode(mode);
-    effects.setQualityMode(mode);
-
-    try {
-      localStorage.setItem(STORAGE_QUALITY_KEY, mode);
-    } catch {
-      // Ignore storage errors
-    }
-  };
-  applyQualityMode(qualityMode);
-
   let currentScheme: ControlScheme = 'mouse-keyboard';
   const hud = new HudOverlay({
     initialMuted: audio.muted,
     initialBgmMuted: audio.bgmMuted,
-    initialQuality: qualityMode,
-    onToggleQuality: () => {
-      const next: 'high' | 'low' = qualityMode === 'high' ? 'low' : 'high';
-      applyQualityMode(next);
-      lobbyUi.showToast(
-        next === 'low'
-          ? '⚡ 已热切换至【流畅画质】：跳过辉光后处理 · 1x 像素比 · 轻薄本省电稳 60FPS！'
-          : '✨ 已热切换至【高清画质】：开启微辉光 · 2K 柔和阴影 · 完整环境粒子！'
-      );
-      return next;
-    },
     onToggleScheme: () => {
       currentScheme = currentScheme === 'mouse-keyboard' ? 'keyboard-only' : 'mouse-keyboard';
       input.setScheme(currentScheme);
@@ -369,18 +286,11 @@ async function startClient(): Promise<void> {
 
   // Resize handler
   window.addEventListener('resize', () => {
-    const dpr = qualityMode === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
+    const dpr = Math.min(window.devicePixelRatio, MAX_RENDER_DPR);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    if (composer) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(window.innerWidth, window.innerHeight);
-    }
-    if (bloomPass) {
-      bloomPass.setSize(window.innerWidth, window.innerHeight);
-    }
   });
 
   // 5. Fixed 60Hz Input Upload Timer
@@ -503,7 +413,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.5;
         rimLight.color.set(isStadiumStage ? '#FFE5B4' : '#FFD6A5');
         rimLight.intensity = 0.6;
-        if (bloomPass) bloomPass.strength = isStadiumStage ? 0.22 : 0.16;
       } else if (worldState.mapId === 'broken_ice') {
         (scene.background as THREE.Color).set('#B5E6FF');
         (scene.fog as THREE.Fog).color.set('#D2F1FF');
@@ -514,7 +423,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.42;
         rimLight.color.set('#A8E6FF');
         rimLight.intensity = 0.6;
-        if (bloomPass) bloomPass.strength = 0.17;
       } else if (worldState.mapId === 'office_desk') {
         (scene.background as THREE.Color).set('#E7E0D3');
         (scene.fog as THREE.Fog).color.set('#EFE8DC');
@@ -525,7 +433,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.45;
         rimLight.color.set('#FFD5A5');
         rimLight.intensity = 0.56;
-        if (bloomPass) bloomPass.strength = 0.16;
       } else if (worldState.mapId === 'black_hole') {
         (scene.background as THREE.Color).set('#0E1326');
         (scene.fog as THREE.Fog).color.set('#141C38');
@@ -536,7 +443,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.38;
         rimLight.color.set('#C084FC');
         rimLight.intensity = 0.76;
-        if (bloomPass) bloomPass.strength = 0.28;
       } else if (worldState.mapId === 'submarine') {
         (scene.background as THREE.Color).set('#4984A8');
         (scene.fog as THREE.Fog).color.set('#5C9AC0');
@@ -547,7 +453,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.42;
         rimLight.color.set('#7DD3FC');
         rimLight.intensity = 0.68;
-        if (bloomPass) bloomPass.strength = 0.21;
       } else {
         (scene.background as THREE.Color).set('#9BE0FF');
         (scene.fog as THREE.Fog).color.set('#BFEAFF');
@@ -558,7 +463,6 @@ async function startClient(): Promise<void> {
         sunLight.intensity = 1.48;
         rimLight.color.set('#FFD2A6');
         rimLight.intensity = 0.58;
-        if (bloomPass) bloomPass.strength = 0.16;
       }
       arena.setStageMode(isPodiumStage ? 'podium' : isStadiumStage ? 'stadium' : 'arena');
 
@@ -883,23 +787,13 @@ async function startClient(): Promise<void> {
       hud.updatePerf(fpsSmooth, net.latestTick);
     }
 
-    // Render frame (in Low Quality or on exact Polaroid capture frame, render directly to default framebuffer so canvas.toDataURL is ALWAYS crisp & non-black!)
+    // Direct single-pass render (zero postprocessing overhead; synchronous Polaroid capture right after render!)
     const captureNow = Boolean(
       pendingPhotoCapture && net.roomState && net.roomState.phase === 'podium_photo'
     );
-    if (composer && useBloom && !captureNow) {
-      try {
-        composer.render();
-      } catch {
-        renderer.setRenderTarget(null);
-        renderer.render(scene, camera);
-      }
-    } else {
-      renderer.setRenderTarget(null);
-      renderer.render(scene, camera);
-    }
+    renderer.render(scene, camera);
 
-    // Capture the crisp frozen 3D podium brawl frame right after rendering!
+    // Capture the crisp frozen 3D podium brawl frame synchronously in the exact same frame after renderer.render()!
     if (captureNow && net.roomState) {
       pendingPhotoCapture = false;
       try {

@@ -1420,6 +1420,7 @@ export class LobbyAndMatchUI {
     let main = '';
     let mutatorLine = '';
     let compact = false;
+    let topStrip = false;
     let podiumMode = false;
     let bossAlert = false;
     let overtimeMode = false;
@@ -1448,9 +1449,10 @@ export class LobbyAndMatchUI {
     } else if (isBrawlBall && phase === 'fighting' && goalBannerText) {
       goldenOtMode = goalBannerText.includes('GOAL');
       compact = true;
-      sub = '🎬 进球慢动作高光时刻！即将中圈复位开球';
+      topStrip = true;
+      sub = '进球回放';
       main = goalBannerText;
-    } else if (isBrawlBall && phase === 'fighting' && phaseTimer > 148.2 && !liveGoldenOt) {
+    } else if (isBrawlBall && phase === 'fighting' && phaseTimer > 148.4 && !liveGoldenOt) {
       sub = '🔴 红队守左门 · 🔵 蓝队守右门 · 助跑飞踢触发超级重炮爆射！';
       main = '⚽ 开球!';
       if (activeMut) {
@@ -1459,9 +1461,10 @@ export class LobbyAndMatchUI {
     } else if (isBrawlBall && phase === 'fighting' && liveGoldenOt) {
       goldenOtMode = true;
       compact = true;
-      sub = '时间到平分！黄金金球决胜，谁先进下一球瞬间绝杀！';
-      main = '⚡ 黄金金球加时 · 突然死亡！';
-    } else if (isTrophyHeist && phase === 'fighting' && phaseTimer > 148.2 && !liveGoldenOt) {
+      topStrip = true;
+      sub = '突然死亡';
+      main = '⚡ 黄金金球加时！下一球立刻绝杀';
+    } else if (isTrophyHeist && phase === 'fighting' && phaseTimer > 148.4 && !liveGoldenOt) {
       sub = '把 🏆巨型金杯(+2分) / 🧧摸鱼福袋(+1分) 搬进自家打卡圈！';
       main = '抢杯!';
       if (activeMut) {
@@ -1470,8 +1473,9 @@ export class LobbyAndMatchUI {
     } else if (isTrophyHeist && phase === 'fighting' && liveGoldenOt) {
       goldenOtMode = true;
       compact = true;
-      sub = '双方平分！不设上限 · 哪队先再得任意分数立刻绝杀！';
-      main = '⚡ 黄金加时 · 突然死亡！';
+      topStrip = true;
+      sub = '突然死亡';
+      main = '⚡ 黄金加时！先得任意分数立刻绝杀';
     } else if (!isTrophyHeist && !isBrawlBall && phase === 'fighting' && phaseTimer > 88.8) {
       if (bossNames.length > 0) {
         bossAlert = true;
@@ -1486,42 +1490,45 @@ export class LobbyAndMatchUI {
     } else if (phase === 'fighting' && mapState?.blackHole?.phase === 'warning') {
       blackHoleMode = true;
       compact = true;
+      topStrip = true;
       const remain = Math.max(0.1, (1 - mapState.blackHole.phaseProgress) * 3.2);
-      sub = `⚠️ 深空反应堆奇点启动 · ${remain.toFixed(1)}s 后爆发强引力！`;
-      main = '🌀 黑洞引力预警！快按住 [右键 / I] 抱紧四周铁链柱！';
+      sub = `${remain.toFixed(1)}s 后爆发强引力`;
+      main = '🌀 黑洞引力预警！按住 [右键 / I] 抱紧铁链柱';
     } else if (
       phase === 'fighting' &&
       mapState?.submarine &&
       mapState.submarine.diveStage >= 1 &&
       mapState.elapsed >= 22.0 &&
-      mapState.elapsed <= 26.2
+      mapState.elapsed <= 25.4
     ) {
       blackHoleMode = true;
       compact = true;
-      sub = isTrophyHeist
-        ? '中段甲板进水变浅水区，左右舰首舰尾打卡台保持干燥！'
-        : '海水正漫过主甲板！快沿两侧斜坡登上中央指挥塔并扒紧救命护栏！';
-      main = '🚨 声呐警报！核潜艇开始下潜！';
+      topStrip = true;
+      sub = isTrophyHeist ? '中段甲板进水' : '速登中央指挥塔护栏';
+      main = '🚨 声呐警报！核潜艇开始下潜';
     } else if (
       isTrophyHeist &&
       phase === 'fighting' &&
       !liveGoldenOt &&
       (overtimeActive || phaseTimer <= 35.0) &&
-      phaseTimer > 30.2
+      phaseTimer > 31.6
     ) {
       overtimeMode = true;
       compact = true;
-      sub = '最后 35 秒狂暴冲刺！中央同时存在 2 座巨型金杯！';
-      main = '🔥 加班狂暴冲刺！中央双金杯空降！';
-    } else if (!isTrophyHeist && !isBrawlBall && phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 25.8) {
+      topStrip = true;
+      sub = '最后 35 秒';
+      main = '🔥 加班狂暴冲刺！中央双金杯空降';
+    } else if (!isTrophyHeist && !isBrawlBall && phase === 'fighting' && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 26.8) {
       overtimeMode = true;
       compact = true;
-      sub = '最后 30 秒 · 炸弹咸鱼空投狂飙 · 机关全开加速决胜！';
+      topStrip = true;
+      sub = '最后 30 秒 · 空投狂飙';
       main = '🔥 加班狂暴时刻！';
-    } else if (isBrawlBall && phase === 'fighting' && !liveGoldenOt && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 26.2) {
+    } else if (isBrawlBall && phase === 'fighting' && !liveGoldenOt && (overtimeActive || phaseTimer <= 30.0) && phaseTimer > 26.8) {
       overtimeMode = true;
       compact = true;
-      sub = '最后 30 秒绝杀冲刺！平分将进入⚡黄金金球加时！';
+      topStrip = true;
+      sub = '最后 30 秒';
       main = '🔥 终场冲刺时刻！';
     } else if (phase === 'round_end' && room?.roundWinnerText) {
       sub = isTrophyHeist || isBrawlBall ? '比赛结束' : '回合结算';
@@ -1537,6 +1544,7 @@ export class LobbyAndMatchUI {
     if (main) {
       this.matchBanner.classList.remove('hidden');
       this.matchBanner.classList.toggle('compact', compact);
+      this.matchBanner.classList.toggle('top-strip', topStrip);
       this.matchBanner.classList.toggle('podium-mode', podiumMode);
       this.matchBanner.classList.toggle('overtime-mode', overtimeMode);
       this.matchBanner.classList.toggle('golden-ot-mode', goldenOtMode);
@@ -1559,7 +1567,7 @@ export class LobbyAndMatchUI {
       }
     } else {
       this.matchBanner.classList.add('hidden');
-      this.matchBanner.classList.remove('overtime-mode', 'golden-ot-mode', 'blackhole-mode');
+      this.matchBanner.classList.remove('top-strip', 'overtime-mode', 'golden-ot-mode', 'blackhole-mode');
       this.matchBannerSub.classList.remove('boss-alert');
       this.matchBannerMutator.classList.add('hidden');
       this.lastBannerText = '';

@@ -68,9 +68,9 @@ export class WardrobeStage3D {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
 
@@ -94,7 +94,7 @@ export class WardrobeStage3D {
     const key = new THREE.DirectionalLight('#FFF5E0', 1.48);
     key.position.set(3.5, 6.2, 4.5);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(512, 512);
     this.scene.add(key);
 
     const rim = new THREE.DirectionalLight('#FFD2DF', 0.72);

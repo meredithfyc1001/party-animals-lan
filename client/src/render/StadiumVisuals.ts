@@ -10,12 +10,14 @@ import {
 } from '@shared/constants';
 
 function createStadiumPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  // Logical 2048x1360 layout rasterized at lightweight 1024x680
   const w = 2048;
   const h = 1360;
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = 1024;
+  c.height = 680;
   const ctx = c.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   // Lush mowed alternating emerald green stadium stripes
   const stripes = 14;

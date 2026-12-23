@@ -3836,7 +3836,6 @@ export class PhysicsWorld {
         }
         this.emitEvent('wake', pos, pushedEnemy ? 1.25 : 0.95, {
           targetId: c.id,
-          label: pushedEnemy ? '💢 起床气震退!' : '醒了!',
         });
       }
       return;
@@ -4459,18 +4458,8 @@ export class PhysicsWorld {
       const label =
         cfg.customLabel ??
         (isCrit
-          ? Math.random() < 0.5
-            ? '暴击!'
-            : 'BONK!'
-          : cfg.eventKind === 'dropkick'
-            ? '飞踢 POW!'
-            : cfg.eventKind === 'headbutt'
-              ? 'BONK!'
-              : cfg.eventKind === 'kick'
-                ? '啪!'
-                : Math.random() < 0.55
-                  ? '啪!'
-                  : undefined);
+          ? '暴击!'
+          : undefined);
 
       this.applyHit(attacker, target, {
         damage: cfg.damage * mult,
@@ -4515,7 +4504,7 @@ export class PhysicsWorld {
           },
           true
         );
-        this.emitEvent(cfg.eventKind, pp, 0.5, { attackerId: attacker.id, label: '咚!' });
+        this.emitEvent(cfg.eventKind, pp, 0.5, { attackerId: attacker.id });
         hitSomething = true;
         continue;
       }
@@ -4529,7 +4518,7 @@ export class PhysicsWorld {
           },
           true
         );
-        this.emitEvent(cfg.eventKind, pp, 0.65, { attackerId: attacker.id, label: 'BOING!' });
+        this.emitEvent(cfg.eventKind, pp, 0.65, { attackerId: attacker.id });
         hitSomething = true;
         continue;
       }
@@ -4562,7 +4551,7 @@ export class PhysicsWorld {
       );
       prop.thrownById = attacker.id;
       prop.thrownTimer = 1.4;
-      this.emitEvent(cfg.eventKind, pp, 0.75, { attackerId: attacker.id, label: 'BOING!' });
+      this.emitEvent(cfg.eventKind, pp, 0.75, { attackerId: attacker.id });
       hitSomething = true;
     }
 
@@ -5107,7 +5096,6 @@ export class PhysicsWorld {
           c.hitSquash = 0.6;
           this.emitEvent('climb_up', lp, 0.9, {
             attackerId: c.id,
-            label: '爬上来啦!',
           });
           this.onStatEvent?.({ type: 'climb_up', playerId: c.id });
         }
@@ -5477,7 +5465,7 @@ export class PhysicsWorld {
         anchorLocal
       );
       c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, ledge.body, true);
-      this.emitEvent('grab', ledge.point, 0.7, { attackerId: c.id, label: '抓住了!' });
+      this.emitEvent('grab', ledge.point, 0.7, { attackerId: c.id });
       return;
     }
 
@@ -5731,7 +5719,7 @@ export class PhysicsWorld {
         this.emitEvent('throw', target.body.translation(), 1.25, {
           attackerId: c.id,
           targetId: target.id,
-          label: charge > 0.65 ? '起飞!' : '扔!',
+          label: charge > 0.65 ? '起飞!' : undefined,
         });
         this.onStatEvent?.({ type: 'throw', throwerId: c.id, targetId: target.id });
       }
@@ -5784,13 +5772,9 @@ export class PhysicsWorld {
         this.emitEvent(prop.kind === 'shock_ball' ? 'ball_kick' : 'throw', prop.body.translation(), 1.0, {
           attackerId: c.id,
           label:
-            prop.kind === 'shock_ball'
-              ? charge > 0.55
-                ? '⚡ 大力手抛远射!'
-                : '⚡ 传球!'
-              : prop.kind === 'slacker_pouch'
-                ? '🧧 抛传!'
-                : '丢!',
+            prop.kind === 'shock_ball' && charge > 0.55
+              ? '⚡ 远射!'
+              : undefined,
         });
       }
     }

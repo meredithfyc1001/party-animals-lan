@@ -131,16 +131,16 @@ export class SubmarineMap {
           .setCollisionGroups(worldGroups),
         this.hullBody
       );
-      // Smooth low step-ramp from x = ±6.75 up to ±7.8 (height 0.55m)
+      // Smooth low step-ramp from x = ±6.75 up to ±7.8 (height 0.55m, 1:1 aligned with visuals!)
       const bowRampRun = 1.05;
       const bowRampLen = Math.hypot(bowRampRun, SUBMARINE_BOW_PLATFORM_Y);
       const bowRampAngle = Math.atan2(SUBMARINE_BOW_PLATFORM_Y, bowRampRun);
       const bowRampThick = 0.24;
       world.createCollider(
-        RAPIER.ColliderDesc.cuboid(bowRampLen * 0.5, bowRampThick * 0.5, SUBMARINE_HALF_Z - 0.1)
+        RAPIER.ColliderDesc.cuboid(bowRampLen * 0.5, bowRampThick * 0.5, SUBMARINE_HALF_Z - 0.08)
           .setTranslation(
-            side * (SUBMARINE_BOW_PLATFORM_X - bowRampRun * 0.5),
-            SUBMARINE_BOW_PLATFORM_Y * 0.5 - bowRampThick * 0.45,
+            side * (SUBMARINE_BOW_PLATFORM_X - bowRampRun * 0.5 + bowRampThick * 0.5 * Math.sin(bowRampAngle)),
+            SUBMARINE_BOW_PLATFORM_Y * 0.5 - bowRampThick * 0.5 * Math.cos(bowRampAngle),
             0
           )
           .setRotation(quatFromAxisAngle(0, 0, 1, side * bowRampAngle))
@@ -165,17 +165,17 @@ export class SubmarineMap {
       this.hullBody
     );
 
-    // 4. Dual Walkable/Jumpable Side Ramps leading smoothly onto the Conning Tower (-X and +X)!
+    // 4. Dual Walkable/Jumpable Side Ramps leading smoothly onto the Conning Tower (-X and +X, 1:1 aligned!)
     const rampRun = SUBMARINE_RAMP_OUTER_X - SUBMARINE_TOWER_HALF_X; // 2.9m horizontal run
     const rampLen = Math.hypot(rampRun, SUBMARINE_TOWER_HEIGHT);
     const rampAngle = Math.atan2(SUBMARINE_TOWER_HEIGHT, rampRun);
-    const rampThick = 0.34;
+    const rampThick = 0.32;
     for (const side of [-1, 1]) {
       world.createCollider(
-        RAPIER.ColliderDesc.cuboid(rampLen * 0.5 + 0.08, rampThick * 0.5, SUBMARINE_RAMP_HALF_Z)
+        RAPIER.ColliderDesc.cuboid(rampLen * 0.5, rampThick * 0.5, SUBMARINE_RAMP_HALF_Z)
           .setTranslation(
-            side * (SUBMARINE_TOWER_HALF_X + rampRun * 0.5),
-            SUBMARINE_TOWER_HEIGHT * 0.5 - rampThick * 0.48,
+            side * (SUBMARINE_TOWER_HALF_X + rampRun * 0.5 - rampThick * 0.5 * Math.sin(rampAngle)),
+            SUBMARINE_TOWER_HEIGHT * 0.5 - rampThick * 0.5 * Math.cos(rampAngle),
             0
           )
           .setRotation(quatFromAxisAngle(0, 0, 1, -side * rampAngle))
@@ -184,6 +184,42 @@ export class SubmarineMap {
           .setCollisionGroups(worldGroups),
         this.hullBody
       );
+    }
+
+    // 4.5 Thin low physical barrier colliders matching the yellow Conning Tower railings (leaving ±X ramp openings clear!)
+    // Prevents airdrop crates and characters from clipping halfway through the handrails while keeping anchor grabbing & vaulting crisp.
+    const railHalfH = 0.29; // 0.58m tall low rail barrier
+    const railHalfT = 0.05; // 0.10m thin barrier
+    const railCenterY = SUBMARINE_TOWER_HEIGHT + railHalfH;
+    const rx = SUBMARINE_TOWER_HALF_X - 0.1;
+    const rz = SUBMARINE_TOWER_HALF_Z - 0.1;
+    const rampOpeningZ = SUBMARINE_RAMP_HALF_Z + 0.12;
+    const wingLen = Math.max(0.1, rz - rampOpeningZ);
+    const wingCenterZ = rampOpeningZ + wingLen * 0.5;
+
+    // North & South full railings
+    for (const sz of [-rz, rz]) {
+      world.createCollider(
+        RAPIER.ColliderDesc.cuboid(rx, railHalfH, railHalfT)
+          .setTranslation(0, railCenterY, sz)
+          .setFriction(0.45)
+          .setRestitution(0.15)
+          .setCollisionGroups(worldGroups),
+        this.hullBody
+      );
+    }
+    // East & West flank wing railings (leaving center ramp entries open!)
+    for (const sx of [-rx, rx]) {
+      for (const szSign of [-1, 1]) {
+        world.createCollider(
+          RAPIER.ColliderDesc.cuboid(railHalfT, railHalfH, wingLen * 0.5)
+            .setTranslation(sx, railCenterY, szSign * wingCenterZ)
+            .setFriction(0.45)
+            .setRestitution(0.15)
+            .setCollisionGroups(worldGroups),
+          this.hullBody
+        );
+      }
     }
 
     // 5. Small central periscope mast column right at tower back-center (minor bumper, keeps tower spacious)
@@ -424,9 +460,7 @@ export class SubmarineMap {
             chosen.state = 'warning';
             chosen.duration = SUBMARINE_VENT_WARN_DUR;
             chosen.timer = SUBMARINE_VENT_WARN_DUR;
-            emitEvent('steam_warning', { x: chosen.x, y: this.hullOffsetY + 0.4, z: chosen.z }, 0.8, {
-              label: i === 0 ? '⚠️ 导弹井蒸汽预警!' : undefined,
-            });
+            emitEvent('steam_warning', { x: chosen.x, y: this.hullOffsetY + 0.4, z: chosen.z }, 0.8);
           }
         }
       }
@@ -514,7 +548,6 @@ export class SubmarineMap {
         this.splashCooldowns.set(c.id, 1.5);
         emitEvent('water_splash', { x: cp.x, y: SUBMARINE_WATER_Y + 0.15, z: cp.z }, 0.95, {
           targetId: c.id,
-          label: onHull ? '🌊 甲板进水!' : '💦 掉入深海!',
         });
       }
 
@@ -582,17 +615,37 @@ export class SubmarineMap {
     if (!this.hullBody) return null;
 
     let best: { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null = null;
-    const checkBoxLedges = (hx: number, hz: number, topY: number) => {
-      if (pos.y < topY - 2.1 || pos.y > topY + 0.55) return;
-      const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
-      if (outside < -0.45 && pos.y > topY + 0.22) return;
+    const checkBoxLedges = (hx: number, hz: number, topY: number, isTower: boolean) => {
+      if (isTower) {
+        // Only trigger Conning Tower ledge-grab when airborne near the upper rim (never while walking on main deck at wall base!)
+        if (pos.y < topY - 1.0 || pos.y > topY + 0.35) return;
+        const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
+        if (outside < -0.05) return;
+      } else {
+        if (pos.y < topY - 2.1 || pos.y > topY + 0.55) return;
+        const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
+        if (outside < -0.45 && pos.y > topY + 0.22) return;
+      }
 
       const cands: { point: Vec3; normal: Vec3 }[] = [
-        { point: { x: hx, y: topY - 0.05, z: clamp(pos.z, -hz, hz) }, normal: { x: 1, y: 0, z: 0 } },
-        { point: { x: -hx, y: topY - 0.05, z: clamp(pos.z, -hz, hz) }, normal: { x: -1, y: 0, z: 0 } },
         { point: { x: clamp(pos.x, -hx, hx), y: topY - 0.05, z: hz }, normal: { x: 0, y: 0, z: 1 } },
         { point: { x: clamp(pos.x, -hx, hx), y: topY - 0.05, z: -hz }, normal: { x: 0, y: 0, z: -1 } },
       ];
+
+      // Exclude ±X ramp passage width on the Conning Tower so players climbing ramps never get sucked into the tower wall!
+      const rampClearZ = SUBMARINE_RAMP_HALF_Z + 0.35;
+      if (!isTower || Math.abs(pos.z) > rampClearZ) {
+        const clampedZ = isTower
+          ? pos.z >= 0
+            ? clamp(pos.z, rampClearZ, hz)
+            : clamp(pos.z, -hz, -rampClearZ)
+          : clamp(pos.z, -hz, hz);
+        cands.push(
+          { point: { x: hx, y: topY - 0.05, z: clampedZ }, normal: { x: 1, y: 0, z: 0 } },
+          { point: { x: -hx, y: topY - 0.05, z: clampedZ }, normal: { x: -1, y: 0, z: 0 } }
+        );
+      }
+
       for (const c of cands) {
         const d = Math.hypot(pos.x - c.point.x, pos.z - c.point.z);
         if (d <= LEDGE_GRAB_MARGIN + 0.12 && (!best || d < best.dist)) {
@@ -601,14 +654,14 @@ export class SubmarineMap {
       }
     };
 
-    // 1. Conning Tower elevated rim ledges
-    checkBoxLedges(SUBMARINE_TOWER_HALF_X, SUBMARINE_TOWER_HALF_Z, this.hullOffsetY + SUBMARINE_TOWER_HEIGHT);
+    // 1. Conning Tower elevated rim ledges (excluding ±X ramp channels & requiring airborne exterior rim height)
+    checkBoxLedges(SUBMARINE_TOWER_HALF_X, SUBMARINE_TOWER_HALF_Z, this.hullOffsetY + SUBMARINE_TOWER_HEIGHT, true);
     // 2. Outer submarine hull perimeter ledges
     const outerTopY =
       Math.abs(pos.x) >= SUBMARINE_BOW_PLATFORM_X - 0.2
         ? this.hullOffsetY + SUBMARINE_BOW_PLATFORM_Y
         : this.hullOffsetY;
-    checkBoxLedges(SUBMARINE_HALF_X, SUBMARINE_HALF_Z, outerTopY);
+    checkBoxLedges(SUBMARINE_HALF_X, SUBMARINE_HALF_Z, outerTopY, false);
 
     return best;
   }

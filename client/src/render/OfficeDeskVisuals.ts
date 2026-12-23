@@ -30,17 +30,20 @@ function createDeskSurfaceTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
+  // Logical 2048 layout rasterized at lightweight 1024x1024 (bump 512x512)
   const size = 2048;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 1024;
+  canvas.height = 1024;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
 
   const bSize = 1024;
   const bCanvas = document.createElement('canvas');
-  bCanvas.width = bSize;
-  bCanvas.height = bSize;
+  bCanvas.width = 512;
+  bCanvas.height = 512;
   const bCtx = bCanvas.getContext('2d')!;
+  bCtx.scale(0.5, 0.5);
   const bs = bSize / size;
 
   // 1. Rich Warm Oak / Walnut Plank Base
