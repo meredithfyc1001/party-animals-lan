@@ -12,9 +12,9 @@ import {
   SUBMARINE_HALF_Z,
 } from '@shared/constants';
 import type { CosmeticLoadout, SpeciesId } from '@shared/cosmetics';
-import type { ControlScheme, MatchPhase, SpectatorItemKind } from '@shared/protocol';
+import type { ControlScheme, MapId, MatchPhase, SpectatorItemKind } from '@shared/protocol';
 import { createProceduralAnimal, type ProceduralAnimalRig } from './character/AnimalBuilder';
-import { buildTestArena } from './render/ArenaBuilder';
+import { buildTestArena, getSceneAtmosphereTheme, type StageMode } from './render/ArenaBuilder';
 import { setPlushTextureAnisotropy } from './render/PlushShader';
 import {
   createLandingWarningRing,
@@ -57,9 +57,10 @@ async function startClient(): Promise<void> {
   const maxAnisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   setPlushTextureAnisotropy(maxAnisotropy);
 
+  const initialTheme = getSceneAtmosphereTheme('arena', 'cliffside');
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#9BE0FF');
-  scene.fog = new THREE.Fog('#BFEAFF', 38, 108);
+  scene.background = new THREE.Color(initialTheme.horizonColor);
+  scene.fog = new THREE.Fog(initialTheme.horizonColor, initialTheme.fogNear, initialTheme.fogFar);
 
   // PBR Studio Environment Reflection Map (PMREMGenerator + RoomEnvironment)
   // Gives 24K gold skins, golden trophies, gummy candy, clearcoat ice, oak desk & reactor steel rich specular reflections!
@@ -102,6 +103,27 @@ async function startClient(): Promise<void> {
   const rimLight = new THREE.DirectionalLight('#FFD2A6', 0.58);
   rimLight.position.set(-14, 11, -15);
   scene.add(rimLight);
+
+  // Sync sky horizon fallback, fog & PBR lights ONLY when stageMode + mapId theme changes
+  let lastAtmosphereKey = '';
+  const applySceneAtmosphere = (stageMode: StageMode, mapId: MapId) => {
+    const theme = getSceneAtmosphereTheme(stageMode, mapId);
+    if (theme.key === lastAtmosphereKey) return;
+    lastAtmosphereKey = theme.key;
+    (scene.background as THREE.Color).set(theme.horizonColor);
+    const fog = scene.fog as THREE.Fog;
+    fog.color.set(theme.horizonColor);
+    fog.near = theme.fogNear;
+    fog.far = theme.fogFar;
+    scene.environmentIntensity = theme.envIntensity;
+    hemiLight.color.set(theme.hemiSky);
+    hemiLight.groundColor.set(theme.hemiGround);
+    hemiLight.intensity = theme.hemiIntensity;
+    sunLight.intensity = theme.sunLightIntensity;
+    rimLight.color.set(theme.rimColor);
+    rimLight.intensity = theme.rimIntensity;
+  };
+  applySceneAtmosphere('arena', 'cliffside');
 
   // 2. Build Lazy-Loaded 1K Cartoon Arenas + Festive 3-Tier Podium Stage
   const arena = buildTestArena(maxAnisotropy);
@@ -195,9 +217,15 @@ async function startClient(): Promise<void> {
     }
   };
   net.onRoomState = (room) => {
-    arena.setMapTheme(room.mapId);
     const isPodium = room.phase === 'podium_brawl' || room.phase === 'podium_photo';
-    arena.setStageMode(isPodium ? 'podium' : room.mode === 'brawl_ball' ? 'stadium' : 'arena');
+    const nextStageMode: StageMode = isPodium
+      ? 'podium'
+      : room.mode === 'brawl_ball'
+        ? 'stadium'
+        : 'arena';
+    arena.setMapTheme(room.mapId);
+    arena.setStageMode(nextStageMode);
+    applySceneAtmosphere(nextStageMode, room.mapId);
 
     if (room.phase !== lastPhase) {
       if (room.phase === 'lobby' || room.phase === 'round_intro' || room.phase === 'podium_brawl') {
@@ -274,11 +302,11 @@ async function startClient(): Promise<void> {
     let pv = propVisuals.get(id);
     if (!pv || pv.kind !== kind) {
       if (pv) {
-        scene.remove(pv.root);
+        scene.remove(pv.root, pv.shadowBlob);
         pv.dispose();
       }
       pv = createPropVisual(kind, radius);
-      scene.add(pv.root);
+      scene.add(pv.root, pv.shadowBlob);
       propVisuals.set(id, pv);
     }
     return pv;
@@ -403,68 +431,13 @@ async function startClient(): Promise<void> {
       arena.setMapTheme(worldState.mapId);
       const isPodiumStage = phase === 'podium_brawl' || phase === 'podium_photo';
       const isStadiumStage = !isPodiumStage && worldState.gameMode === 'brawl_ball';
-      if (isPodiumStage || isStadiumStage) {
-        (scene.background as THREE.Color).set(isStadiumStage ? '#7DD3FC' : '#9BE0FF');
-        (scene.fog as THREE.Fog).color.set(isStadiumStage ? '#BAE6FD' : '#BFEAFF');
-        scene.environmentIntensity = 0.76;
-        hemiLight.color.set('#F5FBFF');
-        hemiLight.groundColor.set(isStadiumStage ? '#3B8A57' : '#80B8DE');
-        hemiLight.intensity = 0.88;
-        sunLight.intensity = 1.5;
-        rimLight.color.set(isStadiumStage ? '#FFE5B4' : '#FFD6A5');
-        rimLight.intensity = 0.6;
-      } else if (worldState.mapId === 'broken_ice') {
-        (scene.background as THREE.Color).set('#B5E6FF');
-        (scene.fog as THREE.Fog).color.set('#D2F1FF');
-        scene.environmentIntensity = 0.76;
-        hemiLight.color.set('#ECFAFF');
-        hemiLight.groundColor.set('#5AA8D6');
-        hemiLight.intensity = 0.84;
-        sunLight.intensity = 1.42;
-        rimLight.color.set('#A8E6FF');
-        rimLight.intensity = 0.6;
-      } else if (worldState.mapId === 'office_desk') {
-        (scene.background as THREE.Color).set('#E7E0D3');
-        (scene.fog as THREE.Fog).color.set('#EFE8DC');
-        scene.environmentIntensity = 0.68;
-        hemiLight.color.set('#FFF8EB');
-        hemiLight.groundColor.set('#9E8B76');
-        hemiLight.intensity = 0.82;
-        sunLight.intensity = 1.45;
-        rimLight.color.set('#FFD5A5');
-        rimLight.intensity = 0.56;
-      } else if (worldState.mapId === 'black_hole') {
-        (scene.background as THREE.Color).set('#0E1326');
-        (scene.fog as THREE.Fog).color.set('#141C38');
-        scene.environmentIntensity = 0.88;
-        hemiLight.color.set('#B9D8FF');
-        hemiLight.groundColor.set('#281E4A');
-        hemiLight.intensity = 0.78;
-        sunLight.intensity = 1.38;
-        rimLight.color.set('#C084FC');
-        rimLight.intensity = 0.76;
-      } else if (worldState.mapId === 'submarine') {
-        (scene.background as THREE.Color).set('#4984A8');
-        (scene.fog as THREE.Fog).color.set('#5C9AC0');
-        scene.environmentIntensity = 0.78;
-        hemiLight.color.set('#CFE9FF');
-        hemiLight.groundColor.set('#163D5C');
-        hemiLight.intensity = 0.86;
-        sunLight.intensity = 1.42;
-        rimLight.color.set('#7DD3FC');
-        rimLight.intensity = 0.68;
-      } else {
-        (scene.background as THREE.Color).set('#9BE0FF');
-        (scene.fog as THREE.Fog).color.set('#BFEAFF');
-        scene.environmentIntensity = 0.68;
-        hemiLight.color.set('#EBF7FF');
-        hemiLight.groundColor.set('#74AED6');
-        hemiLight.intensity = 0.84;
-        sunLight.intensity = 1.48;
-        rimLight.color.set('#FFD2A6');
-        rimLight.intensity = 0.58;
-      }
-      arena.setStageMode(isPodiumStage ? 'podium' : isStadiumStage ? 'stadium' : 'arena');
+      const currentStageMode: StageMode = isPodiumStage
+        ? 'podium'
+        : isStadiumStage
+          ? 'stadium'
+          : 'arena';
+      arena.setStageMode(currentStageMode);
+      applySceneAtmosphere(currentStageMode, worldState.mapId);
 
       const seenChars = new Set<string>();
       let selfChar = null;
@@ -517,6 +490,7 @@ async function startClient(): Promise<void> {
       // Sync dynamic props, airdrop crates, landing warning rings & all 10 wacky weapons
       const seenProps = new Set<string>();
       const seenWarnings = new Set<string>();
+      const subDeckOffsetY = worldState.mapState?.submarine?.hullOffsetY ?? 0;
       for (const prop of worldState.props) {
         seenProps.add(prop.id);
         const pv = ensurePropVisual(prop.id, prop.kind, prop.radius);
@@ -524,6 +498,10 @@ async function startClient(): Promise<void> {
         pv.root.quaternion.copy(prop.quat);
         pv.updateVisual(
           {
+            pos: prop.pos,
+            mapId: worldState.mapId,
+            stageMode: currentStageMode,
+            deckOffsetY: subDeckOffsetY,
             fuseRatio: prop.fuseRatio,
             balloonActive: prop.balloonActive,
             held: Boolean(prop.heldById),
@@ -563,7 +541,7 @@ async function startClient(): Promise<void> {
       }
       for (const [id, pv] of propVisuals.entries()) {
         if (!seenProps.has(id)) {
-          scene.remove(pv.root);
+          scene.remove(pv.root, pv.shadowBlob);
           pv.dispose();
           propVisuals.delete(id);
         }
@@ -786,6 +764,9 @@ async function startClient(): Promise<void> {
       perfUiTimer = 0;
       hud.updatePerf(fpsSmooth, net.latestTick);
     }
+
+    // Keep 1-draw-call gradient sky dome centered on camera before direct single-pass render
+    arena.updateSkyPosition(camera.position);
 
     // Direct single-pass render (zero postprocessing overhead; synchronous Polaroid capture right after render!)
     const captureNow = Boolean(

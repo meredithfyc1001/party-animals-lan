@@ -14,6 +14,43 @@ interface FloeMeshRecord {
   hz: number;
 }
 
+let cachedAuroraTex: THREE.CanvasTexture | null = null;
+
+/** Module-level cached 256x128 Northern Lights (Aurora Borealis) vertical fade ribbon texture */
+function getAuroraRibbonTexture(): THREE.CanvasTexture {
+  if (cachedAuroraTex) return cachedAuroraTex;
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Shimmering vertical aurora curtain columns with smooth top & bottom alpha falloff
+  for (let x = 0; x < w; x += 4) {
+    const wave =
+      0.55 +
+      0.3 * Math.sin((x / w) * Math.PI * 6) +
+      0.15 * Math.cos((x / w) * Math.PI * 14);
+    const colGrad = ctx.createLinearGradient(x, h, x, 0);
+    colGrad.addColorStop(0.0, 'rgba(42, 245, 152, 0.0)');
+    colGrad.addColorStop(0.18, `rgba(42, 245, 152, ${(0.72 * wave).toFixed(3)})`);
+    colGrad.addColorStop(0.48, `rgba(0, 229, 255, ${(0.58 * wave).toFixed(3)})`);
+    colGrad.addColorStop(0.76, `rgba(179, 102, 255, ${(0.34 * wave).toFixed(3)})`);
+    colGrad.addColorStop(1.0, 'rgba(179, 102, 255, 0.0)');
+    ctx.fillStyle = colGrad;
+    ctx.fillRect(x, 0, 5, h);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  cachedAuroraTex = tex;
+  return tex;
+}
+
 /** Deterministic PRNG for repeatable 2K glacial surface details */
 function makeRng(seed: number): () => number {
   let s = (seed * 1664525 + 1013904223) >>> 0;
@@ -320,6 +357,9 @@ export class BrokenIceVisuals {
   private snowPoints: THREE.Points;
   private snowPositions: Float32Array;
   private icebergs: THREE.Group[] = [];
+  private auroraRibbons: THREE.Mesh[] = [];
+  private auroraTex: THREE.CanvasTexture;
+  private polarBuoys: THREE.Group[] = [];
   private sharedTexturePairs: Array<{ map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture }> = [];
 
   constructor(maxAnisotropy = 8) {
@@ -331,6 +371,7 @@ export class BrokenIceVisuals {
     }
     this.oceanWaveBump = createOceanWaveBumpTexture(maxAnisotropy);
     this.foamTex = createFoamBorderTexture(maxAnisotropy);
+    this.auroraTex = getAuroraRibbonTexture();
 
     // 1. Arctic Freezing Ocean surface right at ICE_WATER_Y (-0.65) with lightweight bump ripples!
     const oceanGeo = new THREE.PlaneGeometry(240, 240, 8, 8);
@@ -362,40 +403,190 @@ export class BrokenIceVisuals {
     deepFloor.position.y = -6.5;
     this.group.add(deepFloor);
 
-    // 2. Scenic distant polar icebergs pushed outward for expanded 20m x 20m arena!
-    const bergMat = new THREE.MeshPhysicalMaterial({
-      color: '#E2F7FF',
-      roughness: 0.36,
-      clearcoat: 0.4,
+    // 2. Distant Polar Diorama (Northern Aurora Curtains, Multi-Peak Glacial Ridges, Research Igloo & Buoys)
+    // Strictly placed in -Z and ±X flanks, 100% clear of +Z combat/spectator camera!
+    const dioramaGroup = new THREE.Group();
+
+    // 2a. Two Swaying Northern Lights (Aurora Borealis) Ribbons high in -Z sky
+    const makeAuroraRibbon = (
+      width: number,
+      height: number,
+      arcDepth: number,
+      yPos: number,
+      zPos: number,
+      xOff: number,
+      opacity: number
+    ): THREE.Mesh => {
+      const geo = new THREE.PlaneGeometry(width, height, 18, 1);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const nx = pos.getX(i) / (width * 0.5); // -1..1
+        const zCurve = (1 - nx * nx) * -arcDepth + Math.sin(nx * Math.PI * 1.5) * 3.5;
+        pos.setZ(i, zCurve);
+      }
+      pos.needsUpdate = true;
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.auroraTex,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(xOff, yPos, zPos);
+      mesh.userData = { baseY: yPos, phase: this.auroraRibbons.length * 2.1 };
+      dioramaGroup.add(mesh);
+      this.auroraRibbons.push(mesh);
+      return mesh;
+    };
+    makeAuroraRibbon(66, 10.5, 9, 4.5, -36, 0, 0.5);
+    makeAuroraRibbon(58, 9.5, 8, 6.8, -44, -6, 0.36);
+
+    // 2b. Layered Snow-Capped Glacial Mountain Silhouettes (-Z & ±X only!)
+    const snowCapMat = new THREE.MeshStandardMaterial({
+      color: '#F2FBFF',
+      roughness: 0.48,
       flatShading: true,
     });
-    const bergBaseMat = new THREE.MeshStandardMaterial({
-      color: '#6AC0E6',
-      roughness: 0.52,
+    const glacierMidMat = new THREE.MeshStandardMaterial({
+      color: '#8CD7F5',
+      roughness: 0.42,
       flatShading: true,
     });
-    const bergSpots: [number, number, number, number][] = [
-      [-25, -1.2, -21, 2.5],
-      [27, -1.0, -19, 2.9],
-      [-29, -1.1, 13, 2.2],
-      [28, -1.3, 15, 2.5],
-      [0, -1.4, -31, 3.5],
-      [-15, -1.2, 28, 2.0],
-      [17, -1.2, 27, 2.1],
+    const glacierDeepMat = new THREE.MeshStandardMaterial({
+      color: '#4AA6D4',
+      roughness: 0.54,
+      flatShading: true,
+    });
+
+    const addGlacierCluster = (
+      cx: number,
+      cz: number,
+      scale: number,
+      peaks: Array<[number, number, number, number]>
+    ) => {
+      const cg = new THREE.Group();
+      cg.position.set(cx, ICE_WATER_Y - 0.35, cz);
+      cg.scale.setScalar(scale);
+      peaks.forEach(([px, pz, rad, h], idx) => {
+        const lower = new THREE.Mesh(
+          new THREE.ConeGeometry(rad, h, 6),
+          idx % 2 === 0 ? glacierMidMat : glacierDeepMat
+        );
+        lower.position.set(px, h * 0.45, pz);
+        lower.rotation.y = idx * 0.7;
+        const cap = new THREE.Mesh(
+          new THREE.ConeGeometry(rad * 0.56, h * 0.52, 6),
+          snowCapMat
+        );
+        cap.position.set(px, h * 0.72, pz);
+        cap.rotation.y = idx * 0.7;
+        cg.add(lower, cap);
+      });
+      cg.userData = { baseY: ICE_WATER_Y - 0.35, phase: Math.random() * Math.PI * 2 };
+      dioramaGroup.add(cg);
+      this.icebergs.push(cg);
+    };
+
+    // Far-North stepped glacier mountain range
+    addGlacierCluster(0, -58, 2.8, [
+      [-6.5, 1.5, 4.4, 7.2],
+      [-1.0, -1.5, 5.4, 9.6],
+      [5.5, 0.8, 4.8, 8.1],
+      [10.2, 2.5, 3.6, 5.4],
+    ]);
+    // Back-Left & Back-Right glacier massifs
+    addGlacierCluster(-36, -40, 2.3, [
+      [-3.0, 0, 4.2, 7.5],
+      [2.5, 1.8, 3.4, 5.6],
+      [-0.5, -2.5, 3.8, 6.2],
+    ]);
+    addGlacierCluster(38, -38, 2.4, [
+      [-2.4, 1.2, 3.6, 5.8],
+      [2.2, -1.0, 4.5, 8.0],
+      [6.2, 1.8, 3.2, 4.8],
+    ]);
+    // Far-West & Far-East flanking ice cliffs (strictly z <= -6, clear of +Z camera!)
+    addGlacierCluster(-52, -12, 2.1, [
+      [0, -2.0, 4.2, 6.8],
+      [2.5, 2.2, 3.2, 4.9],
+    ]);
+    addGlacierCluster(52, -10, 2.1, [
+      [0, -1.8, 4.1, 6.6],
+      [-2.2, 2.0, 3.0, 4.7],
+    ]);
+
+    // 2c. Cute Polar Research Outpost Igloo on a Distant Snow Floe (Back-Left -Z/-X)
+    const iglooGroup = new THREE.Group();
+    iglooGroup.position.set(-24, ICE_WATER_Y + 0.12, -25);
+    const outpostFloe = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.4, 4.8, 0.65, 8),
+      snowCapMat
+    );
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(2.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      snowCapMat
+    );
+    dome.position.set(0, 0.3, 0);
+    const tunnel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 0.92, 1.6, 10, 1, false, 0, Math.PI),
+      snowCapMat
+    );
+    tunnel.rotation.z = Math.PI / 2;
+    tunnel.rotation.y = Math.PI / 2;
+    tunnel.position.set(0.35, 0.3, 1.95);
+    const warmDoor = new THREE.Mesh(
+      new THREE.CircleGeometry(0.65, 12),
+      new THREE.MeshBasicMaterial({ color: '#FFD166' })
+    );
+    warmDoor.position.set(0.35, 0.88, 2.76);
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#E63946', roughness: 0.45 });
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 8), poleMat);
+    antenna.position.set(-2.2, 2.0, -0.8);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 10, 8),
+      new THREE.MeshBasicMaterial({ color: '#FF5964' })
+    );
+    beacon.position.set(-2.2, 3.85, -0.8);
+    iglooGroup.add(outpostFloe, dome, tunnel, warmDoor, antenna, beacon);
+    iglooGroup.userData = { baseY: ICE_WATER_Y + 0.12, phase: 1.2 };
+    dioramaGroup.add(iglooGroup);
+    this.icebergs.push(iglooGroup);
+
+    // 2d. Bobbing Arctic Sea Buoys on Distant Waters (-Z / ±X)
+    const buoyRedMat = new THREE.MeshStandardMaterial({ color: '#EF476F', roughness: 0.42 });
+    const buoyWhiteMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.45 });
+    const buoyLightMat = new THREE.MeshBasicMaterial({ color: '#FFE066' });
+    const buoyCoords: [number, number][] = [
+      [25, -22],
+      [-31, -4],
     ];
-    for (const [bx, by, bz, sc] of bergSpots) {
-      const bg = new THREE.Group();
-      bg.position.set(bx, by, bz);
-      bg.scale.setScalar(sc);
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.8, 6), bergMat);
-      peak.position.y = 1.6;
-      const sub = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.6, 1.4, 6), bergBaseMat);
-      sub.position.y = -0.2;
-      bg.add(peak, sub);
-      bg.userData = { baseY: by, phase: Math.random() * Math.PI * 2 };
-      this.group.add(bg);
-      this.icebergs.push(bg);
-    }
+    buoyCoords.forEach(([bx, bz], idx) => {
+      const b = new THREE.Group();
+      b.position.set(bx, ICE_WATER_Y + 0.05, bz);
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.65, 0.8, 12), buoyRedMat);
+      hull.position.y = 0.25;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 0.7, 12), buoyWhiteMat);
+      band.position.y = 0.95;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 1.35, 8), buoyRedMat);
+      mast.position.y = 1.9;
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), buoyLightMat);
+      lamp.position.y = 2.68;
+      b.add(hull, band, mast, lamp);
+      b.userData = { baseY: ICE_WATER_Y + 0.05, phase: idx * 2.4 + 0.5 };
+      dioramaGroup.add(b);
+      this.polarBuoys.push(b);
+    });
+
+    dioramaGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    this.group.add(dioramaGroup);
 
     // 3. Drifting Arctic Snowflakes widened for 20m x 20m arena!
     const snowCount = 210;
@@ -541,11 +732,23 @@ export class BrokenIceVisuals {
   }
 
   update(state: MapDynamicSnapshot['brokenIce'] | undefined, time: number, dt: number): void {
-    // Animate ocean wave bobbing, scrolling wave bump ripples & distant icebergs
+    // Animate ocean wave bobbing, scrolling wave bump ripples, aurora curtains & distant glaciers/buoys
     this.oceanMesh.position.y = ICE_WATER_Y + Math.sin(time * 2.0) * 0.045;
     this.oceanWaveBump.offset.set((time * 0.055) % 1, (time * 0.032) % 1);
+    this.auroraTex.offset.x = (time * 0.022) % 1;
+    for (const ar of this.auroraRibbons) {
+      const ph = ar.userData.phase as number;
+      ar.position.y = (ar.userData.baseY as number) + Math.sin(time * 0.55 + ph) * 1.1;
+      ar.rotation.z = Math.sin(time * 0.32 + ph) * 0.035;
+    }
     for (const bg of this.icebergs) {
-      bg.position.y = bg.userData.baseY + Math.sin(time * 0.9 + bg.userData.phase) * 0.16;
+      bg.position.y = bg.userData.baseY + Math.sin(time * 0.8 + bg.userData.phase) * 0.14;
+    }
+    for (const buoy of this.polarBuoys) {
+      const ph = buoy.userData.phase as number;
+      buoy.position.y = (buoy.userData.baseY as number) + Math.sin(time * 1.8 + ph) * 0.16;
+      buoy.rotation.z = Math.sin(time * 1.3 + ph) * 0.12;
+      buoy.rotation.x = Math.cos(time * 1.1 + ph) * 0.08;
     }
 
     // Drift snow downward

@@ -9,6 +9,118 @@ import {
 } from '@shared/constants';
 import type { CoffeePuddleSnapshot, MapDynamicSnapshot } from '@shared/protocol';
 
+let cachedOfficeSunbeamTex: THREE.CanvasTexture | null = null;
+let cachedOfficeClockTex: THREE.CanvasTexture | null = null;
+
+/** Module-level cached 128x128 soft warm afternoon sunbeam volumetric gradient texture */
+function getOfficeSunbeamTexture(): THREE.CanvasTexture {
+  if (cachedOfficeSunbeamTex) return cachedOfficeSunbeamTex;
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, s, s);
+
+  const vGrad = ctx.createLinearGradient(0, 0, 0, s);
+  vGrad.addColorStop(0.0, 'rgba(255, 240, 195, 0.88)');
+  vGrad.addColorStop(0.55, 'rgba(255, 224, 158, 0.42)');
+  vGrad.addColorStop(1.0, 'rgba(255, 218, 145, 0.0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, s, s);
+
+  // Soft horizontal feathering on left & right edges
+  ctx.globalCompositeOperation = 'destination-in';
+  const hGrad = ctx.createLinearGradient(0, 0, s, 0);
+  hGrad.addColorStop(0.0, 'rgba(255,255,255,0)');
+  hGrad.addColorStop(0.25, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(0.75, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, s, s);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedOfficeSunbeamTex = tex;
+  return tex;
+}
+
+/** Module-level cached 256x256 Wall Clock Face pointing at 17:59 (1 minute to clock out!) */
+function getOfficeClockTexture(): THREE.CanvasTexture {
+  if (cachedOfficeClockTex) return cachedOfficeClockTex;
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const cx = s / 2;
+  const cy = s / 2;
+
+  ctx.fillStyle = '#FFFBF2';
+  ctx.beginPath();
+  ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle highlight wedge between 59 and 60 minutes (clock-out countdown!)
+  ctx.fillStyle = 'rgba(255, 89, 100, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, cx - 18, -Math.PI / 2 - (Math.PI * 2) / 60, -Math.PI / 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // 12 Hour tick marks
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    const isQuarter = i % 3 === 0;
+    const r0 = cx - (isQuarter ? 30 : 22);
+    const r1 = cx - 10;
+    ctx.strokeStyle = i === 0 || i === 6 ? '#E63946' : '#3E2F26';
+    ctx.lineWidth = isQuarter ? 7 : 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#E63946';
+  ctx.font = '900 22px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('17:59', cx, cy - 42);
+
+  // Hour hand pointing right at 5:59 (almost straight down at 6)
+  const hourAngle = ((5 + 59 / 60) / 12) * Math.PI * 2 - Math.PI / 2;
+  ctx.strokeStyle = '#2A221E';
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(hourAngle) * 58, cy + Math.sin(hourAngle) * 58);
+  ctx.stroke();
+
+  // Minute hand pointing at 59 minutes (one tick before 12!)
+  const minAngle = (59 / 60) * Math.PI * 2 - Math.PI / 2;
+  ctx.strokeStyle = '#2A221E';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(minAngle) * 86, cy + Math.sin(minAngle) * 86);
+  ctx.stroke();
+
+  // Center brass pin
+  ctx.fillStyle = '#D97706';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedOfficeClockTex = tex;
+  return tex;
+}
+
 interface CoffeePuddleVisual {
   group: THREE.Group;
   puddleMesh: THREE.Mesh;
@@ -364,6 +476,7 @@ export class OfficeDeskVisuals {
   private shredderRollerL: THREE.Mesh;
   private shredderRollerR: THREE.Mesh;
   private shredPaperStrips: THREE.Mesh[] = [];
+  private clockSecondPivot: THREE.Group;
   private lowQuality = false;
 
   setQualityMode(mode: 'high' | 'low'): void {
@@ -700,6 +813,180 @@ export class OfficeDeskVisuals {
       this.shredPaperStrips.push(st);
     }
     this.group.add(shredGroup);
+
+    // 6. Miniature-Figurine Giant Cozy Office Room Diorama (24m ~ 42m from camera behind -Z & ±X, NEVER blocking +Z!)
+    const roomDiorama = new THREE.Group();
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#EFE2CD', roughness: 0.92 });
+    const trimWoodMat = new THREE.MeshStandardMaterial({ color: '#B07B4E', roughness: 0.72 });
+    const shelfWoodMat = new THREE.MeshStandardMaterial({ color: '#99643C', roughness: 0.75 });
+    const blindMat = new THREE.MeshStandardMaterial({ color: '#FAF3E6', roughness: 0.65 });
+
+    // Soft sunlit back wall + warm wainscoting molding
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(120, 56), wallMat);
+    backWall.position.set(0, 8, -25.5);
+    const molding = new THREE.Mesh(new THREE.BoxGeometry(120, 0.9, 0.45), trimWoodMat);
+    molding.position.set(0, -3.5, -25.2);
+    roomDiorama.add(backWall, molding);
+
+    // 6a. Left-Rear Giant Floor-to-Ceiling Venetian Blind Window + Angled Volumetric Warm Sunbeams!
+    const winGroup = new THREE.Group();
+    winGroup.position.set(-18.5, 1.5, -24.8);
+    const windowGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.5, 18),
+      new THREE.MeshBasicMaterial({ color: '#FFF7DF' })
+    );
+    const frameThick = 0.85;
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(15.2, frameThick, 0.75), trimWoodMat);
+    frameTop.position.y = 9.0;
+    const frameBot = frameTop.clone();
+    frameBot.position.y = -9.0;
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(frameThick, 18, 0.75), trimWoodMat);
+    frameL.position.x = -7.2;
+    const frameR = frameL.clone();
+    frameR.position.x = 7.2;
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.45, 18, 0.6), trimWoodMat);
+    winGroup.add(windowGlow, frameTop, frameBot, frameL, frameR, mullionV);
+
+    // Tilted horizontal Venetian blind slats across upper half of window
+    const slatGeo = new THREE.BoxGeometry(13.6, 0.42, 0.22);
+    for (let i = 0; i < 8; i++) {
+      const slat = new THREE.Mesh(slatGeo, blindMat);
+      slat.position.set(0, 8.2 - i * 0.92, 0.3);
+      slat.rotation.x = 0.28;
+      winGroup.add(slat);
+    }
+    roomDiorama.add(winGroup);
+
+    // 3 Soft Slanting Afternoon Sunbeam Shaft Planes (AdditiveBlending, depthWrite: false)
+    const sunbeamMat = new THREE.MeshBasicMaterial({
+      map: getOfficeSunbeamTexture(),
+      color: '#FFE5A8',
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beamOffsets: [number, number, number, number][] = [
+      [-14.5, 0.5, -22.2, 6.2],
+      [-9.5, -0.5, -20.5, 5.4],
+      [-19.2, -1.2, -20.8, 5.0],
+    ];
+    for (const [bx, by, bz, bw] of beamOffsets) {
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(bw, 26), sunbeamMat);
+      beam.position.set(bx, by, bz);
+      beam.rotation.z = -0.46;
+      beam.rotation.y = 0.18;
+      roomDiorama.add(beam);
+    }
+
+    // 6b. Right-Rear Giant Wooden Bookcase / File Cabinet with Colorful Folders & Books
+    const shelfGroup = new THREE.Group();
+    shelfGroup.position.set(18.5, -1.5, -23.2);
+    const shelfBack = new THREE.Mesh(new THREE.BoxGeometry(11.6, 19.5, 0.45), shelfWoodMat);
+    shelfBack.position.z = -1.3;
+    const shelfSideL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 19.5, 2.9), shelfWoodMat);
+    shelfSideL.position.x = -5.5;
+    const shelfSideR = shelfSideL.clone();
+    shelfSideR.position.x = 5.5;
+    shelfGroup.add(shelfBack, shelfSideL, shelfSideR);
+
+    const folderColors = ['#FF6B6B', '#4ECDC4', '#FFD166', '#5C7AEA', '#F78C6B', '#A06CD5'];
+    const folderMats = folderColors.map(
+      (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.55 })
+    );
+    const plankGeo = new THREE.BoxGeometry(11.6, 0.55, 2.9);
+    for (let row = 0; row < 5; row++) {
+      const sy = -8.6 + row * 4.2;
+      const plank = new THREE.Mesh(plankGeo, shelfWoodMat);
+      plank.position.y = sy;
+      shelfGroup.add(plank);
+      if (row < 4) {
+        for (let b = 0; b < 6; b++) {
+          const bh = 2.0 + ((row * 3 + b) % 3) * 0.52;
+          const bw = 1.05 + ((b + row) % 2) * 0.35;
+          const binder = new THREE.Mesh(
+            new THREE.BoxGeometry(bw, bh, 2.0),
+            folderMats[(row * 5 + b) % folderMats.length]
+          );
+          binder.position.set(-4.1 + b * 1.62, sy + 0.28 + bh * 0.5, 0);
+          if (b === 5 && row % 2 === 0) binder.rotation.z = 0.16;
+          shelfGroup.add(binder);
+        }
+      }
+    }
+    roomDiorama.add(shelfGroup);
+
+    // 6c. Giant Potted Monstera / Tropical Office Plant on Right Flank (x = 24, z = -15)
+    const plantGroup = new THREE.Group();
+    plantGroup.position.set(24.5, -7.8, -15.5);
+    const potMat = new THREE.MeshStandardMaterial({ color: '#D67B52', roughness: 0.65 });
+    const plantLeafMat = new THREE.MeshStandardMaterial({
+      color: '#2F8F5B',
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const plantLeafLightMat = new THREE.MeshStandardMaterial({
+      color: '#46AC71',
+      roughness: 0.52,
+      side: THREE.DoubleSide,
+    });
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.1, 4.4, 14), potMat);
+    pot.position.y = 2.2;
+    const potRim = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.3, 8, 16), potMat);
+    potRim.rotation.x = Math.PI / 2;
+    potRim.position.y = 4.35;
+    plantGroup.add(pot, potRim);
+
+    const leafGeo = new THREE.CircleGeometry(2.2, 8);
+    leafGeo.scale(0.72, 1.32, 1);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.3;
+      const stemPivot = new THREE.Group();
+      stemPivot.position.set(0, 4.1, 0);
+      stemPivot.rotation.y = a;
+      stemPivot.rotation.z = 0.28 + (i % 3) * 0.16;
+      const h = 4.2 + (i % 3) * 1.6;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, h, 6), plantLeafMat);
+      stem.position.y = h * 0.5;
+      const blade = new THREE.Mesh(leafGeo, i % 2 === 0 ? plantLeafMat : plantLeafLightMat);
+      blade.position.set(0, h + 1.3, 0.35);
+      blade.rotation.x = 0.62;
+      stemPivot.add(stem, blade);
+      plantGroup.add(stemPivot);
+    }
+    roomDiorama.add(plantGroup);
+
+    // 6d. Rear-Wall Round Office Clock Stuck Dramatically at 17:59 (framed visibly beside monitor!)
+    const clockGroup = new THREE.Group();
+    clockGroup.position.set(10.8, 4.2, -24.7);
+    const clockBezel = new THREE.Mesh(
+      new THREE.TorusGeometry(2.65, 0.24, 10, 32),
+      new THREE.MeshStandardMaterial({ color: '#784824', roughness: 0.42, metalness: 0.22 })
+    );
+    const clockFace = new THREE.Mesh(
+      new THREE.CircleGeometry(2.58, 32),
+      new THREE.MeshStandardMaterial({ map: getOfficeClockTexture(), roughness: 0.48 })
+    );
+    this.clockSecondPivot = new THREE.Group();
+    this.clockSecondPivot.position.z = 0.1;
+    const secHand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.05, 0.05),
+      new THREE.MeshBasicMaterial({ color: '#E63946' })
+    );
+    secHand.position.y = 0.75;
+    this.clockSecondPivot.add(secHand);
+    clockGroup.add(clockFace, clockBezel, this.clockSecondPivot);
+    roomDiorama.add(clockGroup);
+
+    // Strictly guarantee zero shadow overhead on all distant room diorama meshes
+    roomDiorama.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    this.group.add(roomDiorama);
   }
 
   private ensureCoffee(snap: CoffeePuddleSnapshot): CoffeePuddleVisual {
@@ -773,9 +1060,11 @@ export class OfficeDeskVisuals {
   }
 
   update(state: MapDynamicSnapshot['officeDesk'] | undefined, time: number, dt: number): void {
-    // Always rotate shredder rollers menacingly!
+    // Always rotate shredder rollers menacingly & tick the 17:59 wall clock second hand!
     this.shredderRollerL.rotation.x = time * 4.5;
     this.shredderRollerR.rotation.x = -time * 4.5;
+    // Second hand ticks right near the 58-59s mark, teasing clock-out time!
+    this.clockSecondPivot.rotation.z = 0.14 + Math.sin(time * 2.0) * 0.06;
     for (const st of this.shredPaperStrips) {
       st.position.y = st.userData.baseY + Math.sin(time * 3.5 + st.userData.phase) * 0.35;
       st.rotation.y = time * 2.1 + st.userData.phase;

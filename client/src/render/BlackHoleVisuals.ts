@@ -10,6 +10,110 @@ import {
 } from '@shared/constants';
 import type { BlackHoleSnapshot } from '@shared/protocol';
 
+let cachedNebulaCloudTex: THREE.CanvasTexture | null = null;
+let cachedGasGiantTex: THREE.CanvasTexture | null = null;
+let cachedPlanetRingTex: THREE.CanvasTexture | null = null;
+
+/** Module-level cached 256x256 purple-cyan cosmic nebula glow cloud texture */
+function getNebulaCloudTexture(): THREE.CanvasTexture {
+  if (cachedNebulaCloudTex) return cachedNebulaCloudTex;
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, s, s);
+
+  const blobs: [number, number, number, string, string][] = [
+    [128, 128, 118, 'rgba(139, 92, 246, 0.65)', 'rgba(139, 92, 246, 0)'],
+    [92, 110, 86, 'rgba(56, 189, 248, 0.55)', 'rgba(56, 189, 248, 0)'],
+    [164, 142, 82, 'rgba(236, 72, 153, 0.48)', 'rgba(236, 72, 153, 0)'],
+    [126, 122, 46, 'rgba(232, 244, 255, 0.42)', 'rgba(232, 244, 255, 0)'],
+  ];
+  for (const [bx, by, br, c0, c1] of blobs) {
+    const g = ctx.createRadialGradient(bx, by, 4, bx, by, br);
+    g.addColorStop(0, c0);
+    g.addColorStop(1, c1);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedNebulaCloudTex = tex;
+  return tex;
+}
+
+/** Module-level cached 256x128 banded sci-fi gas giant atmosphere texture */
+function getGasGiantTexture(): THREE.CanvasTexture {
+  if (cachedGasGiantTex) return cachedGasGiantTex;
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0.0, '#1E1B4B');
+  g.addColorStop(0.18, '#4338CA');
+  g.addColorStop(0.32, '#38BDF8');
+  g.addColorStop(0.46, '#7E22CE');
+  g.addColorStop(0.58, '#C084FC');
+  g.addColorStop(0.72, '#0284C7');
+  g.addColorStop(0.86, '#312E81');
+  g.addColorStop(1.0, '#111827');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // Swirling storm bands
+  for (let i = 0; i < 8; i++) {
+    const y = 14 + i * 14;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(224, 242, 254, 0.26)' : 'rgba(244, 114, 182, 0.22)';
+    ctx.lineWidth = 4 + (i % 3) * 2;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 16) {
+      const wy = y + Math.sin((x / w) * Math.PI * 4 + i) * 3.5;
+      if (x === 0) ctx.moveTo(x, wy);
+      else ctx.lineTo(x, wy);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGasGiantTex = tex;
+  return tex;
+}
+
+/** Module-level cached 256x256 concentric radial planetary ring texture */
+function getPlanetRingTexture(): THREE.CanvasTexture {
+  if (cachedPlanetRingTex) return cachedPlanetRingTex;
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const half = s / 2;
+  ctx.clearRect(0, 0, s, s);
+
+  const g = ctx.createRadialGradient(half, half, half * 0.56, half, half, half);
+  g.addColorStop(0.0, 'rgba(192, 132, 252, 0.0)');
+  g.addColorStop(0.14, 'rgba(192, 132, 252, 0.72)');
+  g.addColorStop(0.32, 'rgba(56, 189, 248, 0.52)');
+  g.addColorStop(0.46, 'rgba(255, 255, 255, 0.18)');
+  g.addColorStop(0.62, 'rgba(244, 114, 182, 0.65)');
+  g.addColorStop(0.84, 'rgba(125, 211, 252, 0.42)');
+  g.addColorStop(1.0, 'rgba(125, 211, 252, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedPlanetRingTex = tex;
+  return tex;
+}
+
 interface AnchorPillarVisual {
   group: THREE.Group;
   ledMat: THREE.MeshStandardMaterial;
@@ -333,6 +437,8 @@ export class BlackHoleVisuals {
 
   private reactorRings: THREE.Mesh[] = [];
   private starField: THREE.Points;
+  private stationRingGroup: THREE.Group;
+  private gasGiantPlanet: THREE.Mesh;
   private lowQuality = false;
 
   constructor(maxAnisotropy = 8) {
@@ -696,6 +802,121 @@ export class BlackHoleVisuals {
     });
     this.starField = new THREE.Points(starGeo, starMat);
     this.group.add(this.starField);
+
+    // 8. Distant Deep-Space Diorama (Cosmic Nebula Halos, Ringed Gas Giant & r≈44m Orbital Space Station Ring)
+    // Pure visual low-poly framing; orbital ring passes safely behind camera on +Z and frames -Z/±X horizon!
+    const spaceDiorama = new THREE.Group();
+
+    // 8a. 3 Purple-Cyan Cosmic Nebula Glow Planes framed visibly across -Z deep space
+    const nebulaTex = getNebulaCloudTexture();
+    const nebulaDefs: [number, number, number, number, number, string][] = [
+      [-26, -3, -52, 46, 0.55, '#C084FC'],
+      [28, -2, -56, 52, 0.5, '#38BDF8'],
+      [2, 2, -64, 58, 0.42, '#F472B6'],
+    ];
+    for (const [nx, ny, nz, sz, op, tint] of nebulaDefs) {
+      const nMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(sz, sz * 0.72),
+        new THREE.MeshBasicMaterial({
+          map: nebulaTex,
+          color: tint,
+          transparent: true,
+          opacity: op,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        })
+      );
+      nMesh.position.set(nx, ny, nz);
+      nMesh.rotation.z = nx * 0.015;
+      spaceDiorama.add(nMesh);
+    }
+
+    // 8b. Tilted Ringed Sci-Fi Gas Giant Planet in back-left deep space (-Z/-X, framed cleanly in combat view!)
+    const planetGroup = new THREE.Group();
+    planetGroup.position.set(-28, -2.5, -42);
+    this.gasGiantPlanet = new THREE.Mesh(
+      new THREE.SphereGeometry(6.6, 24, 18),
+      new THREE.MeshStandardMaterial({
+        map: getGasGiantTexture(),
+        emissive: '#3B1E78',
+        emissiveIntensity: 0.42,
+        roughness: 0.62,
+        fog: false,
+      })
+    );
+    const planetRing = new THREE.Mesh(
+      new THREE.RingGeometry(8.6, 15.2, 48),
+      new THREE.MeshBasicMaterial({
+        map: getPlanetRingTexture(),
+        transparent: true,
+        opacity: 0.84,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    planetRing.rotation.set(Math.PI * 0.41, 0.14, 0.28);
+    planetGroup.add(this.gasGiantPlanet, planetRing);
+    spaceDiorama.add(planetGroup);
+
+    // 8c. Slowly Rotating Orbital Space Station Ring Truss & Solar Sail Arrays (r = 44m, y = -3.5)
+    this.stationRingGroup = new THREE.Group();
+    this.stationRingGroup.position.set(0, -3.5, 0);
+    const trussMat = new THREE.MeshStandardMaterial({
+      color: '#2A364F',
+      roughness: 0.5,
+      metalness: 0.65,
+    });
+    const solarPanelMat = new THREE.MeshStandardMaterial({
+      color: '#0F2957',
+      emissive: '#0284C7',
+      emissiveIntensity: 0.28,
+      roughness: 0.28,
+      metalness: 0.55,
+    });
+    const nodeGlowMat = new THREE.MeshBasicMaterial({ color: '#38BDF8' });
+
+    const outerTruss = new THREE.Mesh(new THREE.TorusGeometry(44, 0.48, 6, 48), trussMat);
+    outerTruss.rotation.x = Math.PI / 2;
+    const innerRail = new THREE.Mesh(
+      new THREE.TorusGeometry(42.4, 0.14, 5, 48),
+      new THREE.MeshBasicMaterial({ color: '#38BDF8', transparent: true, opacity: 0.45 })
+    );
+    innerRail.rotation.x = Math.PI / 2;
+    this.stationRingGroup.add(outerTruss, innerRail);
+
+    const hubGeo = new THREE.BoxGeometry(2.6, 1.8, 2.6);
+    const wingGeo = new THREE.BoxGeometry(7.2, 0.14, 2.8);
+    const beaconGeo = new THREE.SphereGeometry(0.32, 8, 6);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const node = new THREE.Group();
+      node.position.set(Math.cos(ang) * 44, 0, Math.sin(ang) * 44);
+      node.rotation.y = -ang;
+
+      const hub = new THREE.Mesh(hubGeo, trussMat);
+      const wingUp = new THREE.Mesh(wingGeo, solarPanelMat);
+      wingUp.position.set(0, 0.4, 4.2);
+      wingUp.rotation.x = 0.22;
+      const wingDown = new THREE.Mesh(wingGeo, solarPanelMat);
+      wingDown.position.set(0, -0.4, -4.2);
+      wingDown.rotation.x = -0.22;
+      const beacon = new THREE.Mesh(beaconGeo, nodeGlowMat);
+      beacon.position.y = 1.2;
+
+      node.add(hub, wingUp, wingDown, beacon);
+      this.stationRingGroup.add(node);
+    }
+    spaceDiorama.add(this.stationRingGroup);
+
+    spaceDiorama.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    this.group.add(spaceDiorama);
   }
 
   setQualityMode(mode: 'high' | 'low'): void {
@@ -717,6 +938,8 @@ export class BlackHoleVisuals {
       ring.rotation.z = time * (idx % 2 === 0 ? 0.35 : -0.28) * (1 + pull * 1.8);
     });
     this.starField.rotation.y = time * 0.02;
+    this.stationRingGroup.rotation.y = time * 0.032;
+    this.gasGiantPlanet.rotation.y = time * 0.045;
 
     this.floorIrisRing.rotation.z =
       time * (phase === 'pulling' ? 4.8 : phase === 'warning' ? 2.6 : 0.7);

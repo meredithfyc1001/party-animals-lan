@@ -16,6 +16,444 @@ import { StadiumVisuals } from './StadiumVisuals';
 import { SubmarineVisuals } from './SubmarineVisuals';
 import { TrophyGoalVisuals } from './TrophyGoalVisuals';
 
+export type StageMode = 'arena' | 'podium' | 'stadium';
+
+export interface SceneAtmosphereTheme {
+  key: string;
+  topColor: string;
+  midColor: string;
+  horizonColor: string;
+  sunColor: string;
+  sunDir: [number, number, number];
+  sunIntensity: number;
+  fogNear: number;
+  fogFar: number;
+  envIntensity: number;
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  sunLightIntensity: number;
+  rimColor: string;
+  rimIntensity: number;
+}
+
+/**
+ * Unified 6-Scene Atmosphere & Sky Dome Theme Table:
+ * Ensures sky dome horizon, scene.fog, scene.background, and PBR lights match seamlessly
+ * with zero per-frame color reallocation.
+ */
+export function getSceneAtmosphereTheme(stageMode: StageMode, mapId: MapId): SceneAtmosphereTheme {
+  if (stageMode === 'stadium') {
+    return {
+      key: 'stadium',
+      topColor: '#1650C4',
+      midColor: '#3BB6EB',
+      horizonColor: '#CDEBF2',
+      sunColor: '#FFE59E',
+      sunDir: [0.32, 0.34, -0.88],
+      sunIntensity: 0.28,
+      fogNear: 48,
+      fogFar: 142,
+      envIntensity: 0.76,
+      hemiSky: '#F5FBFF',
+      hemiGround: '#3B8A57',
+      hemiIntensity: 0.88,
+      sunLightIntensity: 1.5,
+      rimColor: '#FFE5B4',
+      rimIntensity: 0.6,
+    };
+  }
+  if (stageMode === 'podium') {
+    return {
+      key: 'podium',
+      topColor: '#298AE8',
+      midColor: '#7BD6FA',
+      horizonColor: '#F4ECD8',
+      sunColor: '#FFE6A8',
+      sunDir: [0.4, 0.32, -0.86],
+      sunIntensity: 0.25,
+      fogNear: 45,
+      fogFar: 138,
+      envIntensity: 0.76,
+      hemiSky: '#F5FBFF',
+      hemiGround: '#80B8DE',
+      hemiIntensity: 0.88,
+      sunLightIntensity: 1.5,
+      rimColor: '#FFD6A5',
+      rimIntensity: 0.6,
+    };
+  }
+  if (mapId === 'broken_ice') {
+    return {
+      key: 'arena:broken_ice',
+      topColor: '#1C6DB8',
+      midColor: '#74C7F0',
+      horizonColor: '#DCF4FF',
+      sunColor: '#E8FBFF',
+      sunDir: [-0.32, 0.36, -0.88],
+      sunIntensity: 0.18,
+      fogNear: 45,
+      fogFar: 138,
+      envIntensity: 0.76,
+      hemiSky: '#ECFAFF',
+      hemiGround: '#5AA8D6',
+      hemiIntensity: 0.84,
+      sunLightIntensity: 1.42,
+      rimColor: '#A8E6FF',
+      rimIntensity: 0.6,
+    };
+  }
+  if (mapId === 'office_desk') {
+    return {
+      key: 'arena:office_desk',
+      topColor: '#F7F1E5',
+      midColor: '#F3E2CA',
+      horizonColor: '#EED3B3',
+      sunColor: '#FFE5B2',
+      sunDir: [-0.55, 0.42, -0.72],
+      sunIntensity: 0.22,
+      fogNear: 46,
+      fogFar: 140,
+      envIntensity: 0.68,
+      hemiSky: '#FFF8EB',
+      hemiGround: '#9E8B76',
+      hemiIntensity: 0.82,
+      sunLightIntensity: 1.45,
+      rimColor: '#FFD5A5',
+      rimIntensity: 0.56,
+    };
+  }
+  if (mapId === 'black_hole') {
+    return {
+      key: 'arena:black_hole',
+      topColor: '#060916',
+      midColor: '#121636',
+      horizonColor: '#241948',
+      sunColor: '#B57BFF',
+      sunDir: [-0.36, 0.25, -0.9],
+      sunIntensity: 0.14,
+      fogNear: 48,
+      fogFar: 148,
+      envIntensity: 0.88,
+      hemiSky: '#B9D8FF',
+      hemiGround: '#281E4A',
+      hemiIntensity: 0.78,
+      sunLightIntensity: 1.38,
+      rimColor: '#C084FC',
+      rimIntensity: 0.76,
+    };
+  }
+  if (mapId === 'submarine') {
+    return {
+      key: 'arena:submarine',
+      topColor: '#18578A',
+      midColor: '#4D9AC0',
+      horizonColor: '#9CD3E6',
+      sunColor: '#FFF0C2',
+      sunDir: [0.38, 0.28, -0.88],
+      sunIntensity: 0.22,
+      fogNear: 45,
+      fogFar: 138,
+      envIntensity: 0.78,
+      hemiSky: '#CFE9FF',
+      hemiGround: '#163D5C',
+      hemiIntensity: 0.86,
+      sunLightIntensity: 1.42,
+      rimColor: '#7DD3FC',
+      rimIntensity: 0.68,
+    };
+  }
+  return {
+    key: 'arena:cliffside',
+    topColor: '#298AE8',
+    midColor: '#7BD6FA',
+    horizonColor: '#F4ECD8',
+    sunColor: '#FFE6A8',
+    sunDir: [0.42, 0.34, -0.84],
+    sunIntensity: 0.24,
+    fogNear: 45,
+    fogFar: 138,
+    envIntensity: 0.68,
+    hemiSky: '#EBF7FF',
+    hemiGround: '#74AED6',
+    hemiIntensity: 0.84,
+    sunLightIntensity: 1.48,
+    rimColor: '#FFD2A6',
+    rimIntensity: 0.58,
+  };
+}
+
+/**
+ * 1 Draw-Call Procedural 3-Band Gradient Sky Dome (0 texture lookups, ACES tone-mapped)
+ */
+function createGradientSkyDome(): {
+  mesh: THREE.Mesh;
+  applyTheme: (theme: SceneAtmosphereTheme) => void;
+} {
+  const uniforms = {
+    uTopColor: { value: new THREE.Color('#298AE8') },
+    uMidColor: { value: new THREE.Color('#7BD6FA') },
+    uHorizonColor: { value: new THREE.Color('#F4ECD8') },
+    uSunColor: { value: new THREE.Color('#FFE6A8') },
+    uSunDir: { value: new THREE.Vector3(0.42, 0.34, -0.84).normalize() },
+    uSunIntensity: { value: 0.24 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunDir;
+      uniform float uSunIntensity;
+      varying vec3 vDir;
+
+      void main() {
+        vec3 dir = normalize(vDir);
+        float h = dir.y;
+        // Calibrated so both elevated 38-deg combat camera (h in -0.65..-0.18)
+        // and front-facing podium photo camera (h in -0.35..+0.25) display a vivid 3-band gradient!
+        float tMid = smoothstep(-0.56, -0.18, h);
+        float tTop = smoothstep(-0.22, 0.24, h);
+        vec3 sky = mix(uHorizonColor, uMidColor, tMid);
+        sky = mix(sky, uTopColor, tTop);
+
+        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+        float sunGlow = pow(sunDot, 6.0) * uSunIntensity + pow(sunDot, 36.0) * (uSunIntensity * 0.55);
+        sky += uSunColor * sunGlow;
+
+        gl_FragColor = vec4(sky, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(195, 24, 16), mat);
+  mesh.renderOrder = -1000;
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+
+  return {
+    mesh,
+    applyTheme(theme: SceneAtmosphereTheme) {
+      uniforms.uTopColor.value.set(theme.topColor);
+      uniforms.uMidColor.value.set(theme.midColor);
+      uniforms.uHorizonColor.value.set(theme.horizonColor);
+      uniforms.uSunColor.value.set(theme.sunColor);
+      uniforms.uSunDir.value.set(theme.sunDir[0], theme.sunDir[1], theme.sunDir[2]).normalize();
+      uniforms.uSunIntensity.value = theme.sunIntensity;
+    },
+  };
+}
+
+let cachedDioramaBalloonTex: THREE.CanvasTexture | null = null;
+function getDioramaBalloonTexture(): THREE.CanvasTexture {
+  if (cachedDioramaBalloonTex) return cachedDioramaBalloonTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const colors = ['#FF6B6B', '#FFF8EB', '#FFD166', '#FFF8EB', '#4ECDC4', '#FFF8EB'];
+  const sw = 128 / colors.length;
+  for (let i = 0; i < colors.length; i++) {
+    ctx.fillStyle = colors[i];
+    ctx.fillRect(i * sw, 0, sw + 1, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedDioramaBalloonTex = tex;
+  return tex;
+}
+
+/**
+ * Builds distant low-poly pastel floating islands, mini lighthouse & drifting hot-air balloons
+ * framing Cliffside & Podium strictly in -Z and ±X (100% clear of +Z camera!).
+ */
+function buildCliffsideAndPodiumDiorama(): {
+  group: THREE.Group;
+  balloons: THREE.Group[];
+} {
+  const group = new THREE.Group();
+  const balloons: THREE.Group[] = [];
+
+  const rockWarmMat = new THREE.MeshStandardMaterial({
+    color: '#D79E79',
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const rockSoftMat = new THREE.MeshStandardMaterial({
+    color: '#C78F72',
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: '#7DD48D',
+    roughness: 0.82,
+    flatShading: true,
+  });
+  const grassMintMat = new THREE.MeshStandardMaterial({
+    color: '#9BE3A1',
+    roughness: 0.85,
+    flatShading: true,
+  });
+  const treeMat = new THREE.MeshStandardMaterial({
+    color: '#52B788',
+    roughness: 0.8,
+    flatShading: true,
+  });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#9C6644', roughness: 0.9 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#FFFDF7', roughness: 0.65 });
+  const coralMat = new THREE.MeshStandardMaterial({ color: '#FF6B6B', roughness: 0.55 });
+  const lanternMat = new THREE.MeshBasicMaterial({ color: '#FFF099' });
+
+  const makeIsland = (x: number, y: number, z: number, rx: number, h: number, mint = false) => {
+    const ig = new THREE.Group();
+    ig.position.set(x, y, z);
+    const under = new THREE.Mesh(
+      new THREE.ConeGeometry(rx, h, 7),
+      mint ? rockSoftMat : rockWarmMat
+    );
+    under.rotation.x = Math.PI;
+    under.position.y = -h * 0.5;
+    const top = new THREE.Mesh(
+      new THREE.CylinderGeometry(rx * 1.02, rx * 0.96, 1.5, 7),
+      mint ? grassMintMat : grassMat
+    );
+    top.position.y = 0.7;
+    ig.add(under, top);
+    group.add(ig);
+    return ig;
+  };
+
+  const addMiniTree = (parent: THREE.Group, x: number, y: number, z: number, sc = 1) => {
+    const t = new THREE.Group();
+    t.position.set(x, y, z);
+    t.scale.setScalar(sc);
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 1.1, 6), trunkMat);
+    tr.position.y = 0.55;
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 0), treeMat);
+    crown.position.y = 1.5;
+    t.add(tr, crown);
+    parent.add(t);
+  };
+
+  // Island 1 (Back-Left -Z/-X): Floating Island with Mini Coastal Lighthouse!
+  const isl1 = makeIsland(-28, -5.2, -34, 6.4, 10.5, false);
+  addMiniTree(isl1, -2.8, 1.4, 1.0, 1.05);
+  addMiniTree(isl1, -1.5, 1.4, -2.2, 0.85);
+  const lh = new THREE.Group();
+  lh.position.set(1.6, 1.4, -0.4);
+  const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.15, 2.2, 10), whiteMat);
+  lhBase.position.y = 1.1;
+  const lhStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.86, 1.5, 10), coralMat);
+  lhStripe.position.y = 2.95;
+  const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.76, 1.2, 10), whiteMat);
+  lhTop.position.y = 4.3;
+  const lhLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.9, 10), lanternMat);
+  lhLantern.position.y = 5.3;
+  const lhRoof = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.0, 10), coralMat);
+  lhRoof.position.y = 6.2;
+  lh.add(lhBase, lhStripe, lhTop, lhLantern, lhRoof);
+  isl1.add(lh);
+
+  // Island 2 (Back-Right -Z/+X): Pastel Floating Sky-Island with Miniature Waterfall Ribbon
+  const isl2 = makeIsland(30, -4.2, -36, 7.2, 11.5, true);
+  addMiniTree(isl2, 2.2, 1.4, -1.4, 1.15);
+  addMiniTree(isl2, -2.4, 1.4, -1.8, 0.9);
+  const waterfall = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.7, 15.0),
+    new THREE.MeshBasicMaterial({
+      color: '#B5F3FF',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  waterfall.position.set(-2.0, -6.5, 5.5);
+  waterfall.rotation.y = -0.35;
+  isl2.add(waterfall);
+
+  // Island 3 (Far-North -Z): Soft Twin-Peak Pastel Horizon Archipelago behind Podium & Cliffside
+  const isl3 = makeIsland(2, -9.5, -52, 11.5, 10.5, false);
+  const peakA = new THREE.Mesh(new THREE.ConeGeometry(5.6, 7.6, 6), rockSoftMat);
+  peakA.position.set(-4.0, 4.6, -1.2);
+  const peakB = new THREE.Mesh(new THREE.ConeGeometry(4.4, 5.8, 6), grassMintMat);
+  peakB.position.set(4.2, 3.6, 0.4);
+  isl3.add(peakA, peakB);
+
+  // Flanking Sea Stacks on West & East (kept strictly away from +Z camera!)
+  makeIsland(-42, -8.5, -10, 5.6, 9.8, true);
+  makeIsland(43, -7.8, -12, 5.8, 10.2, false);
+
+  // 3 Slowly Drifting Pastel Hot-Air Balloons framed visibly across both Combat & Podium views
+  const balloonMat = new THREE.MeshStandardMaterial({
+    map: getDioramaBalloonTexture(),
+    roughness: 0.45,
+  });
+  const basketMat = new THREE.MeshStandardMaterial({ color: '#9C6644', roughness: 0.85 });
+  const cordMat = new THREE.MeshBasicMaterial({ color: '#FFF3DA' });
+  const balloonSpecs: [number, number, number, number, string][] = [
+    [-16, -0.5, -28, 1.45, '#FF758F'],
+    [18, 0.2, -31, 1.55, '#4CC9F0'],
+    [-30, -1.2, -14, 1.35, '#FFD166'],
+  ];
+
+  for (let i = 0; i < balloonSpecs.length; i++) {
+    const [bx, by, bz, sc, tint] = balloonSpecs[i];
+    const bg = new THREE.Group();
+    bg.position.set(bx, by, bz);
+    bg.scale.setScalar(sc);
+
+    const envMat = i === 0 ? balloonMat : new THREE.MeshStandardMaterial({ color: tint, roughness: 0.42 });
+    const env = new THREE.Mesh(new THREE.SphereGeometry(1.45, 14, 12), envMat);
+    env.scale.set(1.0, 1.2, 1.0);
+    env.position.y = 1.6;
+    const stripeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.42, 0.14, 6, 16),
+      whiteMat
+    );
+    stripeRing.rotation.x = Math.PI / 2;
+    stripeRing.position.y = 1.65;
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.55, 0.68), basketMat);
+    basket.position.y = -0.65;
+    const cordL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4), cordMat);
+    cordL.position.set(-0.24, 0.15, 0);
+    const cordR = cordL.clone();
+    cordR.position.x = 0.24;
+
+    bg.add(env, stripeRing, basket, cordL, cordR);
+    bg.userData = { baseX: bx, baseY: by, phase: i * 2.15 + 0.6 };
+    group.add(bg);
+    balloons.push(bg);
+  }
+
+  // Strictly guarantee zero shadow map overhead on all distant diorama meshes
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
+  });
+
+  return { group, balloons };
+}
+
 function createCliffsideFloorTextures(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
@@ -36,7 +474,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
   bCtx.scale(0.5, 0.5);
   const bs = bSize / size;
 
-  // 2K Warm Sunlit Stone-Brick & Inlaid Timber Checkerboard Arena
   ctx.fillStyle = '#F2DFC0';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#484848';
@@ -50,7 +487,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
       const py = gy * step;
       const isLight = (gx + gy) % 2 === 0;
 
-      // Recessed mortar grout gap around each beveled slab
       const g = ctx.createLinearGradient(px, py, px + step, py + step);
       if (isLight) {
         g.addColorStop(0, '#FFF8E7');
@@ -62,7 +498,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
       ctx.fillStyle = g;
       ctx.fillRect(px + 5, py + 5, step - 10, step - 10);
 
-      // Subtle bevel highlight (top/left) & bevel shadow (bottom/right)
       ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.fillRect(px + 5, py + 5, step - 10, 5);
       ctx.fillRect(px + 5, py + 5, 5, step - 10);
@@ -70,7 +505,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
       ctx.fillRect(px + 5, py + step - 10, step - 10, 5);
       ctx.fillRect(px + step - 10, py + 5, 5, step - 10);
 
-      // Delicate stone speckle & wood-inlay grain strokes inside tile
       ctx.strokeStyle = isLight ? 'rgba(210, 175, 128, 0.14)' : 'rgba(170, 120, 68, 0.16)';
       ctx.lineWidth = 2;
       for (let s = 18; s < step - 16; s += 20) {
@@ -80,7 +514,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
         ctx.stroke();
       }
 
-      // Bump height plateau with beveled edge
       bCtx.fillStyle = isLight ? '#C8C8C8' : '#B4B4B4';
       bCtx.fillRect((px + 6) * bs, (py + 6) * bs, (step - 12) * bs, (step - 12) * bs);
       bCtx.strokeStyle = '#E8E8E8';
@@ -92,7 +525,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
   const cx = size / 2;
   const cy = size / 2;
 
-  // Carved Center Paw Medallion
   ctx.beginPath();
   ctx.arc(cx, cy, size * 0.21, 0, Math.PI * 2);
   ctx.strokeStyle = '#FF9B62';
@@ -126,7 +558,6 @@ function createCliffsideFloorTextures(maxAnisotropy: number): {
     ctx.fill();
   }
 
-  // Crisp coral & golden dashed cliff warning border
   const border = 84;
   ctx.save();
   ctx.lineWidth = border;
@@ -180,8 +611,9 @@ export interface ArenaSceneHandle {
   podiumGroup: THREE.Group;
   clouds: THREE.Group[];
   setMapTheme: (mapId: MapId) => void;
-  setStageMode: (mode: 'arena' | 'podium' | 'stadium') => void;
+  setStageMode: (mode: StageMode) => void;
   setQualityMode: (mode: 'high' | 'low') => void;
+  updateSkyPosition: (camPos: THREE.Vector3) => void;
   update: (
     time: number,
     dt?: number,
@@ -192,8 +624,8 @@ export interface ArenaSceneHandle {
 }
 
 /**
- * Builds both the Main Dynamic-Theme Cliffside Arena and the Festive 3-Tier Podium Stage
- * so switching seamlessly between Last Stand rounds and Post-Match Podium Brawl is instant!
+ * Builds the 1-Draw-Call Gradient Sky Dome, Dynamic-Theme Arenas, Distant Dioramas
+ * and Festive 3-Tier Podium Stage for instant transitions across all 6 scenes!
  */
 export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   const root = new THREE.Group();
@@ -206,6 +638,15 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   const trophyGoalVisuals = new TrophyGoalVisuals();
   const podiumGroup = new THREE.Group();
   podiumGroup.visible = false;
+
+  // 1 Draw-Call Gradient Sky Dome following camera.position
+  const skyDome = createGradientSkyDome();
+  root.add(skyDome.mesh);
+
+  // Shared Cliffside & Podium Distant Diorama (floating islands, mini lighthouse, hot-air balloons)
+  const cliffDiorama = buildCliffsideAndPodiumDiorama();
+  root.add(cliffDiorama.group);
+
   root.add(trophyGoalVisuals.group, podiumGroup);
 
   let currentQualityMode: 'high' | 'low' = 'low';
@@ -216,7 +657,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     const size = ARENA_HALF_SIZE * 2;
     const { map: cliffsideTexture, bumpMap: cliffsideBump } = createCliffsideFloorTextures(maxAnisotropy);
 
-    // 1. Main cliffside deck top + layered island skirt (1K beveled stone/timber + bump!)
     const topMat = new THREE.MeshStandardMaterial({
       map: cliffsideTexture,
       bumpMap: cliffsideBump,
@@ -259,7 +699,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     underRock.position.set(0, -ARENA_THICKNESS - 2.7, 0);
     arenaGroup.add(underRock);
 
-    // Grab-able rounded cliff rim bumper lip
     const rimMat = new THREE.MeshStandardMaterial({
       color: '#FFCE5C',
       roughness: 0.55,
@@ -281,7 +720,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
       arenaGroup.add(bar);
     }
 
-    // 2. Four corner bumper bollards (matching server physics cylinder colliders!)
     const cornerOffset = ARENA_HALF_SIZE - 0.85;
     const bollardColors = ['#FF6B6B', '#4ECDC4', '#FFD166', '#9B89F5'];
     const corners: [number, number][] = [
@@ -367,7 +805,7 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     return stadiumVisuals;
   };
 
-  // 3. Festive 3-Tier Podium Stage (matching Rapier3D PODIUM_STAGE & PODIUM_BLOCKS!)
+  // 3. Festive 3-Tier Podium Stage
   const stageW = PODIUM_STAGE_HALF_X * 2;
   const stageD = PODIUM_STAGE_HALF_Z * 2;
   const carpetMat = new THREE.MeshStandardMaterial({ color: '#E63956', roughness: 0.78 });
@@ -387,7 +825,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   stageMesh.castShadow = true;
   podiumGroup.add(stageMesh);
 
-  // Gold stage rim trim
   const trimFront = new THREE.Mesh(new THREE.BoxGeometry(stageW + 0.16, 0.18, 0.16), stageTrimMat);
   trimFront.position.set(0, -0.06, PODIUM_STAGE_HALF_Z);
   const trimBack = trimFront.clone();
@@ -398,7 +835,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   trimRight.position.x = PODIUM_STAGE_HALF_X;
   podiumGroup.add(trimFront, trimBack, trimLeft, trimRight);
 
-  // Three physical stepped podium blocks!
   const badgeFgs: Record<number, string> = { 1: '#8A4E00', 2: '#3B4D61', 3: '#6B2F0E' };
   for (const b of PODIUM_BLOCKS) {
     const badgeTex = createRankBadgeTexture(b.label, b.color, badgeFgs[b.rank] ?? '#333');
@@ -421,7 +857,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     blockMesh.receiveShadow = true;
     podiumGroup.add(blockMesh);
 
-    // Top plush gold/white cap trim
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(b.halfX * 2 + 0.08, 0.08, b.halfZ * 2 + 0.08),
       stageTrimMat
@@ -430,7 +865,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     podiumGroup.add(cap);
   }
 
-  // Festive celebration arch & colorful confetti behind the podium!
   const archMat = new THREE.MeshStandardMaterial({
     color: '#FFF4D4',
     emissive: '#FFE08A',
@@ -441,7 +875,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   arch.position.set(0, 0, -2.55);
   podiumGroup.add(arch);
 
-  // Colorful party bulbs along the arch
   const bulbColors = ['#FF5964', '#FFE74C', '#35A7FF', '#2EC4B6', '#FF9F1C', '#C77DFF'];
   for (let i = 0; i <= 10; i++) {
     const angle = (i / 10) * Math.PI;
@@ -457,7 +890,6 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     podiumGroup.add(bulb);
   }
 
-  // Floating celebration confetti meshes in podium scene
   const confetti: THREE.Mesh[] = [];
   const confettiGeo = new THREE.PlaneGeometry(0.22, 0.14);
   for (let i = 0; i < 42; i++) {
@@ -483,9 +915,11 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     roughness: 0.35,
     metalness: 0.08,
   });
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(140, 48), seaMat);
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(155, 48), seaMat);
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = -18;
+  sea.castShadow = false;
+  sea.receiveShadow = false;
   root.add(sea);
 
   const clouds: THREE.Group[] = [];
@@ -497,13 +931,11 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   });
 
   const cloudPositions: [number, number, number, number][] = [
-    [-24, -3.5, -19, 1.45],
-    [25, -2.5, -21, 1.65],
-    [-28, 2.5, 11, 1.25],
-    [28, 1.2, 13, 1.35],
-    [0, -4.5, -30, 1.95],
-    [-16, -5.5, 27, 1.5],
-    [19, -4.8, 26, 1.4],
+    [-26, -3.2, -22, 1.45],
+    [27, -2.2, -24, 1.65],
+    [-31, 2.5, 4, 1.25],
+    [31, 1.5, 6, 1.35],
+    [0, -3.5, -34, 1.95],
   ];
 
   for (const [cx, cy, cz, scale] of cloudPositions) {
@@ -520,6 +952,8 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     for (const [px, py, pz, r] of puffs) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), cloudMat);
       p.position.set(px, py, pz);
+      p.castShadow = false;
+      p.receiveShadow = false;
       cg.add(p);
     }
     cg.userData.baseY = cy;
@@ -529,7 +963,8 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
   }
 
   let activeMap: MapId | null = null;
-  let currentStageMode: 'arena' | 'podium' | 'stadium' = 'arena';
+  let currentStageMode: StageMode = 'arena';
+  let lastSkyThemeKey = '';
 
   const applyVisibility = () => {
     const isArena = currentStageMode === 'arena';
@@ -553,10 +988,20 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
     if (blackHoleVisuals) blackHoleVisuals.group.visible = isArena && activeMap === 'black_hole';
     if (submarineVisuals) submarineVisuals.group.visible = isArena && activeMap === 'submarine';
 
-    sea.visible = currentStageMode === 'podium' || (isArena && activeMap === 'cliffside');
-    const showClouds = !isArena || activeMap !== 'black_hole';
+    const showCliffVista = currentStageMode === 'podium' || (isArena && (activeMap === 'cliffside' || activeMap === null));
+    sea.visible = showCliffVista;
+    cliffDiorama.group.visible = showCliffVista;
+
+    const showClouds =
+      !isArena || (activeMap !== 'black_hole' && activeMap !== 'office_desk');
     for (const cg of clouds) {
       cg.visible = showClouds;
+    }
+
+    const theme = getSceneAtmosphereTheme(currentStageMode, activeMap ?? 'cliffside');
+    if (theme.key !== lastSkyThemeKey) {
+      lastSkyThemeKey = theme.key;
+      skyDome.applyTheme(theme);
     }
   };
   applyVisibility();
@@ -573,7 +1018,7 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
       );
       applyVisibility();
     },
-    setStageMode(mode: 'arena' | 'podium' | 'stadium') {
+    setStageMode(mode: StageMode) {
       if (mode === currentStageMode) return;
       currentStageMode = mode;
       applyVisibility();
@@ -589,6 +1034,9 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
         cm.visible = !low || idx % 3 === 0;
       });
     },
+    updateSkyPosition(camPos: THREE.Vector3) {
+      skyDome.mesh.position.copy(camPos);
+    },
     update(
       time: number,
       dt = 0.016,
@@ -597,7 +1045,16 @@ export function buildTestArena(maxAnisotropy = 4): ArenaSceneHandle {
       highlightTeamId?: number | null
     ) {
       for (const cg of clouds) {
+        if (!cg.visible) continue;
         cg.position.y = cg.userData.baseY + Math.sin(time * 0.45 + cg.userData.phase) * 0.45;
+      }
+      if (cliffDiorama.group.visible) {
+        for (const bg of cliffDiorama.balloons) {
+          const ph = bg.userData.phase as number;
+          bg.position.y = (bg.userData.baseY as number) + Math.sin(time * 0.65 + ph) * 0.95;
+          bg.position.x = (bg.userData.baseX as number) + Math.sin(time * 0.22 + ph) * 1.8;
+          bg.rotation.z = Math.sin(time * 0.55 + ph) * 0.04;
+        }
       }
       if (currentStageMode === 'arena') {
         if (activeMap === 'broken_ice') {

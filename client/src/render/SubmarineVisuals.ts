@@ -16,6 +16,29 @@ import {
 } from '@shared/constants';
 import type { SubmarineSnapshot } from '@shared/protocol';
 
+let cachedSearchlightBeamTex: THREE.CanvasTexture | null = null;
+
+/** Module-level cached 128x128 soft distance-fading gradient for coastal lighthouse beam */
+function getSearchlightBeamTexture(): THREE.CanvasTexture {
+  if (cachedSearchlightBeamTex) return cachedSearchlightBeamTex;
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, s);
+  g.addColorStop(0.0, 'rgba(255, 245, 190, 0.95)');
+  g.addColorStop(0.45, 'rgba(255, 240, 170, 0.36)');
+  g.addColorStop(1.0, 'rgba(255, 235, 160, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSearchlightBeamTex = tex;
+  return tex;
+}
+
 interface VentVisual {
   id: string;
   group: THREE.Group;
@@ -175,6 +198,20 @@ export class SubmarineVisuals {
   private seaPosAttr: THREE.BufferAttribute;
   private seaBaseZ: Float32Array;
   private wakeFoamMeshes: THREE.Mesh[] = [];
+  private lighthouseBeamPivot: THREE.Group;
+  private navBlinkLights: Array<{ mat: THREE.MeshBasicMaterial; baseColor: THREE.Color }> = [];
+  private distantBuoys: THREE.Group[] = [];
+  private seagulls: Array<{
+    group: THREE.Group;
+    wingL: THREE.Mesh;
+    wingR: THREE.Mesh;
+    centerX: number;
+    centerZ: number;
+    orbitR: number;
+    baseY: number;
+    speed: number;
+    phase: number;
+  }> = [];
   private lowQuality = true;
   private waveUpdateAccum = 0;
 
@@ -543,6 +580,217 @@ export class SubmarineVisuals {
         this.wakeFoamMeshes.push(foam);
       }
     }
+
+    // 8. Distant Open-Sea Coastal Diorama (Strictly in -Z & ±X 42m~85m, ZERO +Z camera obstruction!)
+    const oceanDiorama = new THREE.Group();
+    const rockDarkMat = new THREE.MeshStandardMaterial({
+      color: '#2B4961',
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const rockMidMat = new THREE.MeshStandardMaterial({
+      color: '#3B627D',
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const lhRedMat = new THREE.MeshStandardMaterial({ color: '#E63946', roughness: 0.52 });
+    const lhWhiteMat = new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.55 });
+    const lhLanternMat = new THREE.MeshBasicMaterial({ color: '#FFF4B8' });
+    const shipHullMat = new THREE.MeshStandardMaterial({
+      color: '#334659',
+      roughness: 0.65,
+      flatShading: true,
+    });
+
+    const addReefIsland = (
+      x: number,
+      z: number,
+      peaks: Array<[number, number, number, number]>
+    ) => {
+      const ig = new THREE.Group();
+      ig.position.set(x, SUBMARINE_WATER_Y - 0.3, z);
+      peaks.forEach(([px, pz, rad, h], idx) => {
+        const crag = new THREE.Mesh(
+          new THREE.ConeGeometry(rad, h, 6),
+          idx % 2 === 0 ? rockDarkMat : rockMidMat
+        );
+        crag.position.set(px, h * 0.42, pz);
+        crag.rotation.y = idx * 0.9;
+        ig.add(crag);
+      });
+      oceanDiorama.add(ig);
+      return ig;
+    };
+
+    // Misty archipelago rocky islets around -Z and ±X (framed visibly inside combat & lobby horizon!)
+    const lhIsland = addReefIsland(-25, -28, [
+      [0, 0, 5.4, 3.2],
+      [-3.8, 1.5, 3.2, 2.4],
+      [4.0, -1.2, 3.5, 2.1],
+    ]);
+    addReefIsland(32, -38, [
+      [0, 0, 7.2, 5.5],
+      [-5.2, 1.8, 4.4, 3.6],
+      [5.0, -1.2, 4.8, 4.1],
+    ]);
+    addReefIsland(2, -46, [
+      [-7.5, 1, 6.8, 5.2],
+      [0, -2, 8.8, 7.2],
+      [8.2, 1.5, 6.2, 4.8],
+    ]);
+    addReefIsland(-42, -12, [
+      [0, 0, 5.6, 4.8],
+      [3.0, -2.5, 3.8, 3.2],
+    ]);
+    addReefIsland(44, -14, [
+      [0, 0, 5.8, 4.6],
+      [-3.2, -2.4, 4.0, 3.1],
+    ]);
+
+    // 8a. Red-White Striped Coastal Lighthouse + Rotating Volumetric Pale-Yellow Searchlight Cones!
+    const lhGroup = new THREE.Group();
+    lhGroup.position.set(0, 1.8, 0);
+    const segHeights: [number, number, number, THREE.Material][] = [
+      [1.25, 1.48, 1.65, lhWhiteMat],
+      [1.08, 1.25, 1.45, lhRedMat],
+      [0.94, 1.08, 1.4, lhWhiteMat],
+      [0.82, 0.94, 1.25, lhRedMat],
+    ];
+    let curY = 0;
+    for (const [rt, rb, h, mat] of segHeights) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 12), mat);
+      seg.position.y = curY + h * 0.5;
+      lhGroup.add(seg);
+      curY += h;
+    }
+    const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.05, 0.34, 12), rockDarkMat);
+    gallery.position.y = curY + 0.16;
+    const lanternGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.74, 0.78, 1.2, 12),
+      lhLanternMat
+    );
+    lanternGlass.position.y = curY + 0.9;
+    const lhDome = new THREE.Mesh(new THREE.ConeGeometry(1.08, 1.25, 12), lhRedMat);
+    lhDome.position.y = curY + 2.05;
+
+    // Twin sweeping pale-yellow searchlight beams with smooth distance fade
+    this.lighthouseBeamPivot = new THREE.Group();
+    this.lighthouseBeamPivot.position.y = curY + 0.9;
+    const beamMat = new THREE.MeshBasicMaterial({
+      map: getSearchlightBeamTexture(),
+      color: '#FFF2B2',
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const beamGeo = new THREE.ConeGeometry(3.4, 30, 14, 1, true);
+    for (const dir of [-1, 1]) {
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.rotation.z = dir * (Math.PI / 2 - 0.12);
+      beam.position.set(dir * 15.2, -1.6, 0);
+      this.lighthouseBeamPivot.add(beam);
+    }
+    lhGroup.add(gallery, lanternGlass, lhDome, this.lighthouseBeamPivot);
+    lhIsland.add(lhGroup);
+
+    // 8b. Distant Escort Naval Frigate Silhouette with Blinking Navigation Lights (Back-Right)
+    const shipGroup = new THREE.Group();
+    shipGroup.position.set(25, SUBMARINE_WATER_Y + 0.2, -26);
+    shipGroup.rotation.y = -0.32;
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(11.5, 1.5, 2.6), shipHullMat);
+    hull.position.y = 0.6;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(1.35, 3.1, 4), shipHullMat);
+    bow.rotation.z = -Math.PI / 2;
+    bow.rotation.y = Math.PI / 4;
+    bow.scale.set(1.0, 1.0, 0.72);
+    bow.position.set(7.2, 0.65, 0);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.0, 1.9), rockMidMat);
+    bridge.position.set(0.6, 2.1, 0);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 3.2, 8), shipHullMat);
+    mast.position.set(1.0, 4.5, 0);
+    const mastLightMat = new THREE.MeshBasicMaterial({ color: '#FFF7D6' });
+    const portLightMat = new THREE.MeshBasicMaterial({ color: '#FF4D5E' });
+    this.navBlinkLights.push(
+      { mat: mastLightMat, baseColor: new THREE.Color('#FFF7D6') },
+      { mat: portLightMat, baseColor: new THREE.Color('#FF4D5E') }
+    );
+    const mastLamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), mastLightMat);
+    mastLamp.position.set(1.0, 6.2, 0);
+    const portLamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), portLightMat);
+    portLamp.position.set(1.0, 2.8, 1.05);
+    shipGroup.add(hull, bow, bridge, mast, mastLamp, portLamp);
+    oceanDiorama.add(shipGroup);
+
+    // 8c. Distant Navigation Buoys with Blinking Beacons
+    const buoyCoords: [number, number, string][] = [
+      [-18, -17, '#FF5964'],
+      [19, -16, '#2EC4B6'],
+    ];
+    buoyCoords.forEach(([bx, bz, col], idx) => {
+      const bg = new THREE.Group();
+      bg.position.set(bx, SUBMARINE_WATER_Y + 0.05, bz);
+      const bBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.75, 0.58, 1.05, 10),
+        idx === 0 ? lhRedMat : rockMidMat
+      );
+      bBody.position.y = 0.4;
+      const bMast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 1.5, 6), lhWhiteMat);
+      bMast.position.y = 1.5;
+      const bLampMat = new THREE.MeshBasicMaterial({ color: col });
+      this.navBlinkLights.push({ mat: bLampMat, baseColor: new THREE.Color(col) });
+      const bLamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), bLampMat);
+      bLamp.position.y = 2.35;
+      bg.add(bBody, bMast, bLamp);
+      bg.userData = { phase: idx * 2.2 };
+      oceanDiorama.add(bg);
+      this.distantBuoys.push(bg);
+    });
+
+    // 8d. Minimalist Circling V-Shaped Distant Seagulls wheeling over -Z sea
+    const gullMat = new THREE.MeshBasicMaterial({
+      color: '#F4FAFF',
+      side: THREE.DoubleSide,
+    });
+    const wingGeo = new THREE.PlaneGeometry(0.88, 0.22);
+    const gullSpecs: [number, number, number, number, number][] = [
+      [-15, -22, 6.8, 2.4, 0.42],
+      [-12, -24, 8.0, 3.2, 0.36],
+      [-18, -20, 5.8, 1.9, 0.48],
+      [15, -23, 7.2, 2.8, -0.38],
+      [19, -25, 8.6, 3.4, -0.32],
+    ];
+    gullSpecs.forEach(([cx, cz, orbitR, baseY, speed], idx) => {
+      const gg = new THREE.Group();
+      const wingL = new THREE.Mesh(wingGeo, gullMat);
+      wingL.position.x = -0.42;
+      wingL.rotation.x = Math.PI / 2;
+      const wingR = new THREE.Mesh(wingGeo, gullMat);
+      wingR.position.x = 0.42;
+      wingR.rotation.x = Math.PI / 2;
+      gg.add(wingL, wingR);
+      oceanDiorama.add(gg);
+      this.seagulls.push({
+        group: gg,
+        wingL,
+        wingR,
+        centerX: cx,
+        centerZ: cz,
+        orbitR,
+        baseY,
+        speed,
+        phase: idx * 1.45,
+      });
+    });
+
+    oceanDiorama.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    this.group.add(oceanDiorama);
   }
 
   setQualityMode(mode: 'high' | 'low'): void {
@@ -632,6 +880,30 @@ export class SubmarineVisuals {
       const scale = 0.65 + phase * 1.9;
       foam.scale.set(scale * 1.6, scale, 1);
       (foam.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.55;
+    }
+
+    // Animate distant lighthouse sweeping beam, blinking nav beacons, bobbing buoys & circling seagulls
+    this.lighthouseBeamPivot.rotation.y = time * 0.52;
+    this.navBlinkLights.forEach(({ mat, baseColor }, idx) => {
+      const bright = Math.sin(time * 2.8 + idx * 1.7) > 0.15 ? 1.0 : 0.28;
+      mat.color.copy(baseColor).multiplyScalar(bright);
+    });
+    for (const b of this.distantBuoys) {
+      const ph = b.userData.phase as number;
+      b.position.y = waterY + 0.05 + Math.sin(time * 1.9 + ph) * 0.16;
+      b.rotation.z = Math.sin(time * 1.4 + ph) * 0.12;
+    }
+    for (const g of this.seagulls) {
+      const ang = time * g.speed + g.phase;
+      g.group.position.set(
+        g.centerX + Math.cos(ang) * g.orbitR,
+        g.baseY + Math.sin(time * 1.4 + g.phase) * 0.65,
+        g.centerZ + Math.sin(ang) * g.orbitR
+      );
+      g.group.rotation.y = -ang + (g.speed > 0 ? 0 : Math.PI);
+      const flap = 0.28 + Math.sin(time * 6.5 + g.phase * 3) * 0.34;
+      g.wingL.rotation.z = -flap;
+      g.wingR.rotation.z = flap;
     }
   }
 }

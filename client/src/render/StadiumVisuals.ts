@@ -9,6 +9,94 @@ import {
   STADIUM_WALL_HEIGHT,
 } from '@shared/constants';
 
+let cachedStadiumCrowdTex: THREE.CanvasTexture | null = null;
+let cachedSpotlightConeTex: THREE.CanvasTexture | null = null;
+
+/** Module-level cached 512x256 tiered cheering crowd dots + team banners texture */
+function getStadiumCrowdTexture(): THREE.CanvasTexture {
+  if (cachedStadiumCrowdTex) return cachedStadiumCrowdTex;
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Dark stadium bleacher tier rows
+  ctx.fillStyle = '#182438';
+  ctx.fillRect(0, 0, w, h);
+
+  const rows = 8;
+  const rowH = (h - 40) / rows;
+  const partyColors = ['#FFE066', '#FFFFFF', '#2EC4B6', '#FF9F1C', '#E2E8F0'];
+  for (let r = 0; r < rows; r++) {
+    const y = r * rowH;
+    ctx.fillStyle = r % 2 === 0 ? '#1E2D45' : '#162235';
+    ctx.fillRect(0, y, w, rowH);
+    ctx.fillStyle = 'rgba(10, 15, 25, 0.55)';
+    ctx.fillRect(0, y, w, 3);
+
+    // Colorful stylized spectator dot silhouettes (red left half, blue right half)
+    for (let x = 10; x < w - 6; x += 14) {
+      const seed = (r * 73 + x * 19) % 100;
+      if (seed < 16) continue; // Occasional empty seat gap
+      let col: string;
+      if (seed < 54) {
+        col = x < w * 0.5 ? '#FF5964' : '#35A7FF';
+      } else {
+        col = partyColors[seed % partyColors.length];
+      }
+      ctx.fillStyle = col;
+      const jy = ((seed % 5) - 2) * 1.4;
+      ctx.beginPath();
+      ctx.arc(x, y + rowH * 0.56 + jy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Bottom colorful arena perimeter fascia banner strip
+  const bannerY = h - 40;
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, bannerY, w, 40);
+  ctx.fillStyle = '#FF5964';
+  ctx.fillRect(0, bannerY, w * 0.48, 8);
+  ctx.fillStyle = '#35A7FF';
+  ctx.fillRect(w * 0.52, bannerY, w * 0.48, 8);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '900 18px "Microsoft YaHei", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('⚡ 猛兽电球赛 · BEAST BRAWL BALL ⚡', w * 0.5, bannerY + 24);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  cachedStadiumCrowdTex = tex;
+  return tex;
+}
+
+/** Module-level cached 128x128 soft fade gradient for stadium corner floodlight beams */
+function getSpotlightConeTexture(): THREE.CanvasTexture {
+  if (cachedSpotlightConeTex) return cachedSpotlightConeTex;
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, s);
+  g.addColorStop(0.0, 'rgba(255, 250, 224, 0.92)');
+  g.addColorStop(0.45, 'rgba(255, 245, 200, 0.35)');
+  g.addColorStop(1.0, 'rgba(255, 240, 185, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSpotlightConeTex = tex;
+  return tex;
+}
+
 function createStadiumPitchTexture(maxAnisotropy: number): THREE.CanvasTexture {
   // Logical 2048x1360 layout rasterized at lightweight 1024x680
   const w = 2048;
@@ -366,9 +454,15 @@ export class StadiumVisuals {
     buildGoal(-1, '#FF5964', this.redNetMat);
     buildGoal(1, '#35A7FF', this.blueNetMat);
 
-    // 4. Four Stadium Corner Floodlight Towers
+    // 4. Four Stadium Corner Floodlight Towers + Soft Volumetric Spotlight Beam Cones!
     const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.6 });
     const lampMat = new THREE.MeshBasicMaterial({ color: '#FFFBEB' });
+    const beamTex = getSpotlightConeTexture();
+    const beamConeGeo = new THREE.ConeGeometry(2.9, 12.2, 16, 1, true);
+    // Shift cone apex to local origin (y = 0) extending toward -Y so lookAt aims smoothly
+    beamConeGeo.translate(0, -6.1, 0);
+    beamConeGeo.rotateX(-Math.PI / 2);
+
     const towers: [number, number][] = [
       [-STADIUM_HALF_X - 1.3, -STADIUM_HALF_Z - 1.1],
       [STADIUM_HALF_X + 1.3, -STADIUM_HALF_Z - 1.1],
@@ -381,8 +475,124 @@ export class StadiumVisuals {
       const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.35), lampMat);
       head.position.set(tx, 6.25, tz);
       head.lookAt(0, 0, 0);
-      this.group.add(pole, head);
+
+      // Soft translucent floodlight beam aimed across the pitch airspace (extra gentle on south +Z towers!)
+      const beamMat = new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: '#FFF8D6',
+        transparent: true,
+        opacity: tz > 0 ? 0.085 : 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const beam = new THREE.Mesh(beamConeGeo, beamMat);
+      beam.position.set(tx, 6.18, tz);
+      beam.lookAt(tx * 0.26, 0.6, tz * 0.22);
+      beam.castShadow = false;
+      beam.receiveShadow = false;
+      this.group.add(pole, head, beam);
     }
+
+    // 5. Curved Low-Poly Stadium Tiered Grandstands Diorama (North -Z & West/East ±X ONLY — South +Z 100% open!)
+    const stadiumDiorama = new THREE.Group();
+    const crowdTex = getStadiumCrowdTexture();
+    const crowdMat = new THREE.MeshStandardMaterial({
+      map: crowdTex,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const standStructMat = new THREE.MeshStandardMaterial({
+      color: '#1E293B',
+      roughness: 0.55,
+      metalness: 0.4,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: '#25344B',
+      roughness: 0.48,
+      metalness: 0.5,
+    });
+    const redBannerMat = new THREE.MeshBasicMaterial({ color: '#FF5964', side: THREE.DoubleSide });
+    const blueBannerMat = new THREE.MeshBasicMaterial({ color: '#35A7FF', side: THREE.DoubleSide });
+    const cyanTrimMat = new THREE.MeshBasicMaterial({ color: '#5CE1FF' });
+
+    const buildTieredStand = (
+      x: number,
+      z: number,
+      width: number,
+      rotY: number,
+      accentMat: THREE.Material,
+      withCanopy: boolean
+    ) => {
+      const sg = new THREE.Group();
+      sg.position.set(x, -0.5, z);
+      sg.rotation.y = rotY;
+
+      // 3 stepped terraced bleacher risers + sloped crowd face plane
+      for (let t = 0; t < 3; t++) {
+        const tier = new THREE.Mesh(
+          new THREE.BoxGeometry(width, 1.85, 2.2),
+          standStructMat
+        );
+        tier.position.set(0, 0.92 + t * 1.65, -t * 1.9);
+        sg.add(tier);
+      }
+      // Crowd & banner painted grandstand slope facing the pitch (+Z local)
+      const crowdSlope = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.3, 6.2), crowdMat);
+      crowdSlope.position.set(0, 3.25, -0.95);
+      crowdSlope.rotation.x = -0.64;
+      sg.add(crowdSlope);
+
+      // Front glowing team neon accent bar
+      const neonBar = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, 0.24), accentMat);
+      neonBar.position.set(0, 1.85, 1.12);
+      sg.add(neonBar);
+
+      // Festive triangular team bunting flags along top rim
+      const flagCount = Math.max(4, Math.floor(width / 2.2));
+      const flagGeo = new THREE.ConeGeometry(0.45, 0.95, 3);
+      for (let f = 0; f < flagCount; f++) {
+        const fx = -width * 0.45 + (f / Math.max(1, flagCount - 1)) * (width * 0.9);
+        const flag = new THREE.Mesh(flagGeo, f % 2 === 0 ? redBannerMat : blueBannerMat);
+        flag.rotation.x = Math.PI;
+        flag.position.set(fx, 5.75, -3.5);
+        sg.add(flag);
+      }
+
+      if (withCanopy) {
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(width + 1.2, 0.45, 5.2), canopyMat);
+        roof.position.set(0, 8.2, -2.9);
+        roof.rotation.x = 0.14;
+        const roofEdge = new THREE.Mesh(new THREE.BoxGeometry(width + 1.2, 0.18, 0.24), cyanTrimMat);
+        roofEdge.position.set(0, 7.82, -0.32);
+        const pillarGeo = new THREE.CylinderGeometry(0.18, 0.22, 3.6, 8);
+        for (const px of [-width * 0.44, 0, width * 0.44]) {
+          const p = new THREE.Mesh(pillarGeo, standStructMat);
+          p.position.set(px, 6.4, -4.4);
+          sg.add(p);
+        }
+        sg.add(roof, roofEdge);
+      }
+
+      stadiumDiorama.add(sg);
+    };
+
+    // Main North Grandstand (-Z) with curved stadium canopy
+    buildTieredStand(0, -STADIUM_HALF_Z - 5.4, 24.0, 0, cyanTrimMat, true);
+    // NW & NE Angled Corner Connector Stands forming an embracing curved arena bowl
+    buildTieredStand(-STADIUM_HALF_X - 4.8, -STADIUM_HALF_Z - 3.6, 9.2, Math.PI * 0.24, redBannerMat, false);
+    buildTieredStand(STADIUM_HALF_X + 4.8, -STADIUM_HALF_Z - 3.6, 9.2, -Math.PI * 0.24, blueBannerMat, false);
+    // West Red-Team Stand & East Blue-Team Stand (strictly ending around z <= +3.5 so +Z south stays 100% open!)
+    buildTieredStand(-STADIUM_HALF_X - 6.8, -2.2, 12.2, Math.PI / 2, redBannerMat, true);
+    buildTieredStand(STADIUM_HALF_X + 6.8, -2.2, 12.2, -Math.PI / 2, blueBannerMat, true);
+
+    stadiumDiorama.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+    this.group.add(stadiumDiorama);
   }
 
   update(time: number): void {
