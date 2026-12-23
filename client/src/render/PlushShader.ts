@@ -411,20 +411,25 @@ export function createPlushMaterial(options: {
         vec3 plushV = normalize(vViewPosition);
         float ndotv = clamp(dot(plushN, plushV), 0.0, 1.0);
         float fresnel = pow(1.0 - ndotv, uRimPower);
+        // Zero-cost vertical hemisphere volume AO (warmer tucked undersides, softly lifted top crown)
+        float hemiUp = smoothstep(-0.78, 0.85, plushN.y);
+        float hemiAO = mix(0.84, 1.06, hemiUp);
 
         if (uStyleMode < 0.5) {
-          // 0: Soft Woven Coral-Fleece Velvet Rim Diffuse
+          // 0: Soft Woven Coral-Fleece Velvet Rim Diffuse + Hemisphere Volume AO
           float velvetWrap = smoothstep(0.02, 0.78, ndotv);
           float sheenBand = smoothstep(0.18, 0.92, 1.0 - ndotv);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb + uWarmShadow * 0.22, gl_FragColor.rgb * 1.04, velvetWrap);
-          gl_FragColor.rgb += uRimColor * (fresnel * uRimIntensity + sheenBand * 0.08);
+          vec3 warmUnderside = uWarmShadow * (1.0 - hemiUp) * 0.14;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb + uWarmShadow * 0.18, gl_FragColor.rgb * 1.03, velvetWrap);
+          gl_FragColor.rgb = gl_FragColor.rgb * hemiAO + warmUnderside;
+          gl_FragColor.rgb += uRimColor * (fresnel * uRimIntensity * mix(0.72, 1.12, hemiUp) + sheenBand * 0.07 + hemiUp * hemiUp * 0.045);
         } else if (uStyleMode < 1.5) {
           // 1: Translucent Gummy Candy Shader (Haribo Jelly SSS + PBR Glossy Highlight!)
           float coreGlow = pow(ndotv, 1.4);
           vec3 candyScatter = uRimColor * (0.22 + 0.3 * coreGlow);
           vec3 halfVec = normalize(plushV + normalize(vec3(0.45, 0.85, 0.55)));
           float specGloss = pow(clamp(dot(plushN, halfVec), 0.0, 1.0), 54.0);
-          gl_FragColor.rgb = gl_FragColor.rgb * 0.88 + candyScatter + uRimColor * fresnel * 0.84 + vec3(1.0) * specGloss * 0.72;
+          gl_FragColor.rgb = gl_FragColor.rgb * mix(0.82, 0.94, hemiUp) + candyScatter + uRimColor * fresnel * 0.84 + vec3(1.0) * specGloss * 0.72;
           gl_FragColor.a = clamp(0.68 + fresnel * 0.3 + specGloss * 0.2, 0.68, 0.96);
         } else if (uStyleMode < 2.5) {
           // 2: 24K Reflective Metallic Gold Shader (harmonized with PMREM RoomEnvironment!)
@@ -432,12 +437,12 @@ export function createPlushMaterial(options: {
           float streak = pow(clamp(abs(sin(reflDir.x * 4.5 + reflDir.y * 3.0 + uTime * 0.9)), 0.0, 1.0), 7.0);
           vec3 halfVecG = normalize(plushV + normalize(vec3(0.4, 0.8, 0.6)));
           float specG = pow(clamp(dot(plushN, halfVecG), 0.0, 1.0), 42.0);
-          gl_FragColor.rgb = gl_FragColor.rgb * 1.02 + vec3(1.0, 0.94, 0.72) * (specG * 0.42 + streak * 0.16 + fresnel * 0.36);
+          gl_FragColor.rgb = gl_FragColor.rgb * mix(0.95, 1.05, hemiUp) + vec3(1.0, 0.94, 0.72) * (specG * 0.42 + streak * 0.16 + fresnel * 0.36);
         } else {
           // 3: Midnight Neon Cyber Rim Shader (animated cyan-magenta neon bloom rim!)
           float wave = 0.5 + 0.5 * sin(uTime * 3.2 + plushN.y * 4.0);
           vec3 neonCol = mix(uRimColor, uSecondaryRim, wave);
-          gl_FragColor.rgb = gl_FragColor.rgb * 0.72 + neonCol * (0.14 + fresnel * 1.75);
+          gl_FragColor.rgb = gl_FragColor.rgb * mix(0.66, 0.78, hemiUp) + neonCol * (0.14 + fresnel * 1.75);
         }
 
         // 🔥 Underdog Comeback Buff (绝境斗气) warm fiery fighting-spirit aura rim!
@@ -463,7 +468,7 @@ export function createPlushMaterial(options: {
     );
   };
 
-  material.customProgramCacheKey = () => `plush_multi_toon_v3_${styleCode}_${options.map ? 'm' : 'n'}`;
+  material.customProgramCacheKey = () => `plush_multi_toon_v4_${styleCode}_${options.map ? 'm' : 'n'}`;
 
   return { material, uniforms };
 }

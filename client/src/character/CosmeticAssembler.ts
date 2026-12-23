@@ -24,6 +24,11 @@ export interface MountedCosmeticHandle {
   dispose: () => void;
 }
 
+export interface OutfitArmSleeveHandle {
+  group: THREE.Group;
+  dispose: () => void;
+}
+
 // ===== Cached Procedural Canvas Textures =====
 let cachedPennantTex: THREE.CanvasTexture | null = null;
 let cachedBadgeTex: THREE.CanvasTexture | null = null;
@@ -2441,6 +2446,274 @@ export function buildWearableCosmetic(
     group,
     update: updater,
     setOutfitClearance,
+    dispose: () => disposeGroup(group, mats),
+  };
+}
+
+/**
+ * Builds a dynamic articulated arm sleeve mounted directly inside `armGroup`!
+ * Coordinate convention of `armGroup` (from `alignArm()`):
+ * - Local `y < 0` (`y ≈ -0.19`): shoulder joint end
+ * - Local `y > 0` (`y ≈ +0.13`): wrist / `handBall` end
+ * All wrist cuffs & trims are strictly placed on the `+Y` distal end!
+ */
+export function buildOutfitArmSleeve(
+  outfitId: string,
+  sideSign: 1 | -1
+): OutfitArmSleeveHandle | null {
+  const group = new THREE.Group();
+  const mats: THREE.Material[] = [];
+  const track = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+
+  /** Helper: shoulder cap dome at y = -0.185 so raising arms overhead never exposes a hollow gap */
+  const addShoulderCap = (mat: THREE.Material, radius = 0.114) => {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), mat);
+    cap.position.set(0, -0.175, 0);
+    cap.castShadow = true;
+    group.add(cap);
+  };
+
+  /** Helper: cylindrical sleeve tube spanning [yStart (shoulder), yEnd (wrist/+Y)] */
+  const addTube = (
+    mat: THREE.Material,
+    yStart: number,
+    yEnd: number,
+    rShoulder: number,
+    rWrist: number,
+    radialSegs = 16
+  ) => {
+    const h = Math.max(0.04, yEnd - yStart);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(rWrist, rShoulder, h, radialSegs, 1, false),
+      mat
+    );
+    mesh.position.set(0, (yStart + yEnd) * 0.5, 0);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+
+  /** Helper: torus cuff ring around arm Y-axis at position `y` (+Y wrist side) */
+  const addCuffRing = (
+    mat: THREE.Material,
+    y: number,
+    radius: number,
+    tubeRadius = 0.018
+  ) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tubeRadius, 8, 18), mat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, y, 0);
+    ring.castShadow = true;
+    group.add(ring);
+    return ring;
+  };
+
+  switch (outfitId) {
+    // ===== 9 LONG-SLEEVE OUTFITS (shoulder y=-0.185 -> wrist y=+0.125) =====
+    case 'outfit_tuxedo': {
+      const suitMat = track(stdMat('#181A22', { roughness: 0.56, metalness: 0.08 }));
+      const shirtMat = track(stdMat('#FFFFFF', { roughness: 0.5 }));
+      const goldMat = track(stdMat('#FFD147', { roughness: 0.2, metalness: 0.85 }));
+
+      addShoulderCap(suitMat, 0.116);
+      addTube(suitMat, -0.185, 0.105, 0.116, 0.112);
+      // Crisp white dress-shirt cuff peeking out at +Y wrist end!
+      addTube(shirtMat, 0.095, 0.135, 0.105, 0.104);
+      addCuffRing(shirtMat, 0.132, 0.104, 0.011);
+      // Tiny golden cufflink on outer side (+sideSign * X)
+      const cufflink = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), goldMat);
+      cufflink.position.set(sideSign * 0.108, 0.118, 0.02);
+      group.add(cufflink);
+      break;
+    }
+
+    case 'outfit_plaid_shirt': {
+      const plaidMat = track(
+        stdMat('#FFFFFF', { map: getPlaidFlannelTexture(), roughness: 0.78 })
+      );
+      const btnMat = track(stdMat('#2B2D42', { roughness: 0.35 }));
+
+      addShoulderCap(plaidMat, 0.115);
+      addTube(plaidMat, -0.185, 0.118, 0.115, 0.112);
+      // Folded button cuff band at +Y wrist end
+      addCuffRing(plaidMat, 0.118, 0.113, 0.015);
+      const cuffBtn = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), btnMat);
+      cuffBtn.position.set(sideSign * 0.124, 0.114, 0.018);
+      group.add(cuffBtn);
+      break;
+    }
+
+    case 'outfit_hoodie': {
+      const sleeveMat = track(stdMat('#FF9F1C', { roughness: 0.78 }));
+      const ribCuffMat = track(stdMat('#E8860C', { roughness: 0.84 }));
+      const accentRingMat = track(stdMat('#7209B7', { roughness: 0.8 }));
+
+      addShoulderCap(sleeveMat, 0.12);
+      addTube(sleeveMat, -0.185, 0.105, 0.12, 0.116);
+      // Ribbed elastic hoodie cuff at +Y wrist end
+      addTube(ribCuffMat, 0.098, 0.132, 0.112, 0.105);
+      addCuffRing(ribCuffMat, 0.128, 0.106, 0.014);
+      addCuffRing(accentRingMat, 0.102, 0.114, 0.009);
+      break;
+    }
+
+    case 'outfit_kungfu_gi': {
+      const giMat = track(stdMat('#F4EDE1', { roughness: 0.88 }));
+      const trimMat = track(stdMat('#D8C8AE', { roughness: 0.82 }));
+
+      addShoulderCap(giMat, 0.118);
+      // Relaxed wide martial-arts sleeve flaring slightly toward wrist (+Y)
+      addTube(giMat, -0.185, 0.12, 0.116, 0.132);
+      addCuffRing(trimMat, 0.122, 0.131, 0.018);
+      break;
+    }
+
+    case 'outfit_dino_onesie': {
+      const mintMat = track(stdMat('#3BCE7B', { roughness: 0.72 }));
+      const cuffMat = track(stdMat('#28AD62', { roughness: 0.78 }));
+
+      addShoulderCap(mintMat, 0.118);
+      addTube(mintMat, -0.185, 0.115, 0.118, 0.112);
+      addCuffRing(cuffMat, 0.12, 0.108, 0.016);
+      break;
+    }
+
+    case 'outfit_puffer_jacket': {
+      const nylonMat = track(stdMat('#FF6B35', { roughness: 0.2, metalness: 0.12 }));
+      const cuffMat = track(stdMat('#2B2D42', { roughness: 0.24, metalness: 0.15 }));
+
+      addShoulderCap(nylonMat, 0.122);
+      // Inner core + 3 chunky inflated Michelin-style down baffle rings along the arm!
+      addTube(nylonMat, -0.18, 0.11, 0.114, 0.11);
+      for (const [py, pr, pt] of [
+        [-0.105, 0.095, 0.044],
+        [-0.01, 0.094, 0.044],
+        [0.075, 0.09, 0.04],
+      ] as const) {
+        const baffle = new THREE.Mesh(new THREE.TorusGeometry(pr, pt, 10, 18), nylonMat);
+        baffle.rotation.x = Math.PI / 2;
+        baffle.position.set(0, py, 0);
+        baffle.castShadow = true;
+        group.add(baffle);
+      }
+      // Snug dark windproof cuff at +Y wrist end
+      addTube(cuffMat, 0.098, 0.135, 0.108, 0.104);
+      addCuffRing(cuffMat, 0.132, 0.104, 0.013);
+      break;
+    }
+
+    case 'outfit_astronaut': {
+      const suitMat = track(stdMat('#EDF2F4', { roughness: 0.26, metalness: 0.24 }));
+      const jointMat = track(stdMat('#4A5568', { roughness: 0.44, metalness: 0.48 }));
+      const accentRingMat = track(
+        stdMat(sideSign > 0 ? '#EF233C' : '#3A86FF', { roughness: 0.28, metalness: 0.35 })
+      );
+
+      addShoulderCap(suitMat, 0.12);
+      addTube(suitMat, -0.185, 0.11, 0.12, 0.116);
+      // Pressurized elbow accordion joint ring
+      addCuffRing(jointMat, -0.025, 0.118, 0.014);
+      // Metallic wrist locking collar + color-coded (red/blue) locking ring at +Y!
+      addCuffRing(jointMat, 0.112, 0.116, 0.017);
+      addCuffRing(accentRingMat, 0.132, 0.112, 0.014);
+      break;
+    }
+
+    case 'outfit_emperor_robe': {
+      const silkMat = track(
+        stdMat('#FFFFFF', {
+          map: getEmperorDragonTexture(),
+          roughness: 0.32,
+          metalness: 0.24,
+        })
+      );
+      const furTrimMat = track(stdMat('#FFFDF9', { roughness: 0.92 }));
+
+      addShoulderCap(silkMat, 0.118);
+      // Regal wide dragon-brocade sleeve flaring toward wrist (+Y)
+      addTube(silkMat, -0.185, 0.122, 0.116, 0.136);
+      // Plump snow-white fur cuff trim at +Y wrist end!
+      addCuffRing(furTrimMat, 0.124, 0.134, 0.026);
+      break;
+    }
+
+    case 'neck_raincoat': {
+      const coatMat = track(stdMat('#FFCA3A', { roughness: 0.22, metalness: 0.06 }));
+      const trimMat = track(stdMat('#F4A200', { roughness: 0.35 }));
+
+      addShoulderCap(coatMat, 0.12);
+      addTube(coatMat, -0.185, 0.12, 0.12, 0.118);
+      addCuffRing(trimMat, 0.122, 0.118, 0.016);
+      break;
+    }
+
+    // ===== 4 SHORT / HALF-SLEEVE OUTFITS (shoulder y=-0.185 -> upper arm y<=+0.02) =====
+    case 'outfit_overalls': {
+      const teeMat = track(stdMat('#FFFFFF', { roughness: 0.72 }));
+
+      addShoulderCap(teeMat, 0.115);
+      addTube(teeMat, -0.185, 0.015, 0.115, 0.118);
+      addCuffRing(teeMat, 0.015, 0.116, 0.011);
+      break;
+    }
+
+    case 'outfit_sailor': {
+      const stripeMat = track(
+        stdMat('#FFFFFF', { map: getSailorStripeTexture(), roughness: 0.72 })
+      );
+      const navyMat = track(stdMat('#142B52', { roughness: 0.62 }));
+
+      addShoulderCap(stripeMat, 0.116);
+      addTube(stripeMat, -0.185, 0.018, 0.116, 0.118);
+      // Crisp navy hem border on +Y edge of half-sleeve!
+      addCuffRing(navyMat, 0.02, 0.118, 0.015);
+      break;
+    }
+
+    case 'outfit_hawaiian': {
+      const printMat = track(
+        stdMat('#FFFFFF', { map: getHawaiianPrintTexture(), roughness: 0.65 })
+      );
+
+      addShoulderCap(printMat, 0.116);
+      // Relaxed slightly flared resort short sleeve
+      addTube(printMat, -0.185, 0.02, 0.116, 0.128);
+      break;
+    }
+
+    case 'outfit_maid_apron': {
+      const dressMat = track(stdMat('#1F202D', { roughness: 0.62 }));
+      const laceMat = track(stdMat('#FFFFFF', { roughness: 0.55 }));
+
+      addShoulderCap(dressMat, 0.116);
+      // Cute gently puffed bubble short sleeve
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12), dressMat);
+      puff.scale.set(1.0, 0.88, 1.0);
+      puff.position.set(0, -0.09, 0);
+      puff.castShadow = true;
+      group.add(puff);
+      // White lace elastic cuff + scalloped frill pearls at +Y edge!
+      addCuffRing(laceMat, 0.01, 0.114, 0.013);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const frill = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), laceMat);
+        frill.scale.set(1.0, 0.72, 1.0);
+        frill.position.set(Math.cos(ang) * 0.118, 0.02, Math.sin(ang) * 0.118);
+        group.add(frill);
+      }
+      break;
+    }
+
+    default:
+      return null;
+  }
+
+  return {
+    group,
     dispose: () => disposeGroup(group, mats),
   };
 }

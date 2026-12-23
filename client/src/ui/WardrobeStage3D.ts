@@ -371,19 +371,22 @@ export class WardrobeStage3D {
         this.animalRig.leftArmMesh,
         this.animalRig.leftHandBall,
         this.animalRig.rightArmMesh,
-        this.animalRig.rightHandBall
+        this.animalRig.rightHandBall,
+        this.animalRig.shadowBlob
       );
       this.animalRig.dispose();
       this.animalRig = null;
     }
 
     const rig = createProceduralAnimal(this.accentColor, this.currentSpecies, this.currentLoadout);
+    rig.shadowBlob.position.set(0, 0.027, 0);
     this.turntablePivot.add(
       rig.root,
       rig.leftArmMesh,
       rig.leftHandBall,
       rig.rightArmMesh,
-      rig.rightHandBall
+      rig.rightHandBall,
+      rig.shadowBlob
     );
     this.animalRig = rig;
   }
