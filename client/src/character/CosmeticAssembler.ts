@@ -10,9 +10,17 @@ export interface CosmeticMotionInput {
   time: number;
 }
 
+export interface NeckOutfitClearance {
+  hasOutfit: boolean;
+  chestExtraZ: number;
+  drapeExtraTilt: number;
+  neckScale: number;
+}
+
 export interface MountedCosmeticHandle {
   group: THREE.Group;
   update: (motion: CosmeticMotionInput) => void;
+  setOutfitClearance?: (clearance: NeckOutfitClearance) => void;
   dispose: () => void;
 }
 
@@ -739,6 +747,7 @@ export function buildWearableCosmetic(
     return m;
   };
   let updater: (m: CosmeticMotionInput) => void = () => {};
+  let setOutfitClearance: ((clearance: NeckOutfitClearance) => void) | undefined;
 
   if (slot === 'Outfit') {
     switch (itemId) {
@@ -1964,9 +1973,18 @@ export function buildWearableCosmetic(
         tiePivot.add(knot, blade, tip);
         group.add(collarL, collarR, tiePivot);
 
+        let baseDrapeTilt = 0;
+        setOutfitClearance = ({ hasOutfit, chestExtraZ, drapeExtraTilt }) => {
+          collarL.position.set(0.1 + chestExtraZ * 0.2, hasOutfit ? 0.01 : -0.01, 0.28 + chestExtraZ * 0.68);
+          collarR.position.set(-(0.1 + chestExtraZ * 0.2), hasOutfit ? 0.01 : -0.01, 0.28 + chestExtraZ * 0.68);
+          tiePivot.position.set(0, hasOutfit ? -0.004 : -0.02, 0.33 + chestExtraZ * 0.94);
+          baseDrapeTilt = -drapeExtraTilt;
+          tiePivot.rotation.x = baseDrapeTilt;
+        };
+
         updater = (m) => {
           tiePivot.rotation.z = Math.sin(m.time * 6.5) * (0.06 + m.horizSpeed * 0.025);
-          tiePivot.rotation.x = -Math.min(0.26, m.horizSpeed * 0.035);
+          tiePivot.rotation.x = baseDrapeTilt - Math.min(0.26, m.horizSpeed * 0.035);
         };
         break;
       }
@@ -1989,8 +2007,18 @@ export function buildWearableCosmetic(
         badgePivot.add(clip, card);
         group.add(strap, badgePivot);
 
+        let baseDrapeTilt = 0;
+        setOutfitClearance = ({ hasOutfit, chestExtraZ, drapeExtraTilt, neckScale }) => {
+          strap.scale.set(neckScale * 1.02, neckScale * 1.05, 1.0);
+          strap.position.set(0, hasOutfit ? 0.005 : -0.02, hasOutfit ? 0.025 : 0.01);
+          badgePivot.position.set(0, hasOutfit ? -0.042 : -0.06, 0.34 + chestExtraZ * 0.96);
+          baseDrapeTilt = -drapeExtraTilt;
+          badgePivot.rotation.x = baseDrapeTilt;
+        };
+
         updater = (m) => {
           badgePivot.rotation.z = Math.sin(m.time * 7) * (0.08 + m.horizSpeed * 0.03);
+          badgePivot.rotation.x = baseDrapeTilt - Math.min(0.22, m.horizSpeed * 0.028);
         };
         break;
       }
@@ -2002,6 +2030,7 @@ export function buildWearableCosmetic(
         );
 
         // Thick chunky hip-hop gold link chain around neck!
+        const chainRingGroup = new THREE.Group();
         const linkCount = 16;
         for (let i = 0; i < linkCount; i++) {
           const ang = (i / linkCount) * Math.PI * 2;
@@ -2012,8 +2041,9 @@ export function buildWearableCosmetic(
           link.position.set(x, y, z);
           link.rotation.set(i % 2 === 0 ? 0.5 : 1.1, ang, 0);
           link.castShadow = true;
-          group.add(link);
+          chainRingGroup.add(link);
         }
+        group.add(chainRingGroup);
 
         // Giant swinging "摸" gold medallion!
         const coinPivot = new THREE.Group();
@@ -2030,9 +2060,22 @@ export function buildWearableCosmetic(
         coinPivot.add(rim, face, bail);
         group.add(coinPivot);
 
+        let baseDrapeTilt = 0;
+        setOutfitClearance = ({ hasOutfit, chestExtraZ, drapeExtraTilt, neckScale }) => {
+          chainRingGroup.scale.set(
+            hasOutfit ? neckScale * 1.08 : 1,
+            1,
+            hasOutfit ? neckScale * 1.16 : 1
+          );
+          chainRingGroup.position.set(0, hasOutfit ? 0.022 : 0, hasOutfit ? 0.022 : 0);
+          coinPivot.position.set(0, hasOutfit ? -0.065 : -0.09, 0.395 + chestExtraZ * 0.65);
+          baseDrapeTilt = -drapeExtraTilt;
+          coinPivot.rotation.x = baseDrapeTilt;
+        };
+
         updater = (m) => {
           coinPivot.rotation.z = Math.sin(m.time * 7.5) * (0.09 + m.horizSpeed * 0.04);
-          coinPivot.rotation.x = -Math.min(0.32, m.horizSpeed * 0.04);
+          coinPivot.rotation.x = baseDrapeTilt - Math.min(0.32, m.horizSpeed * 0.04);
         };
         break;
       }
@@ -2065,9 +2108,18 @@ export function buildWearableCosmetic(
         }
         group.add(tailPivot);
 
+        let baseDrapeTilt = 0;
+        setOutfitClearance = ({ hasOutfit, chestExtraZ, drapeExtraTilt, neckScale }) => {
+          ring.scale.set(neckScale, neckScale * 1.03, 1.0);
+          ring.position.set(0, hasOutfit ? 0.025 : 0.01, hasOutfit ? 0.02 : 0.01);
+          tailPivot.position.set(0.13 * neckScale, hasOutfit ? -0.005 : -0.02, 0.33 + chestExtraZ * 0.94);
+          baseDrapeTilt = -drapeExtraTilt;
+          tailPivot.rotation.x = baseDrapeTilt;
+        };
+
         updater = (m) => {
           tailPivot.rotation.z = Math.sin(m.time * (6.2 + m.horizSpeed)) * (0.08 + m.horizSpeed * 0.03);
-          tailPivot.rotation.x = -Math.min(0.45, m.horizSpeed * 0.055);
+          tailPivot.rotation.x = baseDrapeTilt - Math.min(0.45, m.horizSpeed * 0.055);
         };
         break;
       }
@@ -2092,6 +2144,10 @@ export function buildWearableCosmetic(
         dotR.position.x = -0.1;
         bow.add(center, wingL, wingR, dotL, dotR);
         group.add(bow);
+
+        setOutfitClearance = ({ hasOutfit, chestExtraZ }) => {
+          bow.position.set(0, hasOutfit ? 0.008 : -0.03, 0.335 + chestExtraZ * 1.05);
+        };
         break;
       }
 
@@ -2122,6 +2178,16 @@ export function buildWearableCosmetic(
         upperPivot.add(lowerPivot);
 
         group.add(clasp, strap, upperPivot);
+
+        setOutfitClearance = ({ hasOutfit, chestExtraZ, neckScale }) => {
+          strap.scale.set(
+            hasOutfit ? neckScale * 1.04 : 1,
+            hasOutfit ? neckScale * 1.08 : 1,
+            1
+          );
+          clasp.position.set(0, hasOutfit ? 0.005 : -0.01, 0.32 + chestExtraZ * 0.85);
+          upperPivot.position.set(0, hasOutfit ? 0.02 : 0.01, -0.31 - chestExtraZ * 0.88);
+        };
 
         let capeAngle = 0.22;
         let capeVel = 0;
@@ -2374,6 +2440,7 @@ export function buildWearableCosmetic(
   return {
     group,
     update: updater,
+    setOutfitClearance,
     dispose: () => disposeGroup(group, mats),
   };
 }

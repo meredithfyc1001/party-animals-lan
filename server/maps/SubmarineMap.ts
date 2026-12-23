@@ -532,6 +532,10 @@ export class SubmarineMap {
     // ---------------------------------------------------------------------
     for (const c of charList) {
       if (c.action === 'dead') continue;
+      // Pause seawater stamina drain, chill buildup & drag while clinging/climbing back onto the sub!
+      if (c.grabKind === 'ledge' || c.mantleTimer > 0) {
+        continue;
+      }
       const cp = c.body.translation();
       const onHull =
         Math.abs(cp.x) <= SUBMARINE_HALF_X + 0.35 && Math.abs(cp.z) <= SUBMARINE_HALF_Z + 0.35;
@@ -563,19 +567,20 @@ export class SubmarineMap {
       // Horizontal water drag slows flooded players cleanly (~0.68x effective speed)
       c.body.applyImpulse(
         {
-          x: -lv.x * CHAR_MASS * (onHull ? 3.2 : 1.8) * dt,
+          x: -lv.x * CHAR_MASS * (onHull ? 3.2 : 1.65) * dt,
           y: 0,
-          z: -lv.z * CHAR_MASS * (onHull ? 3.2 : 1.8) * dt,
+          z: -lv.z * CHAR_MASS * (onHull ? 3.2 : 1.65) * dt,
         },
         true
       );
 
       if (!onHull) {
-        // Open ocean outside submarine hull: tread water until stamina runs out, then sink & drown!
+        // Open ocean outside submarine hull: stay afloat until chill fills so player can swim & grab hull edge even at 0 stamina!
         c.chillRatio = clamp(c.chillRatio + 0.28 * dt, 0, 1);
-        if (c.stamina > 1 && c.chillRatio < 0.98) {
+        if (c.chillRatio < 0.98) {
+          const baseBuoy = c.stamina > 1 ? 18.8 : 17.0;
           const buoy =
-            (18.5 * gravityScaleRatio + depth * 11.5) * CHAR_MASS - lv.y * (CHAR_MASS * 2.6);
+            (baseBuoy * gravityScaleRatio + depth * 11.5) * CHAR_MASS - lv.y * (CHAR_MASS * 2.6);
           c.body.applyImpulse({ x: 0, y: buoy * dt, z: 0 }, true);
         } else {
           releaseGrab(c);
@@ -614,22 +619,36 @@ export class SubmarineMap {
   findNearestLedge(pos: Vec3): { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null {
     if (!this.hullBody) return null;
 
+    const inWaterZone = pos.y < SUBMARINE_WATER_Y + 0.55;
     let best: { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null = null;
-    const checkBoxLedges = (hx: number, hz: number, topY: number, isTower: boolean) => {
-      if (isTower) {
-        // Only trigger Conning Tower ledge-grab when airborne near the upper rim (never while walking on main deck at wall base!)
-        if (pos.y < topY - 1.0 || pos.y > topY + 0.35) return;
-        const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
-        if (outside < -0.05) return;
-      } else {
-        if (pos.y < topY - 2.1 || pos.y > topY + 0.55) return;
-        const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
-        if (outside < -0.45 && pos.y > topY + 0.22) return;
-      }
 
-      const cands: { point: Vec3; normal: Vec3 }[] = [
-        { point: { x: clamp(pos.x, -hx, hx), y: topY - 0.05, z: hz }, normal: { x: 0, y: 0, z: 1 } },
-        { point: { x: clamp(pos.x, -hx, hx), y: topY - 0.05, z: -hz }, normal: { x: 0, y: 0, z: -1 } },
+    const outerDeckYAtX = (x: number): number => {
+      const ax = Math.abs(x);
+      if (ax >= SUBMARINE_BOW_PLATFORM_X) return this.hullOffsetY + SUBMARINE_BOW_PLATFORM_Y;
+      if (ax >= SUBMARINE_BOW_PLATFORM_X - 1.05) {
+        const t = clamp((ax - (SUBMARINE_BOW_PLATFORM_X - 1.05)) / 1.05, 0, 1);
+        return this.hullOffsetY + SUBMARINE_BOW_PLATFORM_Y * t;
+      }
+      return this.hullOffsetY;
+    };
+
+    const checkBoxLedges = (hx: number, hz: number, fixedTopY: number | null, isTower: boolean) => {
+      const horizMargin = isTower
+        ? LEDGE_GRAB_MARGIN + 0.18
+        : inWaterZone
+          ? LEDGE_GRAB_MARGIN + 0.55
+          : LEDGE_GRAB_MARGIN + 0.2;
+
+      const outside = Math.max(Math.abs(pos.x) - hx, Math.abs(pos.z) - hz);
+      if (isTower && outside < -0.05) return;
+
+      const clampedX = clamp(pos.x, -hx, hx);
+      const topAtClampedX = fixedTopY ?? outerDeckYAtX(clampedX);
+      const topAtEnds = fixedTopY ?? outerDeckYAtX(hx);
+
+      const cands: { point: Vec3; normal: Vec3; topY: number }[] = [
+        { point: { x: clampedX, y: topAtClampedX - 0.04, z: hz }, normal: { x: 0, y: 0, z: 1 }, topY: topAtClampedX },
+        { point: { x: clampedX, y: topAtClampedX - 0.04, z: -hz }, normal: { x: 0, y: 0, z: -1 }, topY: topAtClampedX },
       ];
 
       // Exclude ±X ramp passage width on the Conning Tower so players climbing ramps never get sucked into the tower wall!
@@ -641,14 +660,22 @@ export class SubmarineMap {
             : clamp(pos.z, -hz, -rampClearZ)
           : clamp(pos.z, -hz, hz);
         cands.push(
-          { point: { x: hx, y: topY - 0.05, z: clampedZ }, normal: { x: 1, y: 0, z: 0 } },
-          { point: { x: -hx, y: topY - 0.05, z: clampedZ }, normal: { x: -1, y: 0, z: 0 } }
+          { point: { x: hx, y: topAtEnds - 0.04, z: clampedZ }, normal: { x: 1, y: 0, z: 0 }, topY: topAtEnds },
+          { point: { x: -hx, y: topAtEnds - 0.04, z: clampedZ }, normal: { x: -1, y: 0, z: 0 }, topY: topAtEnds }
         );
       }
 
       for (const c of cands) {
+        if (isTower) {
+          if (pos.y < c.topY - 1.15 || pos.y > c.topY + 0.42) continue;
+        } else {
+          const minBelow = inWaterZone ? 2.45 : 2.1;
+          const maxAbove = inWaterZone ? 0.72 : 0.55;
+          if (pos.y < c.topY - minBelow || pos.y > c.topY + maxAbove) continue;
+          if (outside < -0.45 && pos.y > c.topY + 0.24) continue;
+        }
         const d = Math.hypot(pos.x - c.point.x, pos.z - c.point.z);
-        if (d <= LEDGE_GRAB_MARGIN + 0.12 && (!best || d < best.dist)) {
+        if (d <= horizMargin && (!best || d < best.dist)) {
           best = { point: c.point, normal: c.normal, dist: d, body: this.hullBody! };
         }
       }
@@ -656,12 +683,8 @@ export class SubmarineMap {
 
     // 1. Conning Tower elevated rim ledges (excluding ±X ramp channels & requiring airborne exterior rim height)
     checkBoxLedges(SUBMARINE_TOWER_HALF_X, SUBMARINE_TOWER_HALF_Z, this.hullOffsetY + SUBMARINE_TOWER_HEIGHT, true);
-    // 2. Outer submarine hull perimeter ledges
-    const outerTopY =
-      Math.abs(pos.x) >= SUBMARINE_BOW_PLATFORM_X - 0.2
-        ? this.hullOffsetY + SUBMARINE_BOW_PLATFORM_Y
-        : this.hullOffsetY;
-    checkBoxLedges(SUBMARINE_HALF_X, SUBMARINE_HALF_Z, outerTopY, false);
+    // 2. Outer submarine hull perimeter ledges (accounting for bow/stern raised wave-guard deck height!)
+    checkBoxLedges(SUBMARINE_HALF_X, SUBMARINE_HALF_Z, null, false);
 
     return best;
   }

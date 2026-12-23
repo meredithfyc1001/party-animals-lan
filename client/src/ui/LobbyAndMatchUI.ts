@@ -397,16 +397,20 @@ export class LobbyAndMatchUI {
     );
 
     this.showcasePreviewBar.classList.toggle('hidden', !hasPreview);
+    this.showcaseBadge.classList.toggle('hidden', hasPreview);
     if (hasPreview) {
+      const canAffordPreview = store.biscuits >= previewTotalCost;
       this.showcasePreviewText.textContent =
-        previewEntries.length > 1
-          ? `👁️ 正在试穿预览 (${previewEntries.length}件 · 购买后可穿入房间)`
-          : '👁️ 正在试穿预览（购买后可穿入房间）';
-      this.btnPreviewBuyAll.textContent =
-        previewEntries.length > 1
-          ? `🛒 一键购入 (${previewTotalCost}🍪)`
-          : `🛒 立即购入 (${previewTotalCost}🍪)`;
-      this.btnPreviewBuyAll.disabled = store.biscuits < previewTotalCost;
+        previewEntries.length > 1 ? `👁️ 试穿 ${previewEntries.length}件` : '👁️ 试穿预览';
+      this.btnPreviewBuyAll.textContent = !canAffordPreview
+        ? `🍪 饼干不足 (需${previewTotalCost}🍪)`
+        : previewEntries.length > 1
+          ? `🛒 购入 (${previewTotalCost}🍪)`
+          : `🛒 购入 (${previewTotalCost}🍪)`;
+      this.btnPreviewBuyAll.disabled = !canAffordPreview;
+      this.btnPreviewBuyAll.title = canAffordPreview
+        ? `花费 ${previewTotalCost} 摸鱼小饼干正式购入当前试穿穿搭`
+        : `当前饼干 ${store.biscuits}🍪，还差 ${previewTotalCost - store.biscuits}🍪`;
     }
 
     // Render cosmetic cards for active slot

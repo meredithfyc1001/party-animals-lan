@@ -1232,12 +1232,50 @@ export function createProceduralAnimal(
     }
   };
 
+  const getOutfitChestProfile = (outfitId: string | null) => {
+    if (!outfitId) {
+      return { hasOutfit: false, chestExtraZ: 0, drapeExtraTilt: 0, neckScale: 1.0 };
+    }
+    const chonkyAdd = isChonky ? 0.032 : 0;
+    switch (outfitId) {
+      case 'outfit_puffer_jacket':
+      case 'outfit_astronaut':
+        return {
+          hasOutfit: true,
+          chestExtraZ: 0.145 + chonkyAdd,
+          drapeExtraTilt: 0.11,
+          neckScale: isChonky ? 1.18 : 1.13,
+        };
+      case 'outfit_dino_onesie':
+      case 'neck_raincoat':
+      case 'outfit_kungfu_gi':
+      case 'outfit_emperor_robe':
+      case 'outfit_sailor':
+        return {
+          hasOutfit: true,
+          chestExtraZ: 0.125 + chonkyAdd,
+          drapeExtraTilt: 0.095,
+          neckScale: isChonky ? 1.16 : 1.11,
+        };
+      default:
+        // outfit_plaid_shirt, outfit_overalls, outfit_tuxedo, outfit_hawaiian, outfit_hoodie, outfit_maid_apron
+        return {
+          hasOutfit: true,
+          chestExtraZ: 0.105 + chonkyAdd,
+          drapeExtraTilt: 0.085,
+          neckScale: isChonky ? 1.14 : 1.09,
+        };
+    }
+  };
+
   const syncLayering = (loadout: CosmeticLoadout) => {
     const hasOutfit = Boolean(loadout.Outfit);
     const hasBack = Boolean(loadout.Back);
     const hasHat = Boolean(loadout.HeadTop);
     bell.visible = !loadout.Neck && !hasOutfit;
     collarRing.visible = !hasOutfit;
+    // Hide native belly patch whenever wearing any Outfit to prevent Z-fighting flicker
+    bellyMesh.visible = !hasOutfit;
 
     // Prevent species-specific dorsal/rear/front/head protrusions from poking through outfits, backpacks or hats
     if (pandaBandMesh) pandaBandMesh.visible = !hasOutfit;
@@ -1251,21 +1289,16 @@ export function createProceduralAnimal(
     }
     tailPivot.visible = loadout.Outfit !== 'outfit_dino_onesie';
 
-    // Smart anti-clipping layering offsets for Neck & Back when wearing an Outfit
+    // Smart adaptive anti-clipping clearance for Neck & Back across all 13 Outfits & 10 Species!
+    const chestProfile = getOutfitChestProfile(loadout.Outfit);
+    anchors.Neck.position.set(0, hasOutfit ? 0.268 : 0.26, 0);
+    anchors.Neck.scale.set(1, 1, 1);
+    mountedWearables.Neck?.setOutfitClearance?.(chestProfile);
+
     if (!hasOutfit) {
-      anchors.Neck.position.set(0, 0.26, 0);
-      anchors.Neck.scale.set(1, 1, 1);
       anchors.Back.position.set(0, 0.05, -0.36);
     } else {
-      if (loadout.Neck === 'neck_super_cape') {
-        // Radial expansion so both front clasp & rear cape clear the outfit cleanly!
-        anchors.Neck.position.set(0, 0.265, 0);
-        anchors.Neck.scale.set(isChonky ? 1.15 : 1.12, 1.0, isChonky ? 1.24 : 1.2);
-      } else {
-        anchors.Neck.position.set(0, 0.265, isChonky ? 0.045 : 0.035);
-        anchors.Neck.scale.set(isChonky ? 1.07 : 1.04, 1.0, isChonky ? 1.07 : 1.04);
-      }
-      anchors.Back.position.set(0, 0.05, isChonky ? -0.41 : -0.395);
+      anchors.Back.position.set(0, 0.05, isChonky ? -0.415 : -0.4);
     }
   };
 

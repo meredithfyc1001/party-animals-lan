@@ -188,6 +188,7 @@ import {
   SUBMARINE_HALF_X,
   SUBMARINE_HALF_Z,
   SUBMARINE_TOWER_HEIGHT,
+  SUBMARINE_WATER_Y,
   TASER_CONTAGION_DURATION,
   TASER_CONTAGION_IMMUNITY,
   TASER_CONTAGION_RANGE,
@@ -861,6 +862,7 @@ export class PhysicsWorld {
   resetShockBallForKickoff(): void {
     this.brawlGoalLocked = false;
     for (const c of this.characters.values()) {
+      this.cancelMantleAndRestoreCollision(c);
       this.releaseGrab(c);
     }
     this.spawnShockBall();
@@ -1013,6 +1015,7 @@ export class PhysicsWorld {
     // Release any grabs & equipped weapons before rebuilding stage colliders
     const bridge = this.createWeaponBridge();
     for (const c of this.characters.values()) {
+      this.cancelMantleAndRestoreCollision(c);
       this.releaseGrab(c);
       if (c.heldWeaponId) {
         this.weaponSystem.dropWeapon(bridge, c);
@@ -2376,6 +2379,7 @@ export class PhysicsWorld {
   setCharacterTased(target: CharacterEntity, duration: number, attacker: CharacterEntity | null): void {
     if (target.action === 'dead') return;
     this.cancelPunchCharge(target);
+    this.cancelMantleAndRestoreCollision(target);
     this.releaseGrab(target);
     this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
     target.tasedTimer = Math.max(target.tasedTimer, duration);
@@ -2400,6 +2404,7 @@ export class PhysicsWorld {
     if (target.action === 'dead') return;
     if (!ignoreImmunity && target.freezeImmuneTimer > 0) return;
     this.cancelPunchCharge(target);
+    this.cancelMantleAndRestoreCollision(target);
     this.releaseGrab(target);
     target.frozenTimer = Math.max(target.frozenTimer, duration);
     target.action = 'frozen';
@@ -3570,7 +3575,7 @@ export class PhysicsWorld {
       }
     }
 
-    // Smooth parabolic mantle arc over cliff rim (immune to edge stomp; hold PUNCH/HEADBUTT for counter-ram!)
+    // Smooth parabolic mantle arc over cliff rim (world collision temporarily disabled for snag-free vault!)
     if (c.mantleTimer > 0 && c.mantleStart && c.mantleEnd && c.mantleNormal) {
       c.mantleTimer = Math.max(0, c.mantleTimer - dt);
       const u = clamp(1 - c.mantleTimer / Math.max(0.05, c.mantleDuration), 0, 1);
@@ -3581,7 +3586,7 @@ export class PhysicsWorld {
         c.mantleCounterIntent = true;
       }
       const horizEase = 1 - Math.pow(1 - u, 2);
-      const arcPeak = Math.sin(u * Math.PI) * 0.62;
+      const arcPeak = Math.sin(u * Math.PI) * 0.65;
       const nextPos: Vec3 = {
         x: lerp(c.mantleStart.x, c.mantleEnd.x, horizEase),
         y: lerp(c.mantleStart.y, c.mantleEnd.y, u) + arcPeak,
@@ -3589,8 +3594,13 @@ export class PhysicsWorld {
       };
       c.body.setTranslation(nextPos, true);
       c.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      this.applyUprightPD(c, dt, 0.25 * (1 - u), 0);
+      c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.applyUprightPD(c, dt, 0.22 * (1 - u), 0);
       if (c.mantleTimer <= 0) {
+        // Restore full world collision the exact instant the character lands safely on deck!
+        this.setWorldCollisionEnabled(c, true);
+        c.exhaustTimer = 0;
+        c.stamina = Math.max(c.stamina, 20);
         const ln = c.mantleNormal;
         const doCounterRam = c.mantleCounterIntent;
         c.mantleCounterIntent = false;
@@ -3633,7 +3643,7 @@ export class PhysicsWorld {
             this.emitEvent('swing', landPos, 0.65, { attackerId: c.id });
           }
         } else {
-          c.body.setLinvel({ x: -ln.x * 2.2, y: 0.6, z: -ln.z * 2.2 }, true);
+          c.body.setLinvel({ x: -ln.x * 1.9, y: 0.45, z: -ln.z * 1.9 }, true);
         }
         c.mantleStart = null;
         c.mantleEnd = null;
@@ -3906,26 +3916,32 @@ export class PhysicsWorld {
     // Handle active timed actions (punch, heavy_punch, weapon_swing, kick, dropkick, headbutt, roll)
     this.updateActiveCombatAction(c, dt);
 
-    // Broken Ice quiet left-click water splash-hop survival when submerged and not holding a ledge!
-    const inIcyWater =
+    // Quiet left-click (and Space) water splash-hop survival on BOTH Broken Ice & Submarine!
+    const inWater =
       this.stageMode === 'arena' &&
-      this.mapId === 'broken_ice' &&
-      pos.y < ICE_WATER_Y + 0.35;
-    if (inIcyWater && mashPressed && c.waterFlapCooldown <= 0 && c.chillRatio < 0.98) {
+      !c.grounded &&
+      ((this.mapId === 'broken_ice' && pos.y < ICE_WATER_Y + 0.45) ||
+        (this.mapId === 'submarine' && pos.y < SUBMARINE_WATER_Y + 0.48));
+    if (inWater && mashPressed && c.waterFlapCooldown <= 0 && c.chillRatio < 0.98) {
       c.waterFlapCooldown = ICE_WATER_FLAP_COOLDOWN;
       const lv = c.body.linvel();
-      const fwd = forwardFromYaw(c.yaw);
+      const inputLen = Math.hypot(c.input.moveX, c.input.moveZ);
+      const swimDir =
+        inputLen > 0.15
+          ? { x: c.input.moveX / inputLen, z: c.input.moveZ / inputLen }
+          : forwardFromYaw(c.yaw);
       c.body.setLinvel(
         {
-          x: lv.x + fwd.x * 1.4,
+          x: clamp(lv.x + swimDir.x * 2.1, -5.2, 5.2),
           y: Math.max(lv.y + 3.0, ICE_WATER_FLAP_VY),
-          z: lv.z + fwd.z * 1.4,
+          z: clamp(lv.z + swimDir.z * 2.1, -5.2, 5.2),
         },
         true
       );
       c.mashPulse++;
       c.hitSquash = 0.45;
-      this.emitEvent('water_splash', { x: pos.x, y: ICE_WATER_Y + 0.16, z: pos.z }, 0.55, {
+      const waterSurfaceY = this.mapId === 'submarine' ? SUBMARINE_WATER_Y : ICE_WATER_Y;
+      this.emitEvent('water_splash', { x: pos.x, y: waterSurfaceY + 0.16, z: pos.z }, 0.55, {
         targetId: c.id,
       });
     }
@@ -3939,7 +3955,7 @@ export class PhysicsWorld {
       c.action === 'heavy_punch';
 
     if (!inLockedMove) {
-      this.handleActionInputs(c, dt, inIcyWater, Boolean(grabber));
+      this.handleActionInputs(c, dt, inWater, Boolean(grabber));
     } else {
       c.punchHoldTimer = 0;
       c.punchCharge = 0;
@@ -4748,6 +4764,7 @@ export class PhysicsWorld {
 
   private triggerKO(target: CharacterEntity, attacker: CharacterEntity | null): void {
     this.cancelPunchCharge(target);
+    this.cancelMantleAndRestoreCollision(target);
     this.releaseGrab(target);
     this.weaponSystem.dropWeapon(this.createWeaponBridge(), target);
     target.koCount++;
@@ -4776,7 +4793,30 @@ export class PhysicsWorld {
     });
   }
 
+  private setWorldCollisionEnabled(c: CharacterEntity, enabled: boolean): void {
+    if (c.action === 'dead') return;
+    const groups = enabled
+      ? makeCollisionGroups(GROUP_CHAR_BODY, GROUP_WORLD | GROUP_CHAR_BODY | GROUP_PROP)
+      : makeCollisionGroups(GROUP_CHAR_BODY, GROUP_CHAR_BODY | GROUP_PROP);
+    c.torsoCollider.setCollisionGroups(groups);
+    c.headCollider.setCollisionGroups(groups);
+  }
+
+  private cancelMantleAndRestoreCollision(c: CharacterEntity): void {
+    if (c.mantleTimer > 0) {
+      c.mantleTimer = 0;
+      c.mantleStart = null;
+      c.mantleEnd = null;
+      c.mantleNormal = null;
+      c.mantleCounterIntent = false;
+    }
+    if (c.action !== 'dead') {
+      this.setWorldCollisionEnabled(c, true);
+    }
+  }
+
   private releaseGrab(c: CharacterEntity): void {
+    const wasLedge = c.grabKind === 'ledge';
     if (c.grabJoint) {
       try {
         this.world.removeImpulseJoint(c.grabJoint, true);
@@ -4794,6 +4834,9 @@ export class PhysicsWorld {
     c.anchorPos = null;
     c.climbProgress = 0;
     c.throwCharge = 0;
+    if (wasLedge && c.mantleTimer <= 0) {
+      this.setWorldCollisionEnabled(c, true);
+    }
     if (c.action === 'grab' || c.action === 'lift' || c.action === 'climb') {
       c.action = 'idle';
     }
@@ -4852,10 +4895,10 @@ export class PhysicsWorld {
     pos: Vec3
   ): { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null {
     if (c.ledgeCoyoteTimer <= 0 || !c.lastNearLedge) return null;
-    if (pos.y < LEDGE_GRAB_MIN_Y - 0.55 || pos.y > LEDGE_GRAB_MAX_Y + 0.2) return null;
+    if (pos.y < LEDGE_GRAB_MIN_Y - 0.85 || pos.y > LEDGE_GRAB_MAX_Y + 0.35) return null;
     const lp = c.lastNearLedge.point;
     const dist = Math.hypot(pos.x - lp.x, pos.z - lp.z);
-    if (dist > LEDGE_GRAB_MARGIN + 0.72) return null;
+    if (dist > LEDGE_GRAB_MARGIN + 0.78) return null;
     return {
       point: lp,
       normal: c.lastNearLedge.normal,
@@ -5003,7 +5046,9 @@ export class PhysicsWorld {
       }
     }
 
-    if (!wantsLedgeGrab || c.exhaustTimer > 0) {
+    const canEmergencyLedgeSave = c.chillRatio < 0.98 && c.frozenTimer <= 0;
+
+    if (!wantsLedgeGrab) {
       if (c.grabKind !== 'none') {
         // If releasing grab while lifting with charge, still throw gently!
         if (c.action === 'lift' && c.throwCharge > 0.15) {
@@ -5014,6 +5059,19 @@ export class PhysicsWorld {
       }
       return;
     }
+    if (c.exhaustTimer > 0 && c.grabKind !== 'ledge') {
+      if (c.grabKind !== 'none') {
+        if (c.action === 'lift' && c.throwCharge > 0.15) {
+          this.executeThrow(c);
+        } else {
+          this.releaseGrab(c);
+        }
+      }
+      // Lifesaving ledge-grab bypasses exhaustion as long as player isn't fully frozen!
+      if (!canEmergencyLedgeSave) {
+        return;
+      }
+    }
     if (!holdingGrab && c.grabKind !== 'none') {
       if (c.action === 'lift' && c.throwCharge > 0.15) {
         this.executeThrow(c);
@@ -5023,9 +5081,9 @@ export class PhysicsWorld {
       return;
     }
 
-    // Already grabbing something -> maintain physics joint & stamina
+    // Already grabbing something -> maintain controlled hang / climb without fighting springs
     if (c.grabKind === 'ledge' && c.ledgePoint && c.ledgeNormal) {
-      // Follow dynamic/moving ledges (e.g. drifting/sinking Broken Ice floes) & auto-release if sunk!
+      // Follow dynamic/moving ledges (e.g. drifting/tilting Broken Ice floes & diving Submarine)
       if (c.ledgeBody && c.ledgeLocalPoint) {
         try {
           const lbPos = c.ledgeBody.translation();
@@ -5040,65 +5098,85 @@ export class PhysicsWorld {
           this.releaseGrab(c);
           return;
         }
-        if (this.mapId === 'broken_ice' && c.ledgePoint.y < ICE_WATER_Y - 0.45) {
+        if (this.mapId === 'broken_ice' && c.ledgePoint.y < ICE_WATER_Y - 0.55) {
           this.releaseGrab(c);
           return;
         }
       }
 
-      c.action = 'climb';
-      const hasStam = this.consumeStamina(c, CLIMB_LEDGE_STAMINA_COST * dt);
-      if (!hasStam) {
+      if (!canEmergencyLedgeSave) {
         this.releaseGrab(c);
         return;
       }
 
-      // Face inward toward the cliff
+      c.action = 'climb';
+      // Gently drain remaining stamina if available, but NEVER auto-drop while actively hanging & trying to climb!
+      if (this.activeMutator !== 'infinite_espresso' && c.stamina > 0) {
+        c.stamina = Math.max(0, c.stamina - CLIMB_LEDGE_STAMINA_COST * 0.65 * dt);
+        c.staminaRegenDelay = STAMINA_REGEN_DELAY;
+      }
+
+      // Face inward cleanly toward the platform rim
       const inwardYaw = Math.atan2(-c.ledgeNormal.x, -c.ledgeNormal.z);
-      c.yaw = lerpAngle(c.yaw, inwardYaw, 0.22);
+      c.yaw = lerpAngle(c.yaw, inwardYaw, 0.28);
 
-      // Keep torso dangling cleanly right outside the cliff face with spring pull
+      // Single critically damped velocity servo outside the cliff face — zero dual-spring jitter!
       const pos = c.body.translation();
+      const hangOffset = CHAR_TORSO_RADIUS * this.getMutatorBodyScale() + 0.16;
       const targetPos: Vec3 = {
-        x: c.ledgePoint.x + c.ledgeNormal.x * 0.48,
-        y: c.ledgePoint.y - 0.55 + c.climbProgress * 0.65,
-        z: c.ledgePoint.z + c.ledgeNormal.z * 0.48,
+        x: c.ledgePoint.x + c.ledgeNormal.x * hangOffset,
+        y: c.ledgePoint.y - 0.50 + c.climbProgress * 0.64,
+        z: c.ledgePoint.z + c.ledgeNormal.z * hangOffset,
       };
-      const lv = c.body.linvel();
-      const fx = (targetPos.x - pos.x) * 240 - lv.x * 28;
-      const fy = (targetPos.y - pos.y) * 300 - lv.y * 32;
-      const fz = (targetPos.z - pos.z) * 240 - lv.z * 28;
-      c.body.applyImpulse({ x: fx * dt, y: fy * dt, z: fz * dt }, true);
+      const followGain = 14.5;
+      c.body.setLinvel(
+        {
+          x: clamp((targetPos.x - pos.x) * followGain, -8.5, 8.5),
+          y: clamp((targetPos.y - pos.y) * followGain, -7.5, 7.5),
+          z: clamp((targetPos.z - pos.z) * followGain, -8.5, 8.5),
+        },
+        true
+      );
+      const curAng = c.body.angvel();
+      c.body.setAngvel({ x: curAng.x * 0.35, y: curAng.y * 0.35, z: curAng.z * 0.35 }, true);
 
-      // Quiet Left-Click (PUNCH / J) primary climb mash (Space silently compatible)!
+      // Quiet Left-Click (PUNCH / J) primary climb tap (2 taps -> smooth lift, NO violent upward impulse!)
       if (this.justPressed(c, InputFlags.PUNCH) || this.justPressed(c, InputFlags.JUMP)) {
-        c.climbProgress += 1 / CLIMB_MASH_REQUIRED;
+        c.climbProgress = Math.min(1, c.climbProgress + 1 / CLIMB_MASH_REQUIRED);
         c.mashPulse++;
-        c.body.applyImpulse({ x: 0, y: 65, z: 0 }, true);
+        c.hitSquash = 0.35;
+      }
 
-        if (c.climbProgress >= 0.99) {
-          const lp = { ...c.ledgePoint };
-          const ln = { ...c.ledgeNormal };
-          const startPos = { ...c.body.translation() };
-          this.releaseGrab(c);
-          // Smooth upward-forward parabolic mantle vault onto the deck (immune to edge stomp!)
-          c.action = 'climb';
-          c.mantleDuration = MANTLE_DURATION;
-          c.mantleTimer = MANTLE_DURATION;
-          c.mantleStart = startPos;
-          c.mantleEnd = {
-            x: lp.x - ln.x * 0.72,
-            y: lp.y + this.getStandHeight() + 0.12,
-            z: lp.z - ln.z * 0.72,
-          };
-          c.mantleNormal = ln;
-          c.mantleCounterIntent = this.isPressed(c, InputFlags.HEADBUTT);
-          c.hitSquash = 0.6;
-          this.emitEvent('climb_up', lp, 0.9, {
-            attackerId: c.id,
-          });
-          this.onStatEvent?.({ type: 'climb_up', playerId: c.id });
-        }
+      // Holding WASD inward toward the platform also gently auto-fills the climb bar!
+      const inwardInput =
+        c.input.moveX * -c.ledgeNormal.x + c.input.moveZ * -c.ledgeNormal.z;
+      if (inwardInput > 0.25) {
+        c.climbProgress = Math.min(1, c.climbProgress + dt * 0.68);
+      }
+
+      if (c.climbProgress >= 0.99) {
+        const lp = { ...c.ledgePoint };
+        const ln = { ...c.ledgeNormal };
+        const startPos = { ...c.body.translation() };
+        this.releaseGrab(c);
+        // Disable world collision across the 0.24s parabolic vault so corners/edges NEVER snag!
+        this.setWorldCollisionEnabled(c, false);
+        c.action = 'climb';
+        c.mantleDuration = MANTLE_DURATION;
+        c.mantleTimer = MANTLE_DURATION;
+        c.mantleStart = startPos;
+        c.mantleEnd = {
+          x: lp.x - ln.x * 0.95,
+          y: lp.y + this.getStandHeight() + 0.16,
+          z: lp.z - ln.z * 0.95,
+        };
+        c.mantleNormal = ln;
+        c.mantleCounterIntent = this.isPressed(c, InputFlags.HEADBUTT);
+        c.hitSquash = 0.55;
+        this.emitEvent('climb_up', lp, 0.9, {
+          attackerId: c.id,
+        });
+        this.onStatEvent?.({ type: 'climb_up', playerId: c.id });
       }
       return;
     }
@@ -5433,12 +5511,13 @@ export class PhysicsWorld {
     // Not yet grabbing -> try to acquire a grab target!
     const pos = c.body.translation();
 
-    // Priority 1: Ledge Rescue Grab (with 0.25s forgiving coyote + grab buffer window!)
+    // Priority 1: Ledge Rescue Grab (with 0.25s forgiving coyote + grab buffer window, works even when exhausted!)
     const ledge = this.findNearestLedge(pos) ?? this.getCoyoteLedge(c, pos);
-    if (ledge && (!c.grounded || pos.y < 0.35)) {
+    if (ledge && canEmergencyLedgeSave && (!c.grounded || pos.y < ledge.point.y + 0.25)) {
       c.ledgeGrabBufferTimer = 0;
       c.ledgeCoyoteTimer = 0;
       c.grabKind = 'ledge';
+      c.grabJoint = null; // Single-controller hang: no fighting Rapier spring joint!
       c.ledgePoint = ledge.point;
       c.ledgeNormal = ledge.normal;
       c.climbProgress = 0;
@@ -5457,19 +5536,15 @@ export class PhysicsWorld {
             );
       c.ledgeBody = ledge.body;
       c.ledgeLocalPoint = anchorLocal;
-      const jointParams = RAPIER.JointData.spring(
-        0.52,
-        240.0,
-        32.0,
-        { x: 0, y: 0.32, z: 0.2 },
-        anchorLocal
-      );
-      c.grabJoint = this.world.createImpulseJoint(jointParams, c.body, ledge.body, true);
+
+      // Temporarily disable wall/edge collision & clear chaotic tumble so hanging is butter-smooth!
+      this.setWorldCollisionEnabled(c, false);
+      c.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
       this.emitEvent('grab', ledge.point, 0.7, { attackerId: c.id });
       return;
     }
 
-    if (!holdingGrab) return;
+    if (!holdingGrab || c.exhaustTimer > 0) return;
 
     // Priority 1.5: Black Hole Lab Iron Chain Anchor Pillar (HIGHEST priority during warning/pulling!)
     const nearAnchor =

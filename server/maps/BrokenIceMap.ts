@@ -401,7 +401,7 @@ export class BrokenIceMap {
       // Push characters sliding down steeply tilting sinking floes!
       if (f.state === 'sinking' && f.sinkProgress < 0.75) {
         for (const c of charList) {
-          if (c.action === 'dead') continue;
+          if (c.action === 'dead' || c.grabKind === 'ledge' || c.mantleTimer > 0) continue;
           const cp = c.body.translation();
           const lx = cp.x - f.pos.x;
           const lz = cp.z - f.pos.z;
@@ -428,6 +428,10 @@ export class BrokenIceMap {
     // 3. Icy Water Freezing & Sinking Elimination Logic
     for (const c of charList) {
       if (c.action === 'dead') continue;
+      // Pause icy water stamina drain, chill accumulation & buoyancy drag while clinging/climbing onto a floe!
+      if (c.grabKind === 'ledge' || c.mantleTimer > 0) {
+        continue;
+      }
       const cp = c.body.translation();
       const inWater = cp.y < ICE_WATER_Y + 0.15 && !this.isStandingOnAnyFloe(cp);
 
@@ -448,13 +452,14 @@ export class BrokenIceMap {
         c.chillRatio = clamp(c.chillRatio + ICE_WATER_CHILL_RATE * dt, 0, 1);
 
         const lv = c.body.linvel();
-        if (c.stamina > 1 && c.chillRatio < 0.98 && c.frozenTimer <= 0) {
-          // Struggling buoyancy in freezing sea (scales with CHAR_MASS & gravity so player can swim & grab a floe!)
+        if (c.chillRatio < 0.98 && c.frozenTimer <= 0) {
+          // Struggling buoyancy in freezing sea (even at 0 stamina, stay afloat until fully frozen so player can grab edge!)
           const depth = clamp(ICE_WATER_Y - cp.y, -0.3, 1.5);
-          const buoy = (19.0 * gravityScaleRatio + depth * 12.0) * CHAR_MASS - lv.y * (CHAR_MASS * 2.8);
+          const baseBuoy = c.stamina > 1 ? 19.2 : 17.2;
+          const buoy = (baseBuoy * gravityScaleRatio + depth * 12.0) * CHAR_MASS - lv.y * (CHAR_MASS * 2.8);
           c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.45 * dt, y: buoy * dt, z: -lv.z * CHAR_MASS * 0.45 * dt }, true);
         } else {
-          // Frozen solid & exhausted -> stiff ice block sinks rapidly to elimination!
+          // Frozen solid -> stiff ice block sinks rapidly to elimination!
           if (c.frozenTimer <= 0.1) {
             releaseGrab(c);
             c.frozenTimer = 4.0;
@@ -466,7 +471,7 @@ export class BrokenIceMap {
           }
           // Sink steadily beneath the waves!
           c.body.applyImpulse({ x: -lv.x * CHAR_MASS * 0.5 * dt, y: -68 * dt, z: -lv.z * CHAR_MASS * 0.5 * dt }, true);
-          if (cp.y < ICE_WATER_FREEZE_ABYSS_Y || c.chillRatio >= 1 && cp.y < ICE_WATER_Y - 1.65) {
+          if (cp.y < ICE_WATER_FREEZE_ABYSS_Y || (c.chillRatio >= 1 && cp.y < ICE_WATER_Y - 1.65)) {
             onFreezeDeath(c);
           }
         }
@@ -512,42 +517,43 @@ export class BrokenIceMap {
   }
 
   findNearestLedge(pos: Vec3): { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null {
-    if (pos.y < LEDGE_GRAB_MIN_Y || pos.y > LEDGE_GRAB_MAX_Y) return null;
+    if (pos.y < LEDGE_GRAB_MIN_Y - 0.65 || pos.y > LEDGE_GRAB_MAX_Y + 0.25) return null;
+
+    const inWaterZone = pos.y < ICE_WATER_Y + 0.55;
+    const horizMargin = inWaterZone ? LEDGE_GRAB_MARGIN + 0.55 : LEDGE_GRAB_MARGIN + 0.22;
+    const minBelowEdge = inWaterZone ? 2.35 : 1.9;
+    const maxAboveEdge = inWaterZone ? 0.7 : 0.55;
 
     let best: { point: Vec3; normal: Vec3; dist: number; body: RAPIER.RigidBody } | null = null;
 
     for (const f of this.floes) {
       if (f.state === 'sunk' || (f.state === 'sinking' && f.sinkProgress > 0.55)) continue;
-      const topY = f.pos.y + ICE_FLOE_THICKNESS * 0.5;
-      if (pos.y < topY - 1.8 || pos.y > topY + 0.55) continue;
+      const baseTopY = f.pos.y + ICE_FLOE_THICKNESS * 0.5;
 
       const lx = pos.x - f.pos.x;
       const lz = pos.z - f.pos.z;
       const outsideAmount = Math.max(Math.abs(lx) - f.hx, Math.abs(lz) - f.hz);
-      if (outsideAmount < -0.4 && pos.y > topY + 0.22) continue;
+      if (outsideAmount < -0.4 && pos.y > baseTopY + 0.24) continue;
 
-      const cands: { point: Vec3; normal: Vec3 }[] = [
-        {
-          point: { x: f.pos.x + f.hx, y: topY - 0.05, z: clamp(pos.z, f.pos.z - f.hz, f.pos.z + f.hz) },
-          normal: { x: 1, y: 0, z: 0 },
-        },
-        {
-          point: { x: f.pos.x - f.hx, y: topY - 0.05, z: clamp(pos.z, f.pos.z - f.hz, f.pos.z + f.hz) },
-          normal: { x: -1, y: 0, z: 0 },
-        },
-        {
-          point: { x: clamp(pos.x, f.pos.x - f.hx, f.pos.x + f.hx), y: topY - 0.05, z: f.pos.z + f.hz },
-          normal: { x: 0, y: 0, z: 1 },
-        },
-        {
-          point: { x: clamp(pos.x, f.pos.x - f.hx, f.pos.x + f.hx), y: topY - 0.05, z: f.pos.z - f.hz },
-          normal: { x: 0, y: 0, z: -1 },
-        },
+      const makeEdge = (x: number, z: number, normal: Vec3): { point: Vec3; normal: Vec3; topY: number } => {
+        const clx = x - f.pos.x;
+        const clz = z - f.pos.z;
+        const tiltOffsetY = -clz * Math.sin(f.pitch) + clx * Math.sin(f.roll);
+        const edgeTopY = baseTopY + tiltOffsetY;
+        return { point: { x, y: edgeTopY - 0.04, z }, normal, topY: edgeTopY };
+      };
+
+      const cands = [
+        makeEdge(f.pos.x + f.hx, clamp(pos.z, f.pos.z - f.hz, f.pos.z + f.hz), { x: 1, y: 0, z: 0 }),
+        makeEdge(f.pos.x - f.hx, clamp(pos.z, f.pos.z - f.hz, f.pos.z + f.hz), { x: -1, y: 0, z: 0 }),
+        makeEdge(clamp(pos.x, f.pos.x - f.hx, f.pos.x + f.hx), f.pos.z + f.hz, { x: 0, y: 0, z: 1 }),
+        makeEdge(clamp(pos.x, f.pos.x - f.hx, f.pos.x + f.hx), f.pos.z - f.hz, { x: 0, y: 0, z: -1 }),
       ];
 
       for (const c of cands) {
+        if (pos.y < c.topY - minBelowEdge || pos.y > c.topY + maxAboveEdge) continue;
         const d = Math.hypot(pos.x - c.point.x, pos.z - c.point.z);
-        if (d <= LEDGE_GRAB_MARGIN + 0.15 && (!best || d < best.dist)) {
+        if (d <= horizMargin && (!best || d < best.dist)) {
           best = { point: c.point, normal: c.normal, dist: d, body: f.body };
         }
       }
