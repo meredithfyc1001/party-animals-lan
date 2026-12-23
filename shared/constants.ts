@@ -180,6 +180,9 @@ export function makeCollisionGroups(membership: number, filter: number): number 
 // =========================================================================
 export const MIN_ROOM_PLAYERS = 2;
 export const MAX_ROOM_PLAYERS = 8;
+export const RECONNECT_GRACE_SECONDS = 45.0;
+export const FINAL_BLOW_SLOWMO_DURATION = 0.85;
+export const FINAL_BLOW_TIME_SCALE = 0.25;
 export const MIN_CROWNS_TO_WIN = 2;
 export const MAX_CROWNS_TO_WIN = 5;
 export const DEFAULT_CROWNS_TO_WIN = 3;

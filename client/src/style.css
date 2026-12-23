@@ -2758,3 +2758,387 @@ body,
     0 5px 0 #4c1d95,
     0 0 26px rgba(245, 158, 11, 0.85);
 }
+
+
+/* =========================================================
+   5 Quality-of-Life & Party Presentation Upgrades CSS
+   ========================================================= */
+
+/* 1. Quality Hot-Switch & Independent BGM Toggle Buttons */
+.btn-quality-toggle {
+  background: linear-gradient(180deg, #f3f0ff 0%, #e5dbff 100%);
+  color: #5f3dc4;
+  box-shadow:
+    0 5px 14px rgba(95, 61, 196, 0.16),
+    0 3px 0 #b197fc;
+}
+
+.btn-quality-toggle.is-low-quality {
+  background: linear-gradient(180deg, #fff9db 0%, #ffec99 100%);
+  color: #8c4d00;
+  box-shadow:
+    0 5px 14px rgba(245, 158, 11, 0.2),
+    0 3px 0 #f59f00;
+}
+
+.btn-bgm-toggle {
+  background: linear-gradient(180deg, #e7f5ff 0%, #c5e6ff 100%);
+  color: #1864ab;
+  box-shadow:
+    0 5px 14px rgba(24, 100, 171, 0.16),
+    0 3px 0 #74c0fc;
+}
+
+.btn-bgm-toggle.is-bgm-muted {
+  background: linear-gradient(180deg, #f1f3f5 0%, #dee2e6 100%);
+  color: #6c757d;
+  box-shadow:
+    0 5px 14px rgba(73, 80, 87, 0.12),
+    0 3px 0 #adb5bd;
+}
+
+/* 2. Lobby Spectator Bench Toggle & Reconnecting Badges */
+.roster-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn-spectator-toggle {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  background: linear-gradient(180deg, #fff5e6 0%, #ffe0b2 100%);
+  color: #7c4700;
+  border-color: #ffffff;
+  box-shadow:
+    0 4px 10px rgba(245, 158, 11, 0.18),
+    0 2.5px 0 #f0a848;
+}
+
+.btn-spectator-toggle.is-spectating {
+  background: linear-gradient(180deg, #e3fafc 0%, #b3ecf2 100%);
+  color: #0b7285;
+  box-shadow:
+    0 4px 10px rgba(11, 114, 133, 0.18),
+    0 2.5px 0 #4ecdc4;
+}
+
+.roster-card.is-spectator-card {
+  background: rgba(240, 246, 250, 0.85);
+  border-style: dashed;
+  border-color: #b7d3e0;
+}
+
+.roster-card.is-disconnected-card {
+  opacity: 0.78;
+  border-color: #ffa94d;
+  background: rgba(255, 244, 230, 0.9);
+}
+
+.badge-spectator {
+  background: #d0ebff;
+  color: #1864ab;
+  border: 1.5px solid #74c0fc;
+}
+
+.badge-reconnecting {
+  background: #fff3bf;
+  color: #b55b00;
+  border: 1.5px solid #fcc419;
+  animation: pulseBanner 0.75s ease-in-out infinite alternate;
+}
+
+.pure-spectator-banner {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(28, 36, 56, 0.88);
+  border: 2.5px solid #74c0fc;
+  color: #e7f5ff;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 8px 22px rgba(18, 28, 52, 0.34);
+  z-index: 30;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* 3. Top-Right Live Kill Feed (Max 4 Bouncy Pills) */
+.kill-feed {
+  position: fixed;
+  top: 64px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  z-index: 32;
+  pointer-events: none;
+  max-width: min(390px, calc(100vw - 28px));
+}
+
+.kill-feed-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 253, 247, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid #ffffff;
+  border-left: 5px solid #ff9f1c;
+  box-shadow:
+    0 6px 16px rgba(34, 24, 52, 0.18),
+    0 2px 0 rgba(210, 175, 130, 0.55);
+  font-size: 12px;
+  font-weight: 900;
+  color: #2d2638;
+  white-space: nowrap;
+  animation: killFeedIn 0.34s cubic-bezier(0.22, 1.45, 0.36, 1);
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.kill-feed-item.is-score {
+  background: linear-gradient(90deg, rgba(255, 249, 219, 0.96), rgba(255, 236, 153, 0.96));
+  border-left-color: #f59e0b;
+  color: #7c3a00;
+}
+
+.kill-feed-item.is-self-out {
+  border-left-color: #ff5964;
+}
+
+.kill-feed-item.is-leaving {
+  opacity: 0;
+  transform: translateX(28px) scale(0.92);
+}
+
+.kf-name {
+  font-weight: 900;
+}
+
+.kf-cause {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(54, 38, 66, 0.08);
+  color: #5b4c70;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.kf-self-cause {
+  color: #c92a2a;
+  font-weight: 800;
+}
+
+.kf-score-text {
+  font-weight: 900;
+  letter-spacing: 0.2px;
+}
+
+@keyframes killFeedIn {
+  from {
+    opacity: 0;
+    transform: translateX(36px) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+/* 4. 0.85s Final Blow Slow-Mo Cinematic Vignette */
+.slowmo-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 44%,
+    rgba(24, 14, 42, 0.42) 100%
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 34px;
+  animation: slowmoFadeIn 0.2s ease-out;
+}
+
+.slowmo-pill {
+  padding: 7px 20px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff4d6d, #ff9f1c, #ffd166);
+  color: #2b1838;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 8px 24px rgba(255, 77, 109, 0.45);
+}
+
+@keyframes slowmoFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 5. 3D Wardrobe 4-Slot Favorite Outfit Presets */
+.studio-presets-section {
+  padding: 8px 11px;
+  background: linear-gradient(135deg, rgba(255, 250, 235, 0.92), rgba(243, 240, 255, 0.86));
+  border-color: #e6d3ff;
+}
+
+.preset-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 720px) {
+  .preset-slots-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.preset-slot-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 6px 7px;
+  border-radius: 13px;
+  border: 2px solid #e4d6c0;
+  background: #ffffff;
+  min-width: 0;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.preset-slot-card.is-empty {
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.preset-slot-card.is-filled {
+  border-color: #b197fc;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f5ff 100%);
+  box-shadow: 0 3px 10px rgba(124, 58, 237, 0.1);
+}
+
+.preset-slot-card.is-filled:hover {
+  transform: translateY(-1px);
+  border-color: #7950f2;
+}
+
+.preset-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.preset-slot-num {
+  font-size: 10px;
+  font-weight: 900;
+  color: #6741d9;
+}
+
+.preset-empty-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #9386a6;
+}
+
+.preset-save-btn {
+  cursor: pointer;
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 9px;
+  border: 1.5px solid #ffd88a;
+  background: #fff6db;
+  color: #8c4d00;
+  font-size: 10.5px;
+  font-weight: 900;
+  transition: background 0.12s ease;
+}
+
+.preset-save-btn:hover {
+  background: #ffe8a3;
+}
+
+.preset-apply-btn {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+
+.preset-emoji {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.preset-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.preset-summary {
+  font-size: 10px;
+  font-weight: 800;
+  color: #362642;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-mini-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.preset-mini-btn {
+  cursor: pointer;
+  flex: 1;
+  padding: 2px 5px;
+  border-radius: 7px;
+  border: 1.5px solid #e5dbff;
+  background: #f3f0ff;
+  color: #5f3dc4;
+  font-size: 9.5px;
+  font-weight: 900;
+  transition: background 0.12s ease;
+}
+
+.preset-mini-btn:hover {
+  background: #e5dbff;
+}
+
+.preset-mini-btn.is-del {
+  flex: 0 0 auto;
+  border-color: #ffd6db;
+  background: #fff0f2;
+  color: #c92a2a;
+}
+
+.preset-mini-btn.is-del:hover {
+  background: #ffd6db;
+}

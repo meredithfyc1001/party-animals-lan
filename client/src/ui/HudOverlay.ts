@@ -9,10 +9,12 @@ import {
   WEAPON_SPECS,
   isTrophyPropKind,
 } from '@shared/constants';
+import { SPECIES_PALETTES } from '@shared/cosmetics';
 import type {
   CharacterSnapshot,
   ControlScheme,
   GameMode,
+  KillFeedInfo,
   MapDynamicSnapshot,
   MapId,
   MatchPhase,
@@ -92,10 +94,15 @@ const PURE_KB_BAR: [string, string][] = [
 export class HudOverlay {
   private netStatusEl = document.getElementById('net-status')!;
   private perfPillEl = document.getElementById('perf-pill')!;
+  private btnQuality = document.getElementById('btn-quality') as HTMLButtonElement;
   private btnScheme = document.getElementById('btn-scheme') as HTMLButtonElement;
+  private btnBgm = document.getElementById('btn-bgm') as HTMLButtonElement;
   private btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
   private btnBackLobbyTop = document.getElementById('btn-back-lobby-top') as HTMLButtonElement;
   private btnHelp = document.getElementById('btn-help') as HTMLButtonElement;
+  private killFeedEl = document.getElementById('kill-feed')!;
+  private slowMoVignetteEl = document.getElementById('slowmo-vignette')!;
+  private pureSpectatorBannerEl = document.getElementById('pure-spectator-banner')!;
   private helpPanel = document.getElementById('help-panel')!;
   private helpModeBadge = document.getElementById('help-mode-badge')!;
   private helpGrid = document.getElementById('help-grid')!;
@@ -128,10 +135,15 @@ export class HudOverlay {
   private inMatchHudActive = false;
   private lastTrackedPhase: MatchPhase = 'lobby';
   private fightStartMs = 0;
+  private killFeedEntries: Array<{ el: HTMLDivElement; timer: number }> = [];
 
   constructor(callbacks: {
     initialMuted?: boolean;
+    initialBgmMuted?: boolean;
+    initialQuality?: 'high' | 'low';
+    onToggleQuality: () => 'high' | 'low';
     onToggleScheme: () => ControlScheme;
+    onToggleBgmMute: () => boolean;
     onToggleMute: () => boolean;
     onReturnLobby: () => void;
   }) {
@@ -162,11 +174,23 @@ export class HudOverlay {
     this.worldOverlay.appendChild(this.goalGuideEl);
 
     this.renderGuide('mouse-keyboard');
+    this.renderQualityState(callbacks.initialQuality ?? 'high');
+    this.renderBgmState(Boolean(callbacks.initialBgmMuted));
     this.renderMuteState(Boolean(callbacks.initialMuted));
+
+    this.btnQuality.addEventListener('click', () => {
+      const next = callbacks.onToggleQuality();
+      this.renderQualityState(next);
+    });
 
     this.btnScheme.addEventListener('click', () => {
       const next = callbacks.onToggleScheme();
       this.renderGuide(next);
+    });
+
+    this.btnBgm.addEventListener('click', () => {
+      const bgmMuted = callbacks.onToggleBgmMute();
+      this.renderBgmState(bgmMuted);
     });
 
     this.btnMute.addEventListener('click', () => {
@@ -219,9 +243,112 @@ export class HudOverlay {
     }
   }
 
+  private renderQualityState(mode: 'high' | 'low'): void {
+    const isLow = mode === 'low';
+    this.btnQuality.textContent = isLow ? '⚡ 画质: 流畅' : '✨ 画质: 高清';
+    this.btnQuality.classList.toggle('is-low-quality', isLow);
+  }
+
+  private renderBgmState(bgmMuted: boolean): void {
+    this.btnBgm.textContent = bgmMuted ? '🎵 音乐关' : '🎵 音乐开';
+    this.btnBgm.classList.toggle('is-bgm-muted', bgmMuted);
+  }
+
   private renderMuteState(muted: boolean): void {
     this.btnMute.textContent = muted ? '🔇 已静音' : '🔊 音效开';
     this.btnMute.classList.toggle('is-muted', muted);
+  }
+
+  setSlowMoOverlay(active: boolean): void {
+    this.slowMoVignetteEl.classList.toggle('hidden', !active);
+  }
+
+  setPureSpectatorBanner(visible: boolean): void {
+    this.pureSpectatorBannerEl.classList.toggle('hidden', !visible);
+  }
+
+  clearKillFeed(): void {
+    for (const item of this.killFeedEntries) {
+      window.clearTimeout(item.timer);
+      item.el.remove();
+    }
+    this.killFeedEntries = [];
+  }
+
+  pushKillFeed(info: KillFeedInfo): void {
+    const el = document.createElement('div');
+    el.className = `kill-feed-item ${info.kind === 'trophy_score' ? 'is-score' : info.isSelf ? 'is-self-out' : ''}`;
+
+    const teamColor = (tid: number | null | undefined) =>
+      tid !== null && tid !== undefined && TEAM_META[tid] ? TEAM_META[tid].color : '#362642';
+
+    const makeNameSpan = (
+      name: string,
+      species: keyof typeof SPECIES_PALETTES | undefined,
+      tid: number | null | undefined
+    ): HTMLSpanElement => {
+      const span = document.createElement('span');
+      span.className = 'kf-name';
+      const emoji = species && SPECIES_PALETTES[species] ? SPECIES_PALETTES[species].emoji : '🐾';
+      span.textContent = `${emoji}${name}`;
+      if (tid !== null && tid !== undefined && TEAM_META[tid]) {
+        span.style.color = teamColor(tid);
+      }
+      return span;
+    };
+
+    if (info.kind === 'trophy_score') {
+      const badge = document.createElement('span');
+      badge.className = 'kf-score-text';
+      badge.textContent = info.scoreText ?? `🏆 得分 +${info.scorePoints ?? 1}!`;
+      if (info.scoreTeamId !== undefined && TEAM_META[info.scoreTeamId]) {
+        el.style.borderLeftColor = TEAM_META[info.scoreTeamId].color;
+      }
+      el.appendChild(badge);
+    } else if (!info.isSelf && info.killerName && info.victimName) {
+      const killerEl = makeNameSpan(info.killerName, info.killerSpecies, info.killerTeamId);
+      const midEl = document.createElement('span');
+      midEl.className = 'kf-cause';
+      midEl.textContent = `──[${info.cause}]──▶`;
+      const victimEl = makeNameSpan(info.victimName, info.victimSpecies, info.victimTeamId);
+      if (info.killerTeamId !== null && info.killerTeamId !== undefined && TEAM_META[info.killerTeamId]) {
+        el.style.borderLeftColor = TEAM_META[info.killerTeamId].color;
+      }
+      el.append(killerEl, midEl, victimEl);
+    } else if (info.victimName) {
+      const victimEl = makeNameSpan(info.victimName, info.victimSpecies, info.victimTeamId);
+      const causeEl = document.createElement('span');
+      causeEl.className = 'kf-self-cause';
+      causeEl.textContent = info.cause;
+      if (info.victimTeamId !== null && info.victimTeamId !== undefined && TEAM_META[info.victimTeamId]) {
+        el.style.borderLeftColor = TEAM_META[info.victimTeamId].color;
+      }
+      el.append(victimEl, causeEl);
+    }
+
+    this.killFeedEl.appendChild(el);
+
+    const removeEntry = (targetEl: HTMLDivElement) => {
+      const idx = this.killFeedEntries.findIndex((e) => e.el === targetEl);
+      if (idx !== -1) {
+        window.clearTimeout(this.killFeedEntries[idx].timer);
+        this.killFeedEntries.splice(idx, 1);
+      }
+      targetEl.classList.add('is-leaving');
+      window.setTimeout(() => targetEl.remove(), 260);
+    };
+
+    // Cap to 4 visible broadcast pills at once
+    while (this.killFeedEntries.length >= 4) {
+      const oldest = this.killFeedEntries.shift();
+      if (oldest) {
+        window.clearTimeout(oldest.timer);
+        oldest.el.remove();
+      }
+    }
+
+    const timer = window.setTimeout(() => removeEntry(el), 4500);
+    this.killFeedEntries.push({ el, timer });
   }
 
   private renderGuide(scheme: ControlScheme): void {

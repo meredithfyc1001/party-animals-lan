@@ -176,6 +176,7 @@ export interface ArenaSceneHandle {
   clouds: THREE.Group[];
   setMapTheme: (mapId: MapId) => void;
   setStageMode: (mode: 'arena' | 'podium') => void;
+  setQualityMode: (mode: 'high' | 'low') => void;
   update: (
     time: number,
     dt?: number,
@@ -507,6 +508,15 @@ export function buildTestArena(maxAnisotropy = 8): ArenaSceneHandle {
     setStageMode(mode: 'arena' | 'podium') {
       currentStageMode = mode;
       applyVisibility();
+    },
+    setQualityMode(mode: 'high' | 'low') {
+      const low = mode === 'low';
+      brokenIceVisuals.setQualityMode(mode);
+      officeDeskVisuals.setQualityMode(mode);
+      blackHoleVisuals.setQualityMode(mode);
+      confetti.forEach((cm, idx) => {
+        cm.visible = !low || idx % 3 === 0;
+      });
     },
     update(
       time: number,

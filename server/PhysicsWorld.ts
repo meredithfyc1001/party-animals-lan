@@ -176,6 +176,7 @@ import {
   TASER_CONTAGION_IMMUNITY,
   TASER_CONTAGION_RANGE,
   TASER_MASH_REDUCTION,
+  TEAM_META,
   THROW_CHARGE_MAX,
   THROW_IMPULSE_MAX,
   THROW_IMPULSE_MIN,
@@ -211,6 +212,7 @@ import {
   type EmoteId,
   type FacialExpression,
   type GrabKind,
+  type KillFeedInfo,
   type MapDynamicSnapshot,
   type MapId,
   type MutatorId,
@@ -317,6 +319,9 @@ export interface CharacterEntity {
 
   // Attribution for ringouts & friendly fire stats
   lastHitById: string | null;
+  lastHitCause: string | null;
+  lastHazardCause: string | null;
+  lastHazardTimer: number;
   lastHitTimer: number;
   /** Seconds since last HP damage (drives 4.5s out-of-combat "Catch Your Breath" regen) */
   timeSinceDamage: number;
@@ -1313,9 +1318,15 @@ export class PhysicsWorld {
     kind: CombatEventKind,
     pos: Vec3,
     intensity = 1.0,
-    extra?: { attackerId?: string; targetId?: string; label?: string }
+    extra?: { attackerId?: string; targetId?: string; label?: string; killFeed?: KillFeedInfo }
   ): void {
     this.emitEvent(kind, pos, intensity, extra);
+  }
+
+  clearInput(id: string): void {
+    const c = this.characters.get(id);
+    if (!c) return;
+    c.input = { moveX: 0, moveZ: 0, aimYaw: c.yaw, useAimYaw: false, flags: 0 };
   }
 
   addCharacter(params: {
@@ -1436,6 +1447,9 @@ export class PhysicsWorld {
       mashPulse: 0,
       mashCooldown: 0,
       lastHitById: null,
+      lastHitCause: null,
+      lastHazardCause: null,
+      lastHazardTimer: 0,
       lastHitTimer: 0,
       timeSinceDamage: OOC_REGEN_DELAY,
       grabKind: 'none',
@@ -1632,6 +1646,9 @@ export class PhysicsWorld {
     c.headCollider.setFriction(0.45);
     c.headCollider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
     c.lastHitById = null;
+    c.lastHitCause = null;
+    c.lastHazardCause = null;
+    c.lastHazardTimer = 0;
     c.lastHitTimer = 0;
     c.timeSinceDamage = OOC_REGEN_DELAY;
     c.input = { moveX: 0, moveZ: 0, aimYaw: yaw, useAimYaw: false, flags: 0 };
@@ -1657,7 +1674,15 @@ export class PhysicsWorld {
     kind: CombatEventKind,
     pos: Vec3,
     intensity = 1.0,
-    extra?: { attackerId?: string; targetId?: string; label?: string; tx?: number; ty?: number; tz?: number }
+    extra?: {
+      attackerId?: string;
+      targetId?: string;
+      label?: string;
+      tx?: number;
+      ty?: number;
+      tz?: number;
+      killFeed?: KillFeedInfo;
+    }
   ): void {
     this.pendingEvents.push({
       id: this.nextEventId++,
@@ -1672,7 +1697,64 @@ export class PhysicsWorld {
       attackerId: extra?.attackerId,
       targetId: extra?.targetId,
       label: extra?.label,
+      killFeed: extra?.killFeed,
     });
+  }
+
+  private resolveHitCauseLabel(kind: CombatEventKind, attacker?: CharacterEntity | null): string {
+    switch (kind) {
+      case 'keyboard_smash':
+        return '⌨️机械键盘';
+      case 'pan_clang':
+        return '🍳平底锅';
+      case 'fish_slap':
+        return '🐟巨型咸鱼';
+      case 'taser_zap':
+      case 'electric_chain':
+        return '⚡电击枪';
+      case 'freeze_hit':
+        return '🧊冰冻枪';
+      case 'plunger_stick':
+        return '🪠马桶搋子';
+      case 'explosion':
+        return '💣定时炸弹';
+      case 'slip':
+        return '🍌香蕉皮';
+      case 'dropkick':
+        return '🦵飞踢';
+      case 'heavy_punch':
+        return '💥蓄力重拳';
+      case 'headbutt':
+        return '🤯头槌';
+      case 'back_throw':
+        return '🤼过肩背摔';
+      case 'throw':
+        return '💪举高扔飞';
+      case 'edge_stomp':
+        return '👟崖边踩手';
+      case 'kick':
+        return '🦶扫腿';
+      case 'crit':
+        return '🥊暴击重拳';
+      case 'punch':
+        return '🥊快拳';
+      case 'tomato_smash':
+        return '🍅暴走番茄钟';
+      case 'coffee_scald':
+        return '☕滚烫咖啡';
+      case 'fan_gust':
+        return '🌀摇头风扇';
+      default: {
+        if (attacker?.heldWeaponId) {
+          const prop = this.props.get(attacker.heldWeaponId);
+          if (prop && isWeaponKind(prop.kind)) {
+            const spec = WEAPON_SPECS[prop.kind];
+            return `${spec.emoji}${spec.name}`;
+          }
+        }
+        return '🥊重击';
+      }
+    }
   }
 
   drainEvents(): CombatEvent[] {
@@ -1685,12 +1767,14 @@ export class PhysicsWorld {
     return this.tickCount;
   }
 
-  step(): void {
+  step(dtScale = 1.0): void {
     this.tickCount++;
     if (this.frozen) {
       return;
     }
-    const dt = FIXED_DT;
+    const safeScale = clamp(dtScale, 0.1, 1.0);
+    const dt = FIXED_DT * safeScale;
+    this.world.timestep = dt;
 
     // 1. Dynamic Map Hazards (Broken Ice / Office Desk / Black Hole Lab)
     if (this.stageMode === 'arena') {
@@ -1817,17 +1901,49 @@ export class PhysicsWorld {
     c.hp = 0;
     this.parkDeadBody(c);
     const killerId = c.lastHitTimer > 0 ? c.lastHitById : null;
+    const killer = killerId && killerId !== c.id ? this.characters.get(killerId) : undefined;
+    const isSelf = !killer;
+    let cause = c.lastHitCause ?? '🥊击飞';
+    if (isSelf) {
+      if (eventKind === 'shredder') {
+        cause = '📄 掉进了碎纸机!';
+      } else if (eventKind === 'freeze_death') {
+        cause = '🧊 在冰海冻成冰棍!';
+      } else if (eventKind === 'black_hole_swallow') {
+        cause = '🌀 被黑洞一口吞噬!';
+      } else if (c.lastHazardTimer > 0 && c.lastHazardCause) {
+        cause = `${c.lastHazardCause} 送出场外!`;
+      } else if (c.hp <= 0) {
+        cause = '💔 重伤倒地出局!';
+      } else if (this.mapId === 'black_hole') {
+        cause = '🌌 坠入了反应堆深渊!';
+      } else {
+        cause = '🍌 脚滑掉下悬崖!';
+      }
+    }
+    const killFeed: KillFeedInfo = {
+      kind: 'elimination',
+      cause,
+      killerName: killer?.name,
+      killerSpecies: killer?.species,
+      killerTeamId: killer?.teamId ?? null,
+      victimName: c.name,
+      victimSpecies: c.species,
+      victimTeamId: c.teamId,
+      isSelf,
+    };
     this.emitEvent(eventKind, pos, 1.35, {
       attackerId: killerId ?? undefined,
       targetId: c.id,
       label,
+      killFeed,
     });
     this.onStatEvent?.({
       type: 'ringout',
       killerId,
       victimId: c.id,
       isFriendly: this.isFriendlyPair(killerId, c),
-      isSelf: !killerId || killerId === c.id,
+      isSelf,
     });
   }
 
@@ -1875,6 +1991,7 @@ export class PhysicsWorld {
     target.action = 'tased';
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
+      target.lastHitCause = '⚡电击枪';
       target.lastHitTimer = 6.5;
     }
   }
@@ -1900,6 +2017,7 @@ export class PhysicsWorld {
     target.body.setAngularDamping(2.0);
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
+      target.lastHitCause = '🧊冰冻枪';
       target.lastHitTimer = 6.5;
     }
   }
@@ -2159,6 +2277,7 @@ export class PhysicsWorld {
             target.hurtTimer = 0.5;
             if (prop.ownerId && prop.ownerId !== target.id) {
               target.lastHitById = prop.ownerId;
+              target.lastHitCause = '🍌香蕉皮';
               target.lastHitTimer = 6.0;
             }
             const tlv = target.body.linvel();
@@ -2515,12 +2634,27 @@ export class PhysicsWorld {
 
           const scoreLabel =
             prop.kind === 'golden_trophy' ? '🏆 +2 金杯打卡!' : '🧧 +1 福袋入账!';
+          const scoreTeamMeta = TEAM_META[zone.teamId] ?? TEAM_META[0];
+          const isCoopDelivery = grabbers.filter((g) => g.teamId === zone.teamId).length >= 2;
+          const scoreFeedText =
+            prop.kind === 'golden_trophy'
+              ? isCoopDelivery
+                ? `🏆 ${scoreTeamMeta.name} 合力金杯打卡 +${points}!`
+                : `🏆 ${scoreTeamMeta.name} 金杯打卡 +${points}!`
+              : `🧧 ${scoreTeamMeta.name} 摸鱼福袋入账 +${points}!`;
           this.emitEvent('trophy_score', { x: zone.x, y: zone.y + 1.0, z: zone.z }, 1.5, {
             attackerId: scorerIds[0],
             tx: zone.teamId, // Encode scoring teamId for red/blue confetti VFX!
             ty: zone.y + 1.0,
             tz: points,
             label: scoreLabel,
+            killFeed: {
+              kind: 'trophy_score',
+              cause: prop.kind === 'golden_trophy' ? '🏆金杯' : '🧧福袋',
+              scoreTeamId: zone.teamId,
+              scorePoints: points,
+              scoreText: scoreFeedText,
+            },
           });
 
           const respawnDelay =
@@ -2690,7 +2824,16 @@ export class PhysicsWorld {
     }
     if (c.lastHitTimer > 0) {
       c.lastHitTimer = Math.max(0, c.lastHitTimer - dt);
-      if (c.lastHitTimer === 0) c.lastHitById = null;
+      if (c.lastHitTimer === 0) {
+        c.lastHitById = null;
+        c.lastHitCause = null;
+      }
+    }
+    if (c.lastHazardTimer > 0) {
+      c.lastHazardTimer = Math.max(0, c.lastHazardTimer - dt);
+      if (c.lastHazardTimer === 0) {
+        c.lastHazardCause = null;
+      }
     }
 
     // Dead / respawn loop (autoRespawn is true in lobby & Trophy Heist!)
@@ -3221,6 +3364,7 @@ export class PhysicsWorld {
     target.hurtTimer = 0.42;
     target.hitSquash = 0.95;
     target.lastHitById = attacker.id;
+    target.lastHitCause = '👟崖边踩手';
     target.lastHitTimer = 6.0;
     target.climbProgress = Math.max(0, target.climbProgress - EDGE_STOMP_CLIMB_REDUCTION);
     target.body.applyImpulse({ x: 0, y: -38, z: 0 }, true);
@@ -3805,7 +3949,11 @@ export class PhysicsWorld {
 
     if (attacker && attacker.id !== target.id) {
       target.lastHitById = attacker.id;
+      target.lastHitCause = this.resolveHitCauseLabel(hit.kind, attacker);
       target.lastHitTimer = 6.0;
+    } else if (!attacker) {
+      target.lastHazardCause = this.resolveHitCauseLabel(hit.kind, null);
+      target.lastHazardTimer = 4.5;
     }
 
     const isFriendly = attacker ? this.isFriendlyPair(attacker.id, target) : false;
@@ -4460,6 +4608,7 @@ export class PhysicsWorld {
                 true
               );
               target.lastHitById = c.id;
+              target.lastHitCause = '🤼过肩背摔';
               target.lastHitTimer = 6.0;
               target.hurtTimer = 0.55;
               target.hitSquash = 0.95;
@@ -4875,6 +5024,7 @@ export class PhysicsWorld {
           true
         );
         target.lastHitById = c.id;
+        target.lastHitCause = '💪举高扔飞';
         target.lastHitTimer = 6.0;
         // Recoil on thrower
         c.body.applyImpulse({ x: -fwd.x * 32, y: 10, z: -fwd.z * 32 }, true);

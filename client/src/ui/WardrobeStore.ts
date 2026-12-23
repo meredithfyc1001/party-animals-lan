@@ -22,12 +22,20 @@ const STORAGE_WARDROBE_KEY = 'party_animals_wardrobe_v1';
 const STORAGE_BISCUITS_KEY = 'party_animals_biscuits';
 const STORAGE_V2_BONUS_KEY = 'party_animals_wardrobe_v2_bonus';
 export const WARDROBE_V2_BONUS_BISCUITS = 350;
+export const PRESET_SLOT_COUNT = 4;
+
+export interface OutfitPreset {
+  species: SpeciesId;
+  loadout: CosmeticLoadout;
+  savedAt: number;
+}
 
 interface PersistedWardrobe {
   species: SpeciesId;
   loadout: CosmeticLoadout;
   unlockedIds: string[];
   biscuits: number;
+  presets?: (OutfitPreset | null)[];
 }
 
 export interface GachaPullResult {
@@ -49,6 +57,7 @@ export class WardrobeStore {
   public unlockedIds = new Set<string>(DEFAULT_UNLOCKED_IDS);
   public biscuits = STARTER_BISCUITS;
   public v2BonusGranted = false;
+  public presets: (OutfitPreset | null)[] = Array.from({ length: PRESET_SLOT_COUNT }, () => null);
 
   private listeners = new Set<() => void>();
 
@@ -97,6 +106,16 @@ export class WardrobeStore {
           const id = this.loadout[slot];
           if (id && !this.unlockedIds.has(id)) this.loadout[slot] = null;
         }
+        // Load 4 saved outfit favorite presets safely
+        this.presets = Array.from({ length: PRESET_SLOT_COUNT }, (_, idx) => {
+          const rawPreset = Array.isArray(parsed.presets) ? parsed.presets[idx] : null;
+          if (!rawPreset || typeof rawPreset !== 'object') return null;
+          return {
+            species: sanitizeSpecies(rawPreset.species),
+            loadout: sanitizeLoadout(rawPreset.loadout),
+            savedAt: Number.isFinite(Number(rawPreset.savedAt)) ? Number(rawPreset.savedAt) : Date.now(),
+          };
+        });
         this.save();
       } else {
         // Brand-new player: grant starter biscuits (500) + any existing legacy earnings!
@@ -120,6 +139,7 @@ export class WardrobeStore {
       loadout: this.loadout,
       unlockedIds: Array.from(this.unlockedIds),
       biscuits: this.biscuits,
+      presets: this.presets,
     };
     try {
       localStorage.setItem(STORAGE_WARDROBE_KEY, JSON.stringify(payload));
@@ -138,6 +158,49 @@ export class WardrobeStore {
   setSpecies(species: SpeciesId): void {
     this.species = sanitizeSpecies(species);
     this.emit();
+  }
+
+  getPresets(): (OutfitPreset | null)[] {
+    return this.presets;
+  }
+
+  savePreset(slotIndex: number): OutfitPreset | null {
+    if (slotIndex < 0 || slotIndex >= PRESET_SLOT_COUNT) return null;
+    const preset: OutfitPreset = {
+      species: this.species,
+      loadout: { ...this.loadout },
+      savedAt: Date.now(),
+    };
+    this.presets = this.presets.map((p, i) => (i === slotIndex ? preset : p));
+    this.emit();
+    return preset;
+  }
+
+  applyPreset(slotIndex: number): OutfitPreset | null {
+    if (slotIndex < 0 || slotIndex >= PRESET_SLOT_COUNT) return null;
+    const preset = this.presets[slotIndex];
+    if (!preset) return null;
+
+    this.species = sanitizeSpecies(preset.species);
+    const next = sanitizeLoadout(preset.loadout);
+    if (!this.unlockedIds.has(next.BodyMaterial)) {
+      next.BodyMaterial = 'plush_default';
+    }
+    for (const slot of ['Outfit', 'HeadTop', 'Eyes', 'Neck', 'Back'] as const) {
+      const id = next[slot];
+      if (id && !this.unlockedIds.has(id)) next[slot] = null;
+    }
+    this.loadout = next;
+    this.emit();
+    return preset;
+  }
+
+  clearPreset(slotIndex: number): boolean {
+    if (slotIndex < 0 || slotIndex >= PRESET_SLOT_COUNT) return false;
+    if (!this.presets[slotIndex]) return false;
+    this.presets = this.presets.map((p, i) => (i === slotIndex ? null : p));
+    this.emit();
+    return true;
   }
 
   isUnlocked(itemId: string): boolean {

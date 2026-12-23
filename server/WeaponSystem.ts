@@ -1112,6 +1112,7 @@ export class WeaponSystem {
     target.hitSquash = 0.7;
     if (attacker) {
       target.lastHitById = attacker.id;
+      target.lastHitCause = '🪠马桶搋子';
       target.lastHitTimer = 6.5;
     }
 

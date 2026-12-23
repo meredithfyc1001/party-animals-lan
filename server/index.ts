@@ -130,6 +130,7 @@ async function bootstrap(): Promise<void> {
   // 3. WebSocket gateway
   const wss = new WebSocketServer({ server, path: '/ws' });
   const clients = new Map<WebSocket, string>();
+  const activeSocketByPlayerId = new Map<string, WebSocket>();
 
   const broadcastRoomState = (roomState: ReturnType<RoomManager['buildRoomStateSnapshot']>) => {
     if (clients.size === 0) return;
@@ -144,13 +145,37 @@ async function bootstrap(): Promise<void> {
 
   room.onRoomStateChanged = broadcastRoomState;
 
-  wss.on('connection', (ws) => {
-    const playerId = room.addHumanPlayer();
+  wss.on('connection', (ws, req) => {
+    let sessionToken: string | null = null;
+    try {
+      const parsedUrl = new URL(req.url ?? '/ws', 'http://localhost');
+      const rawToken = parsedUrl.searchParams.get('token')?.trim();
+      if (rawToken && rawToken.length <= 80) {
+        sessionToken = rawToken;
+      }
+    } catch {
+      sessionToken = null;
+    }
+
+    const { playerId, reconnected } = room.connectHumanPlayer(sessionToken);
+
+    // If reconnecting over a stale socket before TCP close fires, detach the stale socket cleanly!
+    const prevWs = activeSocketByPlayerId.get(playerId);
+    if (prevWs && prevWs !== ws) {
+      clients.delete(prevWs);
+      try {
+        prevWs.close();
+      } catch {
+        // Ignore
+      }
+    }
     clients.set(ws, playerId);
+    activeSocketByPlayerId.set(playerId, ws);
 
     const welcome: WelcomePacket = {
       type: 'welcome',
       playerId,
+      reconnected,
       tickRate: PHYSICS_HZ,
       snapshotRate: SNAPSHOT_HZ,
       arenaHalfSize: ARENA_HALF_SIZE,
@@ -173,7 +198,10 @@ async function bootstrap(): Promise<void> {
             });
             break;
           case 'join':
-            room.updatePlayerProfile(playerId, msg.name, msg.species, msg.loadout);
+            room.updatePlayerProfile(playerId, msg.name, msg.species, msg.loadout, msg.sessionToken);
+            break;
+          case 'set_spectating':
+            room.setPlayerSpectating(playerId, Boolean(msg.spectating));
             break;
           case 'update_cosmetics':
             room.updatePlayerProfile(playerId, undefined, msg.species, msg.loadout);
@@ -237,8 +265,9 @@ async function bootstrap(): Promise<void> {
     ws.on('close', () => {
       const id = clients.get(ws);
       clients.delete(ws);
-      if (id) {
-        room.removeHumanPlayer(id);
+      if (id && activeSocketByPlayerId.get(id) === ws) {
+        activeSocketByPlayerId.delete(id);
+        room.handleHumanDisconnect(id);
       }
     });
   });
@@ -256,8 +285,9 @@ async function bootstrap(): Promise<void> {
     let steps = 0;
     while (accumulator >= FIXED_DT && steps < 4) {
       room.update(FIXED_DT);
-      bots.update(physics, FIXED_DT, room.getPhase(), room.getMode());
-      physics.step();
+      const timeScale = room.getPhysicsTimeScale();
+      bots.update(physics, FIXED_DT * timeScale, room.getPhase(), room.getMode());
+      physics.step(timeScale);
       accumulator -= FIXED_DT;
       steps++;
 
@@ -271,6 +301,7 @@ async function bootstrap(): Promise<void> {
           gameMode: room.getMode(),
           overtimeActive: physics.overtimeActive,
           goldenOvertime: room.isGoldenOvertime(),
+          slowMo: room.getSlowMoSnapshot(),
           trophyGoalZones: physics.trophyHeistMode ? physics.getTrophyGoalZones() : undefined,
           activeMutator: room.getActiveMutator(),
           mapId: room.getMapId(),

@@ -361,6 +361,11 @@ export class OfficeDeskVisuals {
   private shredderRollerL: THREE.Mesh;
   private shredderRollerR: THREE.Mesh;
   private shredPaperStrips: THREE.Mesh[] = [];
+  private lowQuality = false;
+
+  setQualityMode(mode: 'high' | 'low'): void {
+    this.lowQuality = mode === 'low';
+  }
 
   constructor(maxAnisotropy = 8) {
     this.group.visible = false;
@@ -782,7 +787,13 @@ export class OfficeDeskVisuals {
     if (fan.state === 'blowing') {
       this.fanLedMat.color.set('#FF3B4E');
       this.windGroup.visible = true;
-      for (const s of this.windStreaks) {
+      for (let i = 0; i < this.windStreaks.length; i++) {
+        const s = this.windStreaks[i];
+        if (this.lowQuality && i % 2 === 1) {
+          s.visible = false;
+          continue;
+        }
+        s.visible = true;
         s.userData.offset = (s.userData.offset + s.userData.speed * dt) % 22.5;
         const dist = s.userData.offset;
         s.position.set(-dist, s.userData.yOff, s.userData.zSpread * (2.0 + dist * 0.65));
@@ -815,7 +826,12 @@ export class OfficeDeskVisuals {
         vis.ringMesh.scale.setScalar(1.0 + Math.sin(time * 7) * 0.04);
         vis.puddleMat.opacity = 0.94;
         vis.ringMat.opacity = 0.55;
-        for (const sf of vis.steamPuffs) {
+        for (let i = 0; i < vis.steamPuffs.length; i++) {
+          const sf = vis.steamPuffs[i];
+          if (this.lowQuality && i % 2 === 1) {
+            sf.visible = false;
+            continue;
+          }
           sf.visible = true;
           const h = (time * 1.1 + sf.userData.phase) % 1.4;
           sf.position.set(

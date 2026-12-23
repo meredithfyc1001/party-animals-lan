@@ -32,12 +32,23 @@ import { NetClient } from './net/NetClient';
 import { HudOverlay } from './ui/HudOverlay';
 import { LobbyAndMatchUI } from './ui/LobbyAndMatchUI';
 
+const STORAGE_QUALITY_KEY = 'party_animals_quality';
+
 async function startClient(): Promise<void> {
   // Initialize Rapier WASM module upfront per GDD architecture contract
   await RAPIER.init();
 
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const worldOverlay = document.getElementById('world-overlay') as HTMLElement;
+
+  let qualityMode: 'high' | 'low' = 'high';
+  try {
+    if (localStorage.getItem(STORAGE_QUALITY_KEY) === 'low') {
+      qualityMode = 'low';
+    }
+  } catch {
+    qualityMode = 'high';
+  }
 
   // 1. Three.js Renderer (preserveDrawingBuffer: true enables crisp Polaroid photo capture!)
   const renderer = new THREE.WebGLRenderer({
@@ -140,17 +151,73 @@ async function startClient(): Promise<void> {
   const audio = new SoundSynth();
   const effects = new EffectsManager(scene, worldOverlay);
   const input = new InputManager(canvas);
-  input.onInteraction = () => audio.unlock();
+  const unlockAudio = () => audio.unlock();
+  input.onInteraction = unlockAudio;
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('keydown', unlockAudio, { passive: true });
 
   const net = new NetClient();
+
+  let useBloom = qualityMode === 'high';
+  const applyQualityMode = (mode: 'high' | 'low') => {
+    qualityMode = mode;
+    useBloom = mode === 'high';
+    const dpr = mode === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const shadowRes = mode === 'high' ? 2048 : 512;
+    if (sunLight.shadow.mapSize.x !== shadowRes) {
+      sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+
+    if (composer) {
+      composer.setPixelRatio(dpr);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    if (bloomPass) {
+      bloomPass.setSize(window.innerWidth, window.innerHeight);
+    }
+    renderer.setRenderTarget(null);
+    arena.setQualityMode(mode);
+    effects.setQualityMode(mode);
+
+    try {
+      localStorage.setItem(STORAGE_QUALITY_KEY, mode);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+  applyQualityMode(qualityMode);
 
   let currentScheme: ControlScheme = 'mouse-keyboard';
   const hud = new HudOverlay({
     initialMuted: audio.muted,
+    initialBgmMuted: audio.bgmMuted,
+    initialQuality: qualityMode,
+    onToggleQuality: () => {
+      const next: 'high' | 'low' = qualityMode === 'high' ? 'low' : 'high';
+      applyQualityMode(next);
+      lobbyUi.showToast(
+        next === 'low'
+          ? '⚡ 已热切换至【流畅画质】：跳过辉光后处理 · 1x 像素比 · 轻薄本省电稳 60FPS！'
+          : '✨ 已热切换至【高清画质】：开启微辉光 · 2K 柔和阴影 · 完整环境粒子！'
+      );
+      return next;
+    },
     onToggleScheme: () => {
       currentScheme = currentScheme === 'mouse-keyboard' ? 'keyboard-only' : 'mouse-keyboard';
       input.setScheme(currentScheme);
       return currentScheme;
+    },
+    onToggleBgmMute: () => {
+      const muted = audio.toggleBgmMute();
+      lobbyUi.showToast(muted ? '🎵 已关闭背景音乐（保留打击音效）' : '🎵 已开启派对动态背景音乐！');
+      return muted;
     },
     onToggleMute: () => audio.toggleMute(),
     onReturnLobby: () => net.send({ type: 'return_lobby' }),
@@ -175,6 +242,7 @@ async function startClient(): Promise<void> {
     onRemoveBot: (botId) => net.send({ type: 'remove_bot', botId }),
     onSetTeam: (teamId, targetId) => net.send({ type: 'set_team', teamId, targetId }),
     onSetReady: (ready) => net.send({ type: 'set_ready', ready }),
+    onSetSpectating: (spectating) => net.send({ type: 'set_spectating', spectating }),
     onStartMatch: () => net.send({ type: 'start_match' }),
     onPlayAgain: () => net.send({ type: 'play_again' }),
     onReturnLobby: () => net.send({ type: 'return_lobby' }),
@@ -203,6 +271,9 @@ async function startClient(): Promise<void> {
   net.onWelcome = (welcome) => {
     const lanUrl = welcome.lanUrls.find((u) => !u.includes('localhost')) ?? welcome.lanUrls[0];
     hud.setConnectionStatus(true, lanUrl);
+    if (welcome.reconnected) {
+      lobbyUi.showToast('📡 45秒内无缝重连成功！已自动恢复你的原身份、队伍与皇冠！');
+    }
   };
   net.onRoomState = (room) => {
     arena.setMapTheme(room.mapId);
@@ -212,6 +283,7 @@ async function startClient(): Promise<void> {
     if (room.phase !== lastPhase) {
       if (room.phase === 'lobby' || room.phase === 'round_intro' || room.phase === 'podium_brawl') {
         effects.clear();
+        hud.clearKillFeed();
       }
       if (room.phase === 'podium_photo') {
         pendingPhotoCapture = true;
@@ -295,11 +367,13 @@ async function startClient(): Promise<void> {
 
   // Resize handler
   window.addEventListener('resize', () => {
+    const dpr = qualityMode === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(dpr);
     renderer.setSize(window.innerWidth, window.innerHeight);
     if (composer) {
-      composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setPixelRatio(dpr);
       composer.setSize(window.innerWidth, window.innerHeight);
     }
     if (bloomPass) {
@@ -341,11 +415,33 @@ async function startClient(): Promise<void> {
       fpsSmooth = fpsSmooth * 0.92 + (1 / rawDt) * 0.08;
     }
 
-    // Drain & play combat/match events
+    const worldState = net.getInterpolatedWorld(nowMs);
+    const phase: MatchPhase = worldState?.phase ?? net.roomState?.phase ?? 'lobby';
+    const phaseTimer = worldState?.phaseTimer ?? net.roomState?.phaseTimer ?? 0;
+
+    // Sync 3-state procedural Party BGM (Lobby lounge / Fighting party / +18% Overtime sprint!)
+    if (phase === 'lobby' || phase === 'podium_photo') {
+      audio.setBgmState('lobby');
+    } else if (
+      phase === 'fighting' &&
+      (worldState?.overtimeActive || worldState?.goldenOvertime)
+    ) {
+      audio.setBgmState('overtime');
+    } else {
+      audio.setBgmState('fighting');
+    }
+
+    // Drain & play combat/match events + push live Kill Feed pills!
     const events = net.drainEvents();
     for (const evt of events) {
       audio.playEvent(evt.kind);
       effects.handleEvent(evt, net.playerId);
+      if (
+        evt.killFeed &&
+        (phase === 'fighting' || phase === 'round_end' || phase === 'podium_brawl')
+      ) {
+        hud.pushKillFeed(evt.killFeed);
+      }
       if (evt.kind === 'spectator_bounty' && evt.attackerId && evt.attackerId === net.playerId) {
         lobbyUi.wardrobeStore.addBiscuits(SPECTATOR_BOUNTY_BISCUITS);
         lobbyUi.showToast(
@@ -356,13 +452,17 @@ async function startClient(): Promise<void> {
       }
     }
 
-    const worldState = net.getInterpolatedWorld(nowMs);
-    const phase: MatchPhase = worldState?.phase ?? net.roomState?.phase ?? 'lobby';
-    const phaseTimer = worldState?.phaseTimer ?? net.roomState?.phaseTimer ?? 0;
+    const slowMoActive = Boolean(worldState?.slowMo?.active);
+    const slowMoScale = slowMoActive ? (worldState?.slowMo?.scale ?? 0.25) : 1.0;
+    hud.setSlowMoOverlay(slowMoActive);
 
-    // Hitstop brief freeze frames on heavy local impacts (or total freeze on podium_photo!)
+    // Hitstop brief freeze frames on heavy local impacts (or slow-mo scale / total freeze on podium_photo!)
     const worldDt =
-      phase === 'podium_photo' ? 0 : effects.hitstopTimer > 0 ? rawDt * 0.12 : rawDt;
+      phase === 'podium_photo'
+        ? 0
+        : effects.hitstopTimer > 0
+          ? rawDt * 0.12
+          : rawDt * slowMoScale;
 
     if (phase !== 'podium_photo') {
       const myChar = worldState?.characters.find((c) => c.id === net.playerId);
@@ -556,15 +656,29 @@ async function startClient(): Promise<void> {
         }
       }
 
-      // Determine input suppression & Spectator Revenge mode (never spectate in Trophy Heist — 3s auto-respawn!)
+      // Determine input suppression, ☕ Pure Spectator Bench, & Spectator Revenge mode
+      const myRoomMember = net.roomState?.members.find((m) => m.id === net.playerId);
+      const isPureSpectator = Boolean(myRoomMember?.isSpectatorOnly);
       const isTrophyHeist = worldState.gameMode === 'trophy_heist';
       const isSpectating =
-        !isTrophyHeist && phase === 'fighting' && Boolean(selfChar && selfChar.snap.action === 'dead');
+        !isPureSpectator &&
+        !isTrophyHeist &&
+        phase === 'fighting' &&
+        Boolean(selfChar && selfChar.snap.action === 'dead');
       const specCooldown = (net.playerId ? worldState.spectatorCooldowns[net.playerId] : 0) ?? 0;
 
-      input.inputSuppressed = phase === 'lobby' || phase === 'round_intro' || phase === 'podium_photo';
+      hud.setPureSpectatorBanner(
+        isPureSpectator && phase !== 'lobby' && phase !== 'podium_photo'
+      );
+
+      input.inputSuppressed =
+        isPureSpectator ||
+        phase === 'lobby' ||
+        phase === 'round_intro' ||
+        phase === 'podium_photo';
       input.isSpectatorMode = isSpectating;
       input.emoteSuppressed =
+        isPureSpectator ||
         phase === 'lobby' ||
         phase === 'podium_photo' ||
         isSpectating ||
@@ -590,7 +704,20 @@ async function startClient(): Promise<void> {
       }
 
       // Dynamic Phase-Aware Camera Director (calibrated for expanded 20m x 20m / 21.6m x 17.2m maps!)
-      if (phase === 'lobby') {
+      if (slowMoActive && worldState.slowMo) {
+        // 🎬 0.85s Final Blow Slow-Mo Hero Zoom-In Close-Up!
+        const focusChar = worldState.slowMo.focusId
+          ? worldState.characters.find(
+              (c) => c.id === worldState.slowMo!.focusId && c.snap.action !== 'dead'
+            )
+          : undefined;
+        const fx = focusChar ? focusChar.pos.x : worldState.slowMo.focusX;
+        const fy = focusChar ? focusChar.pos.y : worldState.slowMo.focusY;
+        const fz = focusChar ? focusChar.pos.z : worldState.slowMo.focusZ;
+        localPlayerPos = selfChar?.pos ?? null;
+        desiredCamTarget.set(fx, Math.max(-1.0, fy + 0.55), fz);
+        desiredCamPos.set(fx + 2.3, Math.max(1.8, fy + 4.4), fz + 6.4);
+      } else if (phase === 'lobby') {
         localPlayerPos = null;
         desiredCamTarget.set(0, 0.45, 0);
         desiredCamPos.set(0, 14.4, 19.2);
@@ -615,9 +742,9 @@ async function startClient(): Promise<void> {
         // Crisp front-facing studio photo camera framing all 3 podium tiers & brawlers!
         desiredCamTarget.set(0, 1.35, -0.15);
         desiredCamPos.set(0, 3.85, 9.8);
-      } else if (isSpectating) {
+      } else if (isPureSpectator || isSpectating) {
         localPlayerPos = null;
-        // Full-arena overhead Spectator Revenge camera covering the entire expanded 20m+ stage!
+        // Full-arena overhead Spectator camera covering the entire expanded 20m+ stage!
         desiredCamTarget.set(0, 0.0, 0.25);
         desiredCamPos.set(0, 24.8, 13.6);
       } else if (selfChar && selfChar.snap.action !== 'dead') {
@@ -663,6 +790,9 @@ async function startClient(): Promise<void> {
       if (phase === 'podium_photo') {
         camTarget.copy(desiredCamTarget);
         camera.position.copy(desiredCamPos);
+      } else if (slowMoActive) {
+        camTarget.lerp(desiredCamTarget, 1 - Math.exp(-9.0 * rawDt));
+        camera.position.lerp(desiredCamPos, 1 - Math.exp(-7.8 * rawDt));
       } else {
         camTarget.lerp(desiredCamTarget, 1 - Math.exp(-6.5 * rawDt));
         camera.position.lerp(desiredCamPos, 1 - Math.exp(-5.5 * rawDt));
@@ -730,17 +860,19 @@ async function startClient(): Promise<void> {
       hud.updatePerf(fpsSmooth, net.latestTick);
     }
 
-    // Render frame (on exact Polaroid capture frame, render directly so canvas drawing buffer is guaranteed crisp & non-black!)
+    // Render frame (in Low Quality or on exact Polaroid capture frame, render directly to default framebuffer so canvas.toDataURL is ALWAYS crisp & non-black!)
     const captureNow = Boolean(
       pendingPhotoCapture && net.roomState && net.roomState.phase === 'podium_photo'
     );
-    if (composer && !captureNow) {
+    if (composer && useBloom && !captureNow) {
       try {
         composer.render();
       } catch {
+        renderer.setRenderTarget(null);
         renderer.render(scene, camera);
       }
     } else {
+      renderer.setRenderTarget(null);
       renderer.render(scene, camera);
     }
 

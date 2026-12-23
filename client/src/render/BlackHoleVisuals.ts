@@ -330,6 +330,7 @@ export class BlackHoleVisuals {
 
   private reactorRings: THREE.Mesh[] = [];
   private starField: THREE.Points;
+  private lowQuality = false;
 
   constructor(maxAnisotropy = 8) {
     this.group.visible = false;
@@ -692,6 +693,14 @@ export class BlackHoleVisuals {
     });
     this.starField = new THREE.Points(starGeo, starMat);
     this.group.add(this.starField);
+  }
+
+  setQualityMode(mode: 'high' | 'low'): void {
+    this.lowQuality = mode === 'low';
+    this.starField.geometry.setDrawRange(0, this.lowQuality ? 64 : 220);
+    for (let i = 0; i < this.streamParticles.length; i++) {
+      this.streamParticles[i].mesh.visible = !this.lowQuality || i % 3 === 0;
+    }
   }
 
   update(snap: BlackHoleSnapshot | undefined, time: number, dt: number): void {

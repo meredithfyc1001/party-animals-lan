@@ -2,9 +2,79 @@ import type { CosmeticRarity } from '@shared/cosmetics';
 import type { CombatEventKind } from '@shared/protocol';
 
 const STORAGE_MUTED_KEY = 'party_animals_muted';
+const STORAGE_BGM_MUTED_KEY = 'party_animals_bgm_muted';
+
+export type BgmMood = 'lobby' | 'fighting' | 'overtime' | 'silent';
+
+// Musical note frequencies (C Major / Pentatonic Party Scale — warm, cheerful, never harsh!)
+const NOTE_HZ: Record<string, number> = {
+  C3: 130.81,
+  D3: 146.83,
+  E3: 164.81,
+  F3: 174.61,
+  G3: 196.0,
+  A3: 220.0,
+  B3: 246.94,
+  C4: 261.63,
+  D4: 293.66,
+  E4: 329.63,
+  F4: 349.23,
+  G4: 392.0,
+  A4: 440.0,
+  B4: 493.88,
+  C5: 523.25,
+  D5: 587.33,
+  E5: 659.25,
+  F5: 698.46,
+  G5: 783.99,
+  A5: 880.0,
+};
+
+// 1) Lobby: Relaxed tea-room slacking marimba groove (16 steps, 96 BPM eighth-notes)
+const LOBBY_MELODY: (string | null)[] = [
+  'E4', null, 'G4', null, 'A4', null, 'G4', 'E4',
+  'D4', null, 'E4', null, 'C4', null, null, null,
+  'F4', null, 'A4', null, 'G4', null, 'E4', 'D4',
+  'E4', null, 'G4', 'A4', 'G4', null, null, null,
+];
+const LOBBY_BASS: (string | null)[] = [
+  'C3', null, null, 'G3', 'A3', null, null, 'E3',
+  'F3', null, null, 'C3', 'G3', null, 'D3', null,
+  'F3', null, null, 'C3', 'E3', null, null, 'B3',
+  'D3', null, 'G3', null, 'C3', null, 'G3', null,
+];
+
+// 2) Fighting / Podium Brawl: Comical bouncy party brawl marimba & playful bass (32 steps, 122 BPM)
+const FIGHT_MELODY: (string | null)[] = [
+  'C5', null, 'E5', 'G5', 'E5', null, 'D5', 'C5',
+  'A4', 'C5', 'D5', null, 'C5', null, 'G4', null,
+  'F4', 'A4', 'C5', null, 'D5', 'C5', 'A4', 'G4',
+  'E4', 'G4', 'C5', 'D5', 'E5', null, 'D5', null,
+];
+const FIGHT_BASS: (string | null)[] = [
+  'C3', null, 'G3', null, 'C3', null, 'G3', 'A3',
+  'A3', null, 'E3', null, 'A3', null, 'E3', 'G3',
+  'F3', null, 'C3', null, 'F3', null, 'G3', null,
+  'C3', 'E3', 'G3', null, 'G3', null, 'D3', 'G3',
+];
+
+// 3) Overtime / Golden Overtime: +18% faster (144 BPM) energetic & urgent party sprint!
+const OVERTIME_MELODY: (string | null)[] = [
+  'G5', 'E5', 'G5', 'A5', 'G5', 'E5', 'D5', 'E5',
+  'C5', 'D5', 'E5', 'G5', 'E5', null, 'D5', 'C5',
+  'A4', 'C5', 'D5', 'E5', 'G5', 'E5', 'D5', 'C5',
+  'D5', 'E5', 'G5', 'A5', 'G5', 'E5', 'D5', null,
+];
+const OVERTIME_BASS: (string | null)[] = [
+  'C3', 'G3', 'C3', 'G3', 'A3', 'E3', 'A3', 'E3',
+  'F3', 'C3', 'F3', 'C3', 'G3', 'D3', 'G3', 'B3',
+  'A3', 'E3', 'A3', 'E3', 'F3', 'C3', 'F3', 'C3',
+  'G3', 'D3', 'G3', 'A3', 'G3', 'D3', 'G3', 'B3',
+];
 
 /**
- * Procedural Web Audio Synthesizer for comical Party Animals sound effects:
+ * Procedural Web Audio Synthesizer for comical Party Animals sound effects
+ * + Warm 3-state procedural Party BGM (Marimba + Plucked Bass + Light Percussion):
  * - Soft rubber plush squish (软胶噗叽声)
  * - Airy punch/dropkick whoosh (挥拳破空)
  * - Cast-iron frying pan metallic CLANG (平底锅清脆当当声)
@@ -15,13 +85,24 @@ const STORAGE_MUTED_KEY = 'party_animals_muted';
  */
 export class SoundSynth {
   private ctx: AudioContext | null = null;
+  private bgmGain: GainNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
+  private bgmNoiseBuf: AudioBuffer | null = null;
+  private bgmSchedulerId: number | null = null;
+  private bgmNextNoteTime = 0;
+  private bgmStepIndex = 0;
+  private bgmMood: BgmMood = 'lobby';
+
   public muted = false;
+  public bgmMuted = false;
 
   constructor() {
     try {
       this.muted = localStorage.getItem(STORAGE_MUTED_KEY) === '1';
+      this.bgmMuted = localStorage.getItem(STORAGE_BGM_MUTED_KEY) === '1';
     } catch {
       this.muted = false;
+      this.bgmMuted = false;
     }
   }
 
@@ -32,11 +113,68 @@ export class SoundSynth {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.initBgmBus();
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      void this.ctx.resume().then(() => {
+        this.syncBgmGain();
+        this.ensureBgmScheduler();
+      });
+    } else if (this.ctx && this.ctx.state === 'running') {
+      this.syncBgmGain();
+      this.ensureBgmScheduler();
     }
+  }
+
+  private initBgmBus(): void {
+    if (!this.ctx || this.bgmGain) return;
+    this.bgmFilter = this.ctx.createBiquadFilter();
+    this.bgmFilter.type = 'lowpass';
+    this.bgmFilter.frequency.value = 3400;
+    this.bgmFilter.Q.value = 0.7;
+
+    this.bgmGain = this.ctx.createGain();
+    this.bgmGain.gain.value = 0.0001;
+
+    this.bgmFilter.connect(this.bgmGain);
+    this.bgmGain.connect(this.ctx.destination);
+
+    // Pre-build a short soft noise buffer for gentle shaker/brush percussion (zero per-step allocation!)
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.06));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    this.bgmNoiseBuf = buf;
+  }
+
+  private targetBgmVolume(): number {
+    if (this.muted || this.bgmMuted || this.bgmMood === 'silent') return 0;
+    if (this.bgmMood === 'lobby') return 0.14;
+    if (this.bgmMood === 'overtime') return 0.22;
+    return 0.19;
+  }
+
+  private syncBgmGain(): void {
+    if (!this.ctx || !this.bgmGain) return;
+    const now = this.ctx.currentTime;
+    const target = this.targetBgmVolume();
+    this.bgmGain.gain.cancelScheduledValues(now);
+    this.bgmGain.gain.setTargetAtTime(Math.max(0.0001, target), now, 0.12);
+    if (this.bgmFilter) {
+      const cutoff =
+        this.bgmMood === 'lobby' ? 2500 : this.bgmMood === 'overtime' ? 4200 : 3400;
+      this.bgmFilter.frequency.setTargetAtTime(cutoff, now, 0.2);
+    }
+  }
+
+  setBgmState(mood: BgmMood): void {
+    if (this.bgmMood === mood) return;
+    this.bgmMood = mood;
+    this.syncBgmGain();
+    this.ensureBgmScheduler();
   }
 
   toggleMute(): boolean {
@@ -46,7 +184,192 @@ export class SoundSynth {
     } catch {
       // Ignore storage errors
     }
+    this.syncBgmGain();
     return this.muted;
+  }
+
+  toggleBgmMute(): boolean {
+    this.unlock();
+    this.bgmMuted = !this.bgmMuted;
+    try {
+      localStorage.setItem(STORAGE_BGM_MUTED_KEY, this.bgmMuted ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    this.syncBgmGain();
+    if (!this.bgmMuted) {
+      this.ensureBgmScheduler();
+    }
+    return this.bgmMuted;
+  }
+
+  private ensureBgmScheduler(): void {
+    if (!this.ctx || this.bgmSchedulerId !== null) return;
+    this.bgmNextNoteTime = this.ctx.currentTime + 0.08;
+    this.bgmSchedulerId = window.setInterval(() => {
+      this.tickBgmScheduler();
+    }, 45);
+  }
+
+  private tickBgmScheduler(): void {
+    if (!this.ctx || !this.bgmFilter || this.ctx.state !== 'running') return;
+    if (this.muted || this.bgmMuted || this.bgmMood === 'silent') {
+      // Keep clock synced while silent so resuming never fires a burst of catch-up notes!
+      this.bgmNextNoteTime = this.ctx.currentTime + 0.08;
+      return;
+    }
+
+    const bpm =
+      this.bgmMood === 'lobby' ? 96 : this.bgmMood === 'overtime' ? 144 : 122;
+    const stepSec = 60 / bpm / 2; // Eighth-note step duration
+
+    // If tab was backgrounded, snap schedule pointer forward cleanly
+    if (this.bgmNextNoteTime < this.ctx.currentTime - 0.15) {
+      this.bgmNextNoteTime = this.ctx.currentTime + 0.05;
+    }
+
+    const lookAhead = 0.14;
+    while (this.bgmNextNoteTime < this.ctx.currentTime + lookAhead) {
+      this.scheduleBgmStep(this.bgmStepIndex, this.bgmNextNoteTime, stepSec);
+      this.bgmStepIndex = (this.bgmStepIndex + 1) % 32;
+      this.bgmNextNoteTime += stepSec;
+    }
+  }
+
+  private scheduleBgmStep(step: number, time: number, stepSec: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const mood = this.bgmMood;
+
+    const melodyArr =
+      mood === 'lobby' ? LOBBY_MELODY : mood === 'overtime' ? OVERTIME_MELODY : FIGHT_MELODY;
+    const bassArr =
+      mood === 'lobby' ? LOBBY_BASS : mood === 'overtime' ? OVERTIME_BASS : FIGHT_BASS;
+
+    const melNote = melodyArr[step % melodyArr.length];
+    const bassNote = bassArr[step % bassArr.length];
+
+    if (melNote && NOTE_HZ[melNote]) {
+      const accent = step % 4 === 0 ? 1.1 : 0.88;
+      const melVol = mood === 'lobby' ? 0.24 : mood === 'overtime' ? 0.3 : 0.28;
+      this.playMarimbaNote(time, NOTE_HZ[melNote], stepSec * 1.45, melVol * accent);
+    }
+
+    if (bassNote && NOTE_HZ[bassNote]) {
+      const bassVol = mood === 'lobby' ? 0.26 : mood === 'overtime' ? 0.34 : 0.3;
+      this.playPluckBass(time, NOTE_HZ[bassNote], stepSec * 1.35, bassVol);
+    }
+
+    // Light percussion: cozy brush in lobby, bouncy groove in fighting, tight urgent rhythm in overtime!
+    if (mood === 'lobby') {
+      if (step % 4 === 0) {
+        this.playSoftKick(time, 0.14);
+      } else if (step % 4 === 2) {
+        this.playSoftShaker(time, 0.055);
+      }
+    } else if (mood === 'fighting') {
+      if (step % 4 === 0) {
+        this.playSoftKick(time, 0.24);
+      }
+      if (step % 4 === 2) {
+        this.playSoftShaker(time, 0.11);
+      } else if (step % 2 === 1) {
+        this.playSoftShaker(time, 0.045);
+      }
+    } else if (mood === 'overtime') {
+      if (step % 2 === 0) {
+        this.playSoftKick(time, step % 4 === 0 ? 0.28 : 0.16);
+      }
+      this.playSoftShaker(time, step % 2 === 1 ? 0.13 : 0.07);
+    }
+  }
+
+  private playMarimbaNote(startTime: number, freq: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.0008, startTime);
+    gain.gain.linearRampToValueAtTime(vol, startTime + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + Math.max(0.08, dur));
+
+    osc.connect(gain);
+    gain.connect(this.bgmFilter);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.02);
+
+    // Subtle wooden bar strike overtone (4x harmonic, ultra-short 28ms knock)
+    const click = this.ctx.createOscillator();
+    const clickGain = this.ctx.createGain();
+    click.type = 'sine';
+    click.frequency.setValueAtTime(Math.min(3600, freq * 3.98), startTime);
+    clickGain.gain.setValueAtTime(vol * 0.16, startTime);
+    clickGain.gain.exponentialRampToValueAtTime(0.0005, startTime + 0.028);
+    click.connect(clickGain);
+    clickGain.connect(this.bgmFilter);
+    click.start(startTime);
+    click.stop(startTime + 0.032);
+  }
+
+  private playPluckBass(startTime: number, freq: number, dur: number, vol: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const osc = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(620, startTime);
+    lp.frequency.exponentialRampToValueAtTime(220, startTime + dur);
+
+    gain.gain.setValueAtTime(0.0008, startTime);
+    gain.gain.linearRampToValueAtTime(vol, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + Math.max(0.09, dur));
+
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.bgmFilter);
+    osc.start(startTime);
+    osc.stop(startTime + dur + 0.02);
+  }
+
+  private playSoftKick(startTime: number, vol: number): void {
+    if (!this.ctx || !this.bgmFilter) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(118, startTime);
+    osc.frequency.exponentialRampToValueAtTime(46, startTime + 0.09);
+
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + 0.11);
+
+    osc.connect(gain);
+    gain.connect(this.bgmFilter);
+    osc.start(startTime);
+    osc.stop(startTime + 0.12);
+  }
+
+  private playSoftShaker(startTime: number, vol: number): void {
+    if (!this.ctx || !this.bgmFilter || !this.bgmNoiseBuf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.bgmNoiseBuf;
+
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2400, startTime);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + 0.048);
+
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(this.bgmFilter);
+    src.start(startTime);
   }
 
   playUiSfx(
@@ -414,6 +737,14 @@ export class SoundSynth {
         // Rewarding biscuit coin ding-ding!
         this.playPop(now, 988, 988, 0.09, 'sine', 0.22);
         this.playPop(now + 0.075, 1318, 1318, 0.2, 'triangle', 0.24);
+        break;
+      case 'final_blow':
+        // Dramatic cinematic Final Blow sub-drop + resonant hero chord!
+        this.playPop(now, 155, 34, 0.62, 'sawtooth', 0.34);
+        this.playPop(now, 92, 36, 0.72, 'sine', 0.36);
+        this.playWhoosh(now, 0.38, 1200, 220, 0.22);
+        this.playPop(now + 0.06, 523, 523, 0.42, 'triangle', 0.2);
+        this.playPop(now + 0.14, 784, 1046, 0.54, 'sine', 0.22);
         break;
     }
   }

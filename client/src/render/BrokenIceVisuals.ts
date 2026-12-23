@@ -414,6 +414,11 @@ export class BrokenIceVisuals {
     this.group.add(this.snowPoints);
   }
 
+  setQualityMode(mode: 'high' | 'low'): void {
+    const total = this.snowPositions.length / 3;
+    this.snowPoints.geometry.setDrawRange(0, mode === 'low' ? Math.min(60, total) : total);
+  }
+
   private disposeFloe(rec: FloeMeshRecord): void {
     this.group.remove(rec.group);
     rec.group.traverse((obj) => {

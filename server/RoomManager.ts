@@ -2,6 +2,8 @@ import {
   ALL_MUTATOR_IDS,
   DEFAULT_CROWNS_TO_WIN,
   DEFAULT_TROPHY_TARGET_SCORE,
+  FINAL_BLOW_SLOWMO_DURATION,
+  FINAL_BLOW_TIME_SCALE,
   MAX_CROWNS_TO_WIN,
   MAX_ROOM_PLAYERS,
   MIN_CROWNS_TO_WIN,
@@ -9,6 +11,7 @@ import {
   OVERTIME_REMAINING_THRESHOLD,
   PODIUM_BLOCKS,
   PODIUM_BRAWL_DURATION,
+  RECONNECT_GRACE_SECONDS,
   RESPAWN_DELAY,
   ROUND_END_DURATION,
   ROUND_FIGHT_TIME_LIMIT,
@@ -41,6 +44,7 @@ import type {
   MutatorId,
   RoomMemberInfo,
   RoomStateSnapshot,
+  SlowMoSnapshot,
   SpectatorItemKind,
   TeamScoreInfo,
   Vec3,
@@ -76,6 +80,10 @@ interface MemberRecord {
   accentColor: string;
   teamId: number | null;
   crowns: number;
+  isSpectatorOnly: boolean;
+  sessionToken: string | null;
+  disconnected: boolean;
+  reconnectTimer: number;
   spectatorCooldown: number;
   spectatorHitStreak: number;
   spectatorGoldenReady: boolean;
@@ -147,7 +155,9 @@ export class RoomManager {
   private phase: MatchPhase = 'lobby';
   private roundNumber = 0;
   private phaseTimer = 0;
-  private roundWinGraceTimer = 0;
+  private slowMoTimer = 0;
+  private slowMoFocus: { x: number; y: number; z: number; id?: string } | null = null;
+  private pendingSlowMoResolve: (() => void) | null = null;
   private lastCountdownInt = 0;
   private overtimeTriggered = false;
   private goldenOvertime = false;
@@ -203,6 +213,56 @@ export class RoomManager {
 
   isTrophyHeistMode(): boolean {
     return this.mode === 'trophy_heist';
+  }
+
+  getPhysicsTimeScale(): number {
+    return this.slowMoTimer > 0 ? FINAL_BLOW_TIME_SCALE : 1.0;
+  }
+
+  getSlowMoSnapshot(): SlowMoSnapshot | undefined {
+    if (this.slowMoTimer <= 0 || !this.slowMoFocus) return undefined;
+    return {
+      active: true,
+      scale: FINAL_BLOW_TIME_SCALE,
+      focusX: Math.round(this.slowMoFocus.x * 100) / 100,
+      focusY: Math.round(this.slowMoFocus.y * 100) / 100,
+      focusZ: Math.round(this.slowMoFocus.z * 100) / 100,
+      focusId: this.slowMoFocus.id,
+      remaining: Math.round(this.slowMoTimer * 100) / 100,
+    };
+  }
+
+  private getFighterMembers(): MemberRecord[] {
+    return Array.from(this.members.values()).filter((m) => !m.isSpectatorOnly);
+  }
+
+  private getFighterCount(): number {
+    let count = 0;
+    for (const m of this.members.values()) {
+      if (!m.isSpectatorOnly) count++;
+    }
+    return count;
+  }
+
+  private clearSlowMo(): void {
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.pendingSlowMoResolve = null;
+  }
+
+  private startFinalBlowSlowMo(
+    focusPos: Vec3,
+    focusId: string | undefined,
+    onComplete: () => void
+  ): void {
+    if (this.slowMoTimer > 0) return;
+    this.slowMoTimer = FINAL_BLOW_SLOWMO_DURATION;
+    this.slowMoFocus = { x: focusPos.x, y: focusPos.y, z: focusPos.z, id: focusId };
+    this.pendingSlowMoResolve = onComplete;
+    this.physics.emitCustomEvent('final_blow', focusPos, 1.55, {
+      attackerId: focusId,
+      label: '🎬 决胜一击!',
+    });
   }
 
   private drawNextRandomDynamicMap(): MapId {
@@ -290,6 +350,7 @@ export class RoomManager {
     if (teamCount === 0) return null;
     const counts = new Array<number>(teamCount).fill(0);
     for (const m of this.members.values()) {
+      if (m.isSpectatorOnly) continue;
       if (m.teamId !== null && m.teamId >= 0 && m.teamId < teamCount) {
         counts[m.teamId]++;
       }
@@ -305,6 +366,10 @@ export class RoomManager {
     const teamCount = this.getTeamCountForMode(this.mode);
     let idx = 0;
     for (const m of this.members.values()) {
+      if (m.isSpectatorOnly) {
+        m.teamId = null;
+        continue;
+      }
       m.teamId = teamCount === 0 ? null : idx % teamCount;
       idx++;
       const ch = this.physics.getCharacter(m.id);
@@ -312,31 +377,68 @@ export class RoomManager {
     }
   }
 
-  addHumanPlayer(): string {
-    // If room is full (8) and has bots, evict a bot so the real colleague can join!
-    if (this.members.size >= MAX_ROOM_PLAYERS) {
-      const botToEvict = Array.from(this.members.values()).find((m) => m.isBot);
+  private findNextConnectedHuman(excludeId?: string): MemberRecord | undefined {
+    return Array.from(this.members.values()).find(
+      (m) => !m.isBot && !m.disconnected && m.id !== excludeId
+    );
+  }
+
+  connectHumanPlayer(sessionToken?: string | null): { playerId: string; reconnected: boolean } {
+    const cleanToken = sessionToken?.trim() || null;
+
+    // 1. Check for seamless 45-second reconnect matching sessionToken!
+    if (cleanToken) {
+      for (const rec of this.members.values()) {
+        if (!rec.isBot && rec.sessionToken === cleanToken) {
+          rec.disconnected = false;
+          rec.reconnectTimer = 0;
+          if (!this.hostId) {
+            this.hostId = rec.id;
+            rec.ready = true;
+          }
+          this.notifyRoomState();
+          return { playerId: rec.id, reconnected: true };
+        }
+      }
+    }
+
+    // 2. Determine whether this new colleague enters as Fighter or ☕ Pure Spectator Seat!
+    let isSpectatorOnly = false;
+    if (this.getFighterCount() >= MAX_ROOM_PLAYERS) {
+      // In lobby, evict 1 AI bot if possible so the real colleague gets to fight!
+      const botToEvict =
+        this.phase === 'lobby'
+          ? Array.from(this.members.values()).find((m) => m.isBot && !m.isSpectatorOnly)
+          : undefined;
       if (botToEvict) {
         this.removeMemberInternal(botToEvict.id);
+      } else {
+        // 8 active fighters already full -> 9th+ colleague joins ☕ Spectator Bench automatically!
+        isSpectatorOnly = true;
       }
     }
 
     const seq = this.nextPlayerSeq++;
     const id = `player_${seq}`;
     const accentColor = ACCENT_PALETTE[(seq - 1) % ACCENT_PALETTE.length];
-    const teamId = this.assignBalancedTeamId();
-    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 4.8);
+    const teamId = isSpectatorOnly ? null : this.assignBalancedTeamId();
+    const fighterCount = this.getFighterCount();
+    const spawnPos = this.getCircleSpawn(fighterCount, Math.max(2, fighterCount + 1), 4.8);
 
     const record: MemberRecord = {
       id,
       name: `工位猛兽 #${seq}`,
       isBot: false,
-      ready: false,
+      ready: isSpectatorOnly,
       species: 'corgi',
       loadout: { ...DEFAULT_CORGI_LOADOUT },
       accentColor,
       teamId,
       crowns: 0,
+      isSpectatorOnly,
+      sessionToken: cleanToken,
+      disconnected: false,
+      reconnectTimer: 0,
       spectatorCooldown: 0,
       spectatorHitStreak: 0,
       spectatorGoldenReady: false,
@@ -346,45 +448,114 @@ export class RoomManager {
     };
     this.members.set(id, record);
 
-    if (!this.hostId) {
+    const currentHost = this.hostId ? this.members.get(this.hostId) : undefined;
+    if (!this.hostId || (this.phase === 'lobby' && currentHost?.disconnected)) {
       this.hostId = id;
       record.ready = true;
     }
 
-    const ch = this.physics.addCharacter({
-      id,
-      name: record.name,
-      isBot: false,
-      species: record.species,
-      loadout: record.loadout,
-      accentColor,
-      teamId,
-      spawnPos,
-    });
-    void ch;
+    if (!isSpectatorOnly) {
+      this.physics.addCharacter({
+        id,
+        name: record.name,
+        isBot: false,
+        species: record.species,
+        loadout: record.loadout,
+        accentColor,
+        teamId,
+        spawnPos,
+      });
 
-    // If joining mid-round during fighting, enter as eliminated spectator until next round!
-    if (this.phase === 'fighting') {
-      this.physics.markCharacterDeadSpectator(id);
-      record.eliminatedAtTick = this.physics.getTick();
+      // If joining mid-round during fighting as a fighter, enter as eliminated spectator until next round!
+      if (this.phase === 'fighting') {
+        this.physics.markCharacterDeadSpectator(id);
+        record.eliminatedAtTick = this.physics.getTick();
+      }
     }
 
     this.notifyRoomState();
-    return id;
+    return { playerId: id, reconnected: false };
   }
 
-  removeHumanPlayer(id: string): void {
-    this.removeMemberInternal(id);
-    if (this.hostId === id) {
-      const nextHuman = Array.from(this.members.values()).find((m) => !m.isBot);
-      this.hostId = nextHuman ? nextHuman.id : null;
-      if (nextHuman) nextHuman.ready = true;
+  handleHumanDisconnect(id: string): void {
+    const rec = this.members.get(id);
+    if (!rec || rec.isBot) return;
+
+    rec.disconnected = true;
+    rec.reconnectTimer = RECONNECT_GRACE_SECONDS;
+    this.physics.clearInput(id);
+
+    // Smoothly hand over host in lobby if host disconnects so the room never stalls!
+    if (this.hostId === id && this.phase === 'lobby') {
+      const nextHuman = this.findNextConnectedHuman(id);
+      if (nextHuman) {
+        this.hostId = nextHuman.id;
+        nextHuman.ready = true;
+      }
     }
+
+    this.notifyRoomState();
+  }
+
+  private sweepDisconnectedPlayers(dt: number): void {
+    let changed = false;
+    for (const rec of Array.from(this.members.values())) {
+      if (rec.isBot || !rec.disconnected) continue;
+      rec.reconnectTimer -= dt;
+      if (rec.reconnectTimer <= 0) {
+        const wasHost = this.hostId === rec.id;
+        this.removeMemberInternal(rec.id);
+        if (wasHost) {
+          const nextHuman =
+            this.findNextConnectedHuman() ??
+            Array.from(this.members.values()).find((m) => !m.isBot);
+          this.hostId = nextHuman ? nextHuman.id : null;
+          if (nextHuman) nextHuman.ready = true;
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.notifyRoomState();
+    }
+  }
+
+  setPlayerSpectating(playerId: string, spectating: boolean): void {
+    if (this.phase !== 'lobby') return;
+    const rec = this.members.get(playerId);
+    if (!rec || rec.isBot) return;
+    if (rec.isSpectatorOnly === spectating) return;
+
+    if (spectating) {
+      rec.isSpectatorOnly = true;
+      rec.teamId = null;
+      rec.ready = true;
+      this.physics.removeCharacter(playerId);
+    } else {
+      // Switching back to fighter seat requires fighter count < MAX_ROOM_PLAYERS (8)
+      if (this.getFighterCount() >= MAX_ROOM_PLAYERS) return;
+      rec.isSpectatorOnly = false;
+      rec.teamId = this.assignBalancedTeamId();
+      rec.ready = playerId === this.hostId;
+      const fighters = this.getFighterCount();
+      const spawnPos = this.getCircleSpawn(Math.max(0, fighters - 1), Math.max(2, fighters), 4.8);
+      this.physics.addCharacter({
+        id: rec.id,
+        name: rec.name,
+        isBot: false,
+        species: rec.species,
+        loadout: rec.loadout,
+        accentColor: rec.accentColor,
+        teamId: rec.teamId,
+        spawnPos,
+      });
+    }
+
     this.notifyRoomState();
   }
 
   private spawnBotInternal(): string | null {
-    if (this.members.size >= MAX_ROOM_PLAYERS) return null;
+    if (this.getFighterCount() >= MAX_ROOM_PLAYERS) return null;
     const seq = this.nextBotSeq++;
     const id = `bot_${seq}`;
     const name = `${BOT_NAMES[(seq - 1) % BOT_NAMES.length]}${seq > BOT_NAMES.length ? seq : ''}`;
@@ -396,7 +567,8 @@ export class RoomManager {
       botLoadout.BodyMaterial = 'plush_default';
     }
     const teamId = this.assignBalancedTeamId();
-    const spawnPos = this.getCircleSpawn(this.members.size, Math.max(2, this.members.size + 1), 5.0);
+    const fighterCount = this.getFighterCount();
+    const spawnPos = this.getCircleSpawn(fighterCount, Math.max(2, fighterCount + 1), 5.0);
 
     const record: MemberRecord = {
       id,
@@ -408,6 +580,10 @@ export class RoomManager {
       accentColor,
       teamId,
       crowns: 0,
+      isSpectatorOnly: false,
+      sessionToken: null,
+      disconnected: false,
+      reconnectTimer: 0,
       spectatorCooldown: 0,
       spectatorHitStreak: 0,
       spectatorGoldenReady: false,
@@ -445,10 +621,14 @@ export class RoomManager {
     id: string,
     name?: string,
     species?: SpeciesId,
-    loadout?: Partial<CosmeticLoadout>
+    loadout?: Partial<CosmeticLoadout>,
+    sessionToken?: string
   ): void {
     const rec = this.members.get(id);
     if (!rec) return;
+    if (typeof sessionToken === 'string' && sessionToken.trim() && !rec.sessionToken) {
+      rec.sessionToken = sessionToken.trim().slice(0, 80);
+    }
     if (typeof name === 'string' && name.trim()) {
       rec.name = name.trim().slice(0, 16);
       const ch = this.physics.getCharacter(id);
@@ -470,7 +650,7 @@ export class RoomManager {
   setPlayerReady(id: string, ready: boolean): void {
     const rec = this.members.get(id);
     if (!rec || rec.isBot) return;
-    rec.ready = id === this.hostId ? true : Boolean(ready);
+    rec.ready = id === this.hostId || rec.isSpectatorOnly ? true : Boolean(ready);
     this.notifyRoomState();
   }
 
@@ -483,7 +663,7 @@ export class RoomManager {
     if (resolvedTarget !== requesterId && requesterId !== this.hostId) return;
 
     const rec = this.members.get(resolvedTarget);
-    if (!rec) return;
+    if (!rec || rec.isSpectatorOnly) return;
     const safeTeam = ((teamId % teamCount) + teamCount) % teamCount;
     rec.teamId = safeTeam;
     const ch = this.physics.getCharacter(resolvedTarget);
@@ -589,13 +769,16 @@ export class RoomManager {
   startMatch(requesterId: string): void {
     if (requesterId !== this.hostId) return;
     if (this.phase !== 'lobby' && this.phase !== 'podium_photo') return;
-    if (this.members.size < MIN_ROOM_PLAYERS) return;
+    const fighters = this.getFighterMembers();
+    if (fighters.length < MIN_ROOM_PLAYERS) return;
+
+    this.clearSlowMo();
 
     // Ensure at least 2 distinct teams have members when starting a team mode
     const teamCount = this.getTeamCountForMode(this.mode);
     if (teamCount > 0) {
       const activeTeams = new Set<number>();
-      for (const m of this.members.values()) {
+      for (const m of fighters) {
         if (m.teamId !== null) activeTeams.add(m.teamId);
       }
       if (activeTeams.size < 2) {
@@ -633,6 +816,7 @@ export class RoomManager {
 
   returnToLobby(requesterId: string): void {
     if (requesterId !== this.hostId) return;
+    this.clearSlowMo();
     this.phase = 'lobby';
     this.phaseTimer = 0;
     this.roundWinnerText = null;
@@ -654,14 +838,16 @@ export class RoomManager {
     this.physics.setTrophyHeistMode(false);
     this.physics.setStageMode('arena', this.mapId);
 
-    const list = Array.from(this.members.values());
-    list.forEach((m, idx) => {
+    const fighters = this.getFighterMembers();
+    for (const m of this.members.values()) {
       m.spectatorCooldown = 0;
       m.spectatorHitStreak = 0;
       m.spectatorGoldenReady = false;
       m.eliminatedAtTick = null;
-      if (!m.isBot) m.ready = m.id === this.hostId;
-      const pos = this.getCircleSpawn(idx, list.length, 5.0);
+      if (!m.isBot) m.ready = m.id === this.hostId || m.isSpectatorOnly;
+    }
+    fighters.forEach((m, idx) => {
+      const pos = this.getCircleSpawn(idx, fighters.length, 5.0);
       this.physics.respawnCharacter(m.id, pos);
     });
     this.notifyRoomState();
@@ -673,10 +859,11 @@ export class RoomManager {
     targetX: number,
     targetZ: number
   ): void {
-    if (this.phase !== 'fighting' || this.mode === 'trophy_heist') return;
+    if (this.phase !== 'fighting' || this.mode === 'trophy_heist' || this.slowMoTimer > 0) return;
     const rec = this.members.get(playerId);
+    if (!rec || rec.isSpectatorOnly) return; // Pure ☕ Spectator Bench watches fairly without throwing!
     const ch = this.physics.getCharacter(playerId);
-    if (!rec || !ch || ch.action !== 'dead') return;
+    if (!ch || ch.action !== 'dead') return;
     if (rec.spectatorCooldown > 0.05) return;
     if (item !== 'banana' && item !== 'bomb' && item !== 'salted_fish') return;
 
@@ -695,6 +882,7 @@ export class RoomManager {
   }
 
   private beginRound(): void {
+    this.clearSlowMo();
     // Rotate non-repeatingly across 《浮冰派对》《狂暴办公桌》《黑洞实验室》 when mapSelection === 'random'!
     if (this.mapSelection === 'random') {
       this.mapId = this.drawNextRandomDynamicMap();
@@ -707,7 +895,6 @@ export class RoomManager {
 
     this.phase = 'round_intro';
     this.phaseTimer = ROUND_INTRO_DURATION;
-    this.roundWinGraceTimer = 0;
     this.lastCountdownInt = 4;
     this.overtimeTriggered = false;
     this.goldenOvertime = false;
@@ -732,7 +919,7 @@ export class RoomManager {
     }
     this.physics.setStageMode('arena', this.mapId);
 
-    const list = Array.from(this.members.values());
+    const list = this.getFighterMembers();
     if (isTrophy) {
       const redMembers = list.filter((m) => m.teamId === 0);
       const blueMembers = list.filter((m) => m.teamId !== 0);
@@ -766,7 +953,30 @@ export class RoomManager {
   }
 
   update(dt: number): void {
+    // Always tick 45-second reconnect grace timers in EVERY phase (including lobby & podium_photo)!
+    this.sweepDisconnectedPlayers(dt);
+
     if (this.phase === 'lobby' || this.phase === 'podium_photo') {
+      return;
+    }
+
+    // Dramatic 0.85s Final Blow Slow-Mo countdown runs in real time while physics steps at 0.25x!
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+      if (this.slowMoFocus?.id) {
+        const focusChar = this.physics.getCharacter(this.slowMoFocus.id);
+        if (focusChar && focusChar.action !== 'dead') {
+          const fp = focusChar.body.translation();
+          this.slowMoFocus.x = fp.x;
+          this.slowMoFocus.y = fp.y;
+          this.slowMoFocus.z = fp.z;
+        }
+      }
+      if (this.slowMoTimer <= 0) {
+        const resolve = this.pendingSlowMoResolve;
+        this.clearSlowMo();
+        resolve?.();
+      }
       return;
     }
 
@@ -918,9 +1128,10 @@ export class RoomManager {
     }
   }
 
-  private evaluateRoundEnd(dt: number): void {
+  private evaluateRoundEnd(_dt: number): void {
+    const fighters = this.getFighterMembers();
     const aliveMembers: MemberRecord[] = [];
-    for (const m of this.members.values()) {
+    for (const m of fighters) {
       const ch = this.physics.getCharacter(m.id);
       if (ch && ch.action !== 'dead') {
         aliveMembers.push(m);
@@ -940,15 +1151,32 @@ export class RoomManager {
     }
 
     if (!roundOver && this.phaseTimer > 0) {
-      this.roundWinGraceTimer = 0;
       return;
     }
 
-    // Small 0.55s dramatic grace window when 1 survivor remains (instant on timeout or 0 alive)
-    if (aliveMembers.length > 0 && this.phaseTimer > 0) {
-      this.roundWinGraceTimer += dt;
-      if (this.roundWinGraceTimer < 0.55) return;
+    // Trigger dramatic 0.85s Final Blow Slow-Mo Zoom on decisive knockout/elimination!
+    if (roundOver && this.phaseTimer > 0) {
+      const hero = aliveMembers[0];
+      const heroChar = hero ? this.physics.getCharacter(hero.id) : undefined;
+      const focusPos = heroChar ? { ...heroChar.body.translation() } : { x: 0, y: 1.2, z: 0 };
+      this.startFinalBlowSlowMo(focusPos, hero?.id, () => this.resolveSurvivalRoundEnd());
+      return;
     }
+
+    this.resolveSurvivalRoundEnd();
+  }
+
+  private resolveSurvivalRoundEnd(): void {
+    const fighters = this.getFighterMembers();
+    const aliveMembers: MemberRecord[] = [];
+    for (const m of fighters) {
+      const ch = this.physics.getCharacter(m.id);
+      if (ch && ch.action !== 'dead') {
+        aliveMembers.push(m);
+      }
+    }
+
+    const isTeamMode = this.mode !== 'ffa';
 
     // Resolve round winner!
     if (isTeamMode) {
@@ -977,7 +1205,7 @@ export class RoomManager {
       } else {
         // Simultaneous wipe: team of the last eliminated member
         let latest: MemberRecord | null = null;
-        for (const m of this.members.values()) {
+        for (const m of fighters) {
           if (!latest || (m.eliminatedAtTick ?? 0) > (latest.eliminatedAtTick ?? 0)) {
             latest = m;
           }
@@ -988,7 +1216,7 @@ export class RoomManager {
       if (winTeamId !== null) {
         const nextCrowns = (this.teamCrowns.get(winTeamId) ?? 0) + 1;
         this.teamCrowns.set(winTeamId, nextCrowns);
-        for (const m of this.members.values()) {
+        for (const m of fighters) {
           if (m.teamId === winTeamId) m.crowns = nextCrowns;
         }
         const meta = TEAM_META[winTeamId] ?? TEAM_META[0];
@@ -1010,7 +1238,7 @@ export class RoomManager {
       } else {
         // Simultaneous wipe: last one to die
         let latest: MemberRecord | null = null;
-        for (const m of this.members.values()) {
+        for (const m of fighters) {
           if (!latest || (m.eliminatedAtTick ?? 0) > (latest.eliminatedAtTick ?? 0)) {
             latest = m;
           }
@@ -1047,7 +1275,7 @@ export class RoomManager {
     if (this.phase !== 'fighting' || this.mode !== 'trophy_heist') return;
     const nextScore = (this.teamCrowns.get(teamId) ?? 0) + points;
     this.teamCrowns.set(teamId, nextScore);
-    for (const m of this.members.values()) {
+    for (const m of this.getFighterMembers()) {
       if (m.teamId === teamId) m.crowns = nextScore;
     }
     for (const sid of scorerIds) {
@@ -1060,10 +1288,21 @@ export class RoomManager {
     this.dirtyState = true;
 
     const meta = TEAM_META[teamId] ?? TEAM_META[0];
-    if (this.goldenOvertime) {
-      this.finishTrophyHeistMatch(`⚡ 黄金加时绝杀！${meta.name} 夺得金杯总冠军！`);
-    } else if (nextScore >= this.crownsToWin) {
-      this.finishTrophyHeistMatch(`🏆 ${meta.name} 率先达成 ${this.crownsToWin} 分！夺得总冠军！`);
+    if (this.goldenOvertime || nextScore >= this.crownsToWin) {
+      const bannerText = this.goldenOvertime
+        ? `⚡ 黄金加时绝杀！${meta.name} 夺得金杯总冠军！`
+        : `🏆 ${meta.name} 率先达成 ${this.crownsToWin} 分！夺得总冠军！`;
+      const scorerChar = scorerIds[0] ? this.physics.getCharacter(scorerIds[0]) : undefined;
+      const goalZone = this.physics.getTrophyGoalZones().find((z) => z.teamId === teamId);
+      const focusPos = scorerChar
+        ? { ...scorerChar.body.translation() }
+        : goalZone
+          ? { x: goalZone.x, y: goalZone.y + 1.0, z: goalZone.z }
+          : { x: 0, y: 1.5, z: 0 };
+      this.notifyRoomState();
+      this.startFinalBlowSlowMo(focusPos, scorerIds[0], () =>
+        this.finishTrophyHeistMatch(bannerText)
+      );
     } else {
       this.notifyRoomState();
     }
@@ -1106,8 +1345,8 @@ export class RoomManager {
     this.phaseTimer = PODIUM_BRAWL_DURATION;
     this.lastCountdownInt = 4;
 
-    // Sort members by placement for the 3-tier podium!
-    const ranked = Array.from(this.members.values()).sort((a, b) => {
+    // Sort active fighters by placement for the 3-tier podium!
+    const ranked = this.getFighterMembers().sort((a, b) => {
       if (b.crowns !== a.crowns) return b.crowns - a.crowns;
       if (this.mode === 'trophy_heist') {
         const sA = a.stats.trophyPoints * 10 + a.stats.carrierInterrupts * 6 + a.stats.koDealt * 2;
@@ -1183,7 +1422,7 @@ export class RoomManager {
   }
 
   private computeFunAwards(): MatchAward[] {
-    const list = Array.from(this.members.values());
+    const list = this.getFighterMembers();
     if (list.length === 0) return [];
     const awards: MatchAward[] = [];
     const usedIds = new Set<string>();
@@ -1512,6 +1751,8 @@ export class RoomManager {
         teamId: m.teamId,
         crowns: m.crowns,
         alive: ch ? ch.action !== 'dead' : false,
+        isSpectatorOnly: m.isSpectatorOnly,
+        disconnected: m.disconnected || undefined,
       };
     });
 
@@ -1519,7 +1760,7 @@ export class RoomManager {
     const teamCount = this.getTeamCountForMode(this.mode);
     for (let tid = 0; tid < teamCount; tid++) {
       const meta = TEAM_META[tid] ?? TEAM_META[0];
-      const teamMembers = members.filter((m) => m.teamId === tid);
+      const teamMembers = members.filter((m) => !m.isSpectatorOnly && m.teamId === tid);
       teamScores.push({
         teamId: tid,
         name: meta.name,

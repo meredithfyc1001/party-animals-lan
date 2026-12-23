@@ -114,6 +114,12 @@ export interface JoinPacket {
   name: string;
   species?: SpeciesId;
   loadout?: Partial<CosmeticLoadout>;
+  sessionToken?: string;
+}
+
+export interface SetSpectatingPacket {
+  type: 'set_spectating';
+  spectating: boolean;
 }
 
 export interface UpdateCosmeticsPacket {
@@ -187,6 +193,7 @@ export interface ResetArenaPacket {
 
 export type ClientToServerMessage =
   | JoinPacket
+  | SetSpectatingPacket
   | UpdateCosmeticsPacket
   | PlayerInputPacket
   | SetReadyPacket
@@ -451,7 +458,33 @@ export type CombatEventKind =
   | 'electric_chain'
   | 'coffee_thaw'
   | 'boba_drink'
-  | 'spectator_bounty';
+  | 'spectator_bounty'
+  | 'final_blow';
+
+export interface KillFeedInfo {
+  kind: 'elimination' | 'trophy_score';
+  cause: string;
+  killerName?: string;
+  killerSpecies?: SpeciesId;
+  killerTeamId?: number | null;
+  victimName?: string;
+  victimSpecies?: SpeciesId;
+  victimTeamId?: number | null;
+  isSelf?: boolean;
+  scoreTeamId?: number;
+  scorePoints?: number;
+  scoreText?: string;
+}
+
+export interface SlowMoSnapshot {
+  active: boolean;
+  scale: number;
+  focusX: number;
+  focusY: number;
+  focusZ: number;
+  focusId?: string;
+  remaining: number;
+}
 
 export interface CombatEvent {
   id: number;
@@ -467,6 +500,7 @@ export interface CombatEvent {
   targetId?: string;
   label?: string;
   intensity: number;
+  killFeed?: KillFeedInfo;
 }
 
 export interface RoomMemberInfo {
@@ -481,6 +515,8 @@ export interface RoomMemberInfo {
   teamId: number | null;
   crowns: number;
   alive: boolean;
+  isSpectatorOnly: boolean;
+  disconnected?: boolean;
 }
 
 export interface TeamScoreInfo {
@@ -534,6 +570,7 @@ export interface RoomStateSnapshot {
 export interface WelcomePacket {
   type: 'welcome';
   playerId: string;
+  reconnected?: boolean;
   tickRate: number;
   snapshotRate: number;
   arenaHalfSize: number;
@@ -555,6 +592,7 @@ export interface SnapshotPacket {
   gameMode?: GameMode;
   overtimeActive?: boolean;
   goldenOvertime?: boolean;
+  slowMo?: SlowMoSnapshot;
   trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator?: MutatorId;
   mapId: MapId;

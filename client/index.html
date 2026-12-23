@@ -32,12 +32,31 @@
 
       <!-- Top-Right Quick Controls -->
       <div class="hud-top-right">
+        <button class="toy-btn btn-quality-toggle" id="btn-quality" title="核显省电热切换：高清(辉光+2K阴影) / 流畅(60FPS省电)">
+          ✨ 画质: 高清
+        </button>
         <button class="toy-btn" id="btn-scheme" title="切换键鼠/纯键盘模式">
           🖱️ 键鼠模式
         </button>
-        <button class="toy-btn btn-mute-prominent" id="btn-mute" title="点击开关游戏音效">🔊 音效开</button>
+        <button class="toy-btn btn-bgm-toggle" id="btn-bgm" title="独立开关派对背景音乐 (不影响打击音效)">
+          🎵 音乐开
+        </button>
+        <button class="toy-btn btn-mute-prominent" id="btn-mute" title="点击开关游戏总音效">🔊 音效开</button>
         <button class="toy-btn hidden" id="btn-back-lobby-top" title="房主返回大厅">🏠 返回大厅</button>
         <button class="toy-btn" id="btn-help" title="展开/收起底部操作栏与招式表 (快捷键 H)">⌨️ 键位栏 [H]</button>
+      </div>
+
+      <!-- Top-Right Live Kill Feed & Trophy Score Broadcast (max 4 bouncy pills) -->
+      <div class="kill-feed" id="kill-feed"></div>
+
+      <!-- 0.85s Final Blow Slow-Mo Cinematic Vignette -->
+      <div class="slowmo-vignette hidden" id="slowmo-vignette">
+        <div class="slowmo-pill">🎬 FINAL BLOW · 决胜慢动作特写</div>
+      </div>
+
+      <!-- Pure Spectator Bench Banner (shown during match for ☕ 吃瓜观战席 members) -->
+      <div class="pure-spectator-banner hidden" id="pure-spectator-banner">
+        ☕ 吃瓜观战席 · 全场俯视围观同事互殴中（纯观看不扔炸弹 · 回到大厅可随时切回参战）
       </div>
 
       <!-- Collapsible Move Guide -->
@@ -185,10 +204,15 @@
               </div>
 
               <div class="roster-head">
-                <span id="roster-count-label">🦁 房间猛兽 (2/8)</span>
-                <div class="bot-controls" id="host-bot-controls">
-                  <button class="toy-btn btn-add-bot" id="btn-add-bot">🤖 + 添加 AI 猛兽</button>
-                  <button class="toy-btn btn-rem-bot" id="btn-rem-bot">➖ 移除 AI</button>
+                <span id="roster-count-label">🦁 参战猛兽 (2/8)</span>
+                <div class="roster-head-actions">
+                  <button class="toy-btn btn-spectator-toggle" id="btn-toggle-spectator" title="自由切换参战或纯吃瓜观战席">
+                    ⚔️ 参战 ⇄ ☕ 吃瓜
+                  </button>
+                  <div class="bot-controls" id="host-bot-controls">
+                    <button class="toy-btn btn-add-bot" id="btn-add-bot">🤖 + AI</button>
+                    <button class="toy-btn btn-rem-bot" id="btn-rem-bot">➖ AI</button>
+                  </div>
                 </div>
               </div>
 
@@ -320,6 +344,13 @@
                   <span>🐾 选择萌宠物种 (6 大首发 · 碰撞体积与数值 100% 公平一致)</span>
                 </div>
                 <div class="species-grid" id="species-grid"></div>
+              </div>
+
+              <div class="studio-section studio-presets-section">
+                <div class="studio-section-head">
+                  <span>⭐ 我的穿搭收藏夹 (4 个本地预设槽位 · 1 秒换装不怕随机冲掉)</span>
+                </div>
+                <div class="preset-slots-grid" id="wardrobe-presets-grid"></div>
               </div>
 
               <div class="studio-section studio-cosmetics-section">

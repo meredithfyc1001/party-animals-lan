@@ -34,7 +34,13 @@ import type {
   SpectatorItemKind,
 } from '@shared/protocol';
 import { WardrobeStage3D } from './WardrobeStage3D';
-import { WARDROBE_V2_BONUS_BISCUITS, WardrobeStore, type GachaPullResult } from './WardrobeStore';
+import {
+  PRESET_SLOT_COUNT,
+  WARDROBE_V2_BONUS_BISCUITS,
+  WardrobeStore,
+  type GachaPullResult,
+  type OutfitPreset,
+} from './WardrobeStore';
 
 const STORAGE_NICKNAME_KEY = 'party_animals_nickname';
 
@@ -54,6 +60,7 @@ export interface LobbyAndMatchCallbacks {
   onRemoveBot: (botId?: string) => void;
   onSetTeam: (teamId: number, targetId?: string) => void;
   onSetReady: (ready: boolean) => void;
+  onSetSpectating: (spectating: boolean) => void;
   onStartMatch: () => void;
   onPlayAgain: () => void;
   onReturnLobby: () => void;
@@ -85,6 +92,7 @@ export class LobbyAndMatchUI {
   private btnBackToRoom2 = document.getElementById('btn-back-to-room-2') as HTMLButtonElement;
 
   private speciesGrid = document.getElementById('species-grid')!;
+  private presetsGrid = document.getElementById('wardrobe-presets-grid')!;
   private slotTabsEl = document.getElementById('cosmetic-slot-tabs')!;
   private cosmeticGrid = document.getElementById('cosmetic-grid')!;
   private wardrobeUnlockCounter = document.getElementById('wardrobe-unlock-counter')!;
@@ -106,6 +114,7 @@ export class LobbyAndMatchUI {
   private inputNickname = document.getElementById('input-nickname') as HTMLInputElement;
   private btnSaveName = document.getElementById('btn-save-name') as HTMLButtonElement;
   private rosterCountLabel = document.getElementById('roster-count-label')!;
+  private btnToggleSpectator = document.getElementById('btn-toggle-spectator') as HTMLButtonElement;
   private hostBotControls = document.getElementById('host-bot-controls')!;
   private btnAddBot = document.getElementById('btn-add-bot') as HTMLButtonElement;
   private btnRemBot = document.getElementById('btn-rem-bot') as HTMLButtonElement;
@@ -392,6 +401,60 @@ export class LobbyAndMatchUI {
     // Sync 3D turntable rig if visible
     const me = this.currentRoom?.members.find((m) => m.id === this.localPlayerId);
     this.stage3d.setCharacter(store.species, store.loadout, me?.accentColor ?? '#FF9F1C');
+    this.renderPresetSlots();
+  }
+
+  private summarizePreset(preset: OutfitPreset): string {
+    const sp = SPECIES_PALETTES[preset.species] ?? SPECIES_PALETTES.corgi;
+    const outfitSpec = preset.loadout.Outfit ? COSMETIC_BY_ID[preset.loadout.Outfit] : null;
+    const headSpec = preset.loadout.HeadTop ? COSMETIC_BY_ID[preset.loadout.HeadTop] : null;
+    const bodySpec =
+      preset.loadout.BodyMaterial && preset.loadout.BodyMaterial !== 'plush_default'
+        ? COSMETIC_BY_ID[preset.loadout.BodyMaterial]
+        : null;
+    const extraCount = (['Outfit', 'HeadTop', 'Eyes', 'Neck', 'Back'] as const).filter((s) =>
+      Boolean(preset.loadout[s])
+    ).length;
+    const headline = outfitSpec?.name ?? headSpec?.name ?? bodySpec?.name ?? '原生萌宠';
+    const suffix = extraCount > 1 ? ` +${extraCount - 1}件` : '';
+    return `${sp.displayName.replace(/^[^\u4e00-\u9fa5]*/, '').slice(0, 4)} · ${headline}${suffix}`;
+  }
+
+  private renderPresetSlots(): void {
+    const presets = this.wardrobeStore.getPresets();
+    this.presetsGrid.innerHTML = Array.from({ length: PRESET_SLOT_COUNT }, (_, idx) => {
+      const preset = presets[idx];
+      if (!preset) {
+        return `
+          <div class="preset-slot-card is-empty" data-preset-idx="${idx}">
+            <div class="preset-slot-head">
+              <span class="preset-slot-num">槽位 ${idx + 1}</span>
+              <span class="preset-empty-tag">空槽位</span>
+            </div>
+            <button class="preset-save-btn" data-preset-action="save" data-preset-idx="${idx}">
+              💾 存入当前造型
+            </button>
+          </div>
+        `;
+      }
+      const sp = SPECIES_PALETTES[preset.species] ?? SPECIES_PALETTES.corgi;
+      const summary = this.summarizePreset(preset);
+      return `
+        <div class="preset-slot-card is-filled" data-preset-idx="${idx}">
+          <button class="preset-apply-btn" data-preset-action="apply" data-preset-idx="${idx}" title="点击 1 秒换上此套造型">
+            <span class="preset-emoji">${sp.emoji}</span>
+            <span class="preset-meta">
+              <span class="preset-slot-num">槽位 ${idx + 1}</span>
+              <span class="preset-summary">${summary}</span>
+            </span>
+          </button>
+          <div class="preset-mini-actions">
+            <button class="preset-mini-btn" data-preset-action="save" data-preset-idx="${idx}" title="用当前造型覆盖此槽位">💾 更新</button>
+            <button class="preset-mini-btn is-del" data-preset-action="clear" data-preset-idx="${idx}" title="清空此槽位">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
   }
 
   private renderGachaResults(): void {
@@ -508,6 +571,37 @@ export class LobbyAndMatchUI {
       this.broadcastCosmetics();
       this.cb.onPlayUiSfx?.('click');
       this.showToast(`🐾 已切换萌宠为「${SPECIES_PALETTES[species].displayName}」`);
+    });
+
+    // 4-Slot Favorite Outfit Presets (Save / 1-Second Apply / Overwrite / Clear)
+    this.presetsGrid.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-preset-action]');
+      if (!btn) return;
+      const action = btn.dataset.presetAction;
+      const idx = Number(btn.dataset.presetIdx);
+      if (!Number.isInteger(idx)) return;
+
+      if (action === 'save') {
+        const saved = this.wardrobeStore.savePreset(idx);
+        if (saved) {
+          this.cb.onPlayUiSfx?.('purchase', 'rare');
+          const sp = SPECIES_PALETTES[saved.species];
+          this.showToast(`💾 已将「${sp.emoji} ${sp.displayName}」整套造型存入收藏槽位 ${idx + 1}！`);
+        }
+      } else if (action === 'apply') {
+        const applied = this.wardrobeStore.applyPreset(idx);
+        if (applied) {
+          this.broadcastCosmetics();
+          this.cb.onPlayUiSfx?.('random');
+          const sp = SPECIES_PALETTES[applied.species];
+          this.showToast(`⭐ 已 1 秒换上槽位 ${idx + 1} 收藏造型：${sp.emoji} ${sp.displayName}！`);
+        }
+      } else if (action === 'clear') {
+        if (this.wardrobeStore.clearPreset(idx)) {
+          this.cb.onPlayUiSfx?.('click');
+          this.showToast(`🗑️ 已清空穿搭收藏槽位 ${idx + 1}`);
+        }
+      }
     });
 
     // Showcase Reset View Button
@@ -651,6 +745,24 @@ export class LobbyAndMatchUI {
 
     this.btnAddBot.addEventListener('click', () => this.cb.onAddBot());
     this.btnRemBot.addEventListener('click', () => this.cb.onRemoveBot());
+    this.btnToggleSpectator.addEventListener('click', () => {
+      if (!this.currentRoom || !this.localPlayerId) return;
+      const me = this.currentRoom.members.find((m) => m.id === this.localPlayerId);
+      if (!me) return;
+      const nextSpectating = !me.isSpectatorOnly;
+      const fighterCount = this.currentRoom.members.filter((m) => !m.isSpectatorOnly).length;
+      if (!nextSpectating && fighterCount >= MAX_ROOM_PLAYERS) {
+        this.showToast(`⚠️ 场上参战名额已满 (${MAX_ROOM_PLAYERS}/${MAX_ROOM_PLAYERS})，暂无法切回参战！`);
+        return;
+      }
+      this.cb.onPlayUiSfx?.('click');
+      this.cb.onSetSpectating(nextSpectating);
+      this.showToast(
+        nextSpectating
+          ? '☕ 已切入吃瓜观战席！开局后自动俯视围观同事互殴'
+          : '⚔️ 已切回参战席！准备好上场互殴吧'
+      );
+    });
 
     this.modeSelector.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mode]');
@@ -786,10 +898,29 @@ export class LobbyAndMatchUI {
     const isTeamMode = room.mode !== 'ffa';
     const teamCount = room.mode === 'team_2v2v2' ? 3 : isTeamMode ? 2 : 0;
 
-    this.rosterCountLabel.textContent = `🦁 房间猛兽 (${room.members.length}/${MAX_ROOM_PLAYERS})`;
+    const fighters = room.members.filter((m) => !m.isSpectatorOnly);
+    const spectators = room.members.filter((m) => m.isSpectatorOnly);
+    const me = room.members.find((m) => m.id === localPlayerId);
+
+    this.rosterCountLabel.textContent =
+      spectators.length > 0
+        ? `🦁 参战猛兽 (${fighters.length}/${MAX_ROOM_PLAYERS}) · ☕ 吃瓜 ${spectators.length} 人`
+        : `🦁 参战猛兽 (${fighters.length}/${MAX_ROOM_PLAYERS})`;
+
+    if (me) {
+      const amSpec = Boolean(me.isSpectatorOnly);
+      this.btnToggleSpectator.classList.toggle('is-spectating', amSpec);
+      this.btnToggleSpectator.disabled = amSpec && fighters.length >= MAX_ROOM_PLAYERS;
+      this.btnToggleSpectator.textContent = amSpec
+        ? fighters.length >= MAX_ROOM_PLAYERS
+          ? '☕ 吃瓜中 (参战已满)'
+          : '☕ 吃瓜观战中 · 切回⚔️参战'
+        : '⚔️ 参战中 · 切换☕吃瓜';
+    }
+
     this.hostBotControls.classList.toggle('hidden', !isHost);
-    this.btnAddBot.disabled = room.members.length >= MAX_ROOM_PLAYERS;
-    const botCount = room.members.filter((m) => m.isBot).length;
+    this.btnAddBot.disabled = fighters.length >= MAX_ROOM_PLAYERS;
+    const botCount = fighters.filter((m) => m.isBot).length;
     this.btnRemBot.disabled = botCount === 0;
     this.teamFfTip.classList.toggle('hidden', !isTeamMode);
     if (isTrophyHeist) {
@@ -832,7 +963,7 @@ export class LobbyAndMatchUI {
     this.rosterList.innerHTML = '';
     for (const m of room.members) {
       const card = document.createElement('div');
-      card.className = `roster-card ${m.id === localPlayerId ? 'is-self' : ''}`;
+      card.className = `roster-card ${m.id === localPlayerId ? 'is-self' : ''} ${m.isSpectatorOnly ? 'is-spectator-card' : ''} ${m.disconnected ? 'is-disconnected-card' : ''}`;
 
       const left = document.createElement('div');
       left.className = 'roster-left';
@@ -840,12 +971,13 @@ export class LobbyAndMatchUI {
       const spMeta = SPECIES_PALETTES[m.species] ?? SPECIES_PALETTES.corgi;
       const avatar = document.createElement('div');
       avatar.className = 'roster-avatar';
-      avatar.style.background =
-        isTeamMode && m.teamId !== null && TEAM_META[m.teamId]
+      avatar.style.background = m.isSpectatorOnly
+        ? '#8D99AE'
+        : isTeamMode && m.teamId !== null && TEAM_META[m.teamId]
           ? TEAM_META[m.teamId].color
           : m.accentColor;
-      avatar.textContent = spMeta.emoji;
-      avatar.title = spMeta.displayName;
+      avatar.textContent = m.isSpectatorOnly ? '☕' : spMeta.emoji;
+      avatar.title = m.isSpectatorOnly ? '吃瓜纯观战席' : spMeta.displayName;
 
       const nameEl = document.createElement('div');
       nameEl.className = 'roster-name';
@@ -866,30 +998,44 @@ export class LobbyAndMatchUI {
         left.appendChild(b);
       }
 
+      if (m.disconnected) {
+        const dc = document.createElement('span');
+        dc.className = 'badge-mini badge-reconnecting';
+        dc.textContent = '📡 重连中';
+        left.appendChild(dc);
+      }
+
       const right = document.createElement('div');
       right.className = 'roster-right';
 
-      if (isTeamMode && m.teamId !== null && TEAM_META[m.teamId]) {
-        const tm = TEAM_META[m.teamId];
-        const swapBtn = document.createElement('button');
-        swapBtn.className = 'team-swap-btn';
-        swapBtn.style.background = tm.color;
-        swapBtn.textContent = tm.name;
-        const canSwap = isHost || m.id === localPlayerId;
-        swapBtn.disabled = !canSwap;
-        if (canSwap) {
-          swapBtn.title = '点击切换队伍';
-          swapBtn.addEventListener('click', () => {
-            this.cb.onSetTeam(((m.teamId ?? 0) + 1) % teamCount, m.id);
-          });
+      if (m.isSpectatorOnly) {
+        const specBadge = document.createElement('span');
+        specBadge.className = 'badge-mini badge-spectator';
+        specBadge.textContent = '☕ 吃瓜观战';
+        right.appendChild(specBadge);
+      } else {
+        if (isTeamMode && m.teamId !== null && TEAM_META[m.teamId]) {
+          const tm = TEAM_META[m.teamId];
+          const swapBtn = document.createElement('button');
+          swapBtn.className = 'team-swap-btn';
+          swapBtn.style.background = tm.color;
+          swapBtn.textContent = tm.name;
+          const canSwap = isHost || m.id === localPlayerId;
+          swapBtn.disabled = !canSwap;
+          if (canSwap) {
+            swapBtn.title = '点击切换队伍';
+            swapBtn.addEventListener('click', () => {
+              this.cb.onSetTeam(((m.teamId ?? 0) + 1) % teamCount, m.id);
+            });
+          }
+          right.appendChild(swapBtn);
         }
-        right.appendChild(swapBtn);
-      }
 
-      const readyEl = document.createElement('span');
-      readyEl.className = `badge-mini ${m.ready ? 'badge-ready' : 'badge-wait'}`;
-      readyEl.textContent = m.ready ? '✅ 就绪' : '⏳ 未准备';
-      right.appendChild(readyEl);
+        const readyEl = document.createElement('span');
+        readyEl.className = `badge-mini ${m.ready ? 'badge-ready' : 'badge-wait'}`;
+        readyEl.textContent = m.ready ? '✅ 就绪' : '⏳ 未准备';
+        right.appendChild(readyEl);
+      }
 
       if (isHost && m.isBot) {
         const del = document.createElement('button');
@@ -905,18 +1051,21 @@ export class LobbyAndMatchUI {
     }
 
     if (isHost) {
-      const canStart = room.members.length >= MIN_ROOM_PLAYERS;
+      const canStart = fighters.length >= MIN_ROOM_PLAYERS;
       this.btnLobbyPrimary.disabled = !canStart;
       this.btnLobbyPrimary.textContent = canStart
-        ? `🚀 开始派对！(${room.members.length} 只猛兽)`
-        : '至少需要 2 只猛兽才能开局';
+        ? `🚀 开始派对！(${fighters.length} 只参战${spectators.length > 0 ? ` · ${spectators.length} 吃瓜` : ''})`
+        : '至少需要 2 只参战猛兽才能开局';
       this.lobbyHint.textContent = canStart
         ? isTrophyHeist
           ? `红蓝抢杯对决！率先达成 ${room.crownsToWin} 分或 150 秒高分夺冠（双人合力抬大金杯飞快！），赛后领奖台互殴拍照！`
           : `先集齐 ${room.crownsToWin} 颗皇冠夺得总冠军，赛后 5 秒领奖台互殴抢 C 位拍照！`
-        : '点击上方「+ 添加 AI 猛兽」或邀请同事加入局域网房间！';
+        : '点击上方「🤖 + AI」或切回参战席凑齐至少 2 只猛兽开战！';
+    } else if (me?.isSpectatorOnly) {
+      this.btnLobbyPrimary.disabled = true;
+      this.btnLobbyPrimary.textContent = '☕ 你在吃瓜观战席（开局自动俯视围观）';
+      this.lobbyHint.textContent = '等待房主开局… 若参战席未满 8 人可随时点上方切换回参战！';
     } else {
-      const me = room.members.find((m) => m.id === localPlayerId);
       this.btnLobbyPrimary.disabled = false;
       this.btnLobbyPrimary.textContent = me?.ready ? '✅ 已准备（点击取消）' : '✋ 点击准备就绪';
       this.lobbyHint.textContent = '等待房主点击开始派对...';
@@ -947,6 +1096,7 @@ export class LobbyAndMatchUI {
       }
     } else {
       for (const m of room.members) {
+        if (m.isSpectatorOnly) continue;
         if (m.crowns === threshold) {
           bossIds.add(m.id);
           bossNames.push(m.name);
@@ -1035,7 +1185,9 @@ export class LobbyAndMatchUI {
         `);
       }
     } else {
-      const sorted = [...room.members].sort((a, b) => b.crowns - a.crowns);
+      const sorted = room.members
+        .filter((m) => !m.isSpectatorOnly)
+        .sort((a, b) => b.crowns - a.crowns);
       for (const m of sorted) {
         const isOut = room.phase === 'fighting' && !m.alive;
         const isBoss = m.crowns === mpThreshold;

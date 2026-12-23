@@ -13,6 +13,7 @@ import type {
   PropSnapshot,
   RoomStateSnapshot,
   ServerToClientMessage,
+  SlowMoSnapshot,
   SnapshotPacket,
   TrophyGoalZoneSnapshot,
   WelcomePacket,
@@ -61,6 +62,7 @@ export interface InterpolatedWorld {
   gameMode: import('@shared/protocol').GameMode;
   overtimeActive: boolean;
   goldenOvertime: boolean;
+  slowMo?: SlowMoSnapshot;
   trophyGoalZones?: TrophyGoalZoneSnapshot[];
   activeMutator: MutatorId;
   mapId: MapId;
@@ -73,6 +75,21 @@ export interface InterpolatedWorld {
 
 const INTERP_DELAY_MS = 58;
 const MAX_SNAPSHOTS = 16;
+const SESSION_TOKEN_KEY = 'party_animals_session_token';
+
+function getOrCreateSessionToken(): string {
+  try {
+    const existing = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (existing && existing.trim().length >= 8) {
+      return existing.trim();
+    }
+    const token = `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    return token;
+  } catch {
+    return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 export class NetClient {
   private ws: WebSocket | null = null;
@@ -82,6 +99,7 @@ export class NetClient {
   private reconnectTimer: number | null = null;
   private inputSeq = 0;
 
+  public readonly sessionToken: string = getOrCreateSessionToken();
   public connected = false;
   public playerId: string | null = null;
   public lanUrls: string[] = [];
@@ -107,7 +125,7 @@ export class NetClient {
       this.preferredLoadout = { ...initialCosmetics.loadout };
     }
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(this.sessionToken)}`;
 
     if (this.ws) {
       this.ws.close();
@@ -125,6 +143,7 @@ export class NetClient {
         name: this.preferredNickname.trim(),
         species: this.preferredSpecies,
         loadout: this.preferredLoadout,
+        sessionToken: this.sessionToken,
       });
     });
 
@@ -383,6 +402,7 @@ export class NetClient {
       gameMode: newer.packet.gameMode ?? this.roomState?.mode ?? 'ffa',
       overtimeActive: Boolean(newer.packet.overtimeActive),
       goldenOvertime: Boolean(newer.packet.goldenOvertime),
+      slowMo: newer.packet.slowMo,
       trophyGoalZones,
       activeMutator: newer.packet.activeMutator ?? 'none',
       mapId: newer.packet.mapId,

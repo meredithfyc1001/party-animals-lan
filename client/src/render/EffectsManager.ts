@@ -81,11 +81,21 @@ export class EffectsManager {
   private directionalKick = new THREE.Vector3();
   private directionalVel = new THREE.Vector3();
   public hitstopTimer = 0;
+  private lowQuality = false;
 
   constructor(
     private scene: THREE.Scene,
     private overlayContainer: HTMLElement
   ) {}
+
+  setQualityMode(mode: 'high' | 'low'): void {
+    this.lowQuality = mode === 'low';
+  }
+
+  private scaleParticleCount(count: number): number {
+    if (!this.lowQuality) return count;
+    return Math.max(2, Math.round(count * 0.45));
+  }
 
   /** Clears all active particles, beams, comic bubbles, and camera shake on round/phase resets */
   clear(): void {
@@ -138,6 +148,16 @@ export class EffectsManager {
       this.spawnPuffs(pos, 4, this.puffMatGold, 0.65);
       if (evt.label) {
         this.spawnBubble(pos, evt.label, 'bubble-emote', 1.9, 0.55);
+      }
+      return;
+    }
+
+    if (evt.kind === 'final_blow') {
+      this.spawnShockwaveRing(pos, '#FFE066', 4.6);
+      this.spawnPuffs(pos, 18, this.puffMatGold, 2.0);
+      this.shakeAmount = Math.min(0.85, this.shakeAmount + 0.45);
+      if (evt.label) {
+        this.spawnBubble(pos, evt.label, 'bubble-ko', 0.95, 1.05);
       }
       return;
     }
@@ -399,7 +419,8 @@ export class EffectsManager {
   }
 
   private spawnKeycaps(origin: THREE.Vector3, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const actual = this.scaleParticleCount(count);
+    for (let i = 0; i < actual; i++) {
       const col = KEYCAP_COLORS[i % KEYCAP_COLORS.length];
       const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1.0 });
       const mesh = new THREE.Mesh(this.keycapGeo, mat);
@@ -423,7 +444,8 @@ export class EffectsManager {
 
   private spawnTeamConfetti(origin: THREE.Vector3, teamColor: string, count: number): void {
     const palette = [teamColor, '#FFE066', '#FFFFFF', teamColor];
-    for (let i = 0; i < count; i++) {
+    const actual = this.scaleParticleCount(count);
+    for (let i = 0; i < actual; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: palette[i % palette.length],
         side: THREE.DoubleSide,
@@ -452,7 +474,8 @@ export class EffectsManager {
   }
 
   private spawnPaperConfetti(origin: THREE.Vector3, count: number): void {
-    for (let i = 0; i < count; i++) {
+    const actual = this.scaleParticleCount(count);
+    for (let i = 0; i < actual; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 4 === 0 ? '#FFE46B' : '#FFFFFF',
         side: THREE.DoubleSide,
@@ -503,7 +526,8 @@ export class EffectsManager {
     baseMat: THREE.MeshBasicMaterial,
     speedScale: number
   ): void {
-    for (let i = 0; i < count; i++) {
+    const actual = this.scaleParticleCount(count);
+    for (let i = 0; i < actual; i++) {
       const mat = baseMat.clone();
       const mesh = new THREE.Mesh(this.puffGeo, mat);
       mesh.position.copy(origin);
